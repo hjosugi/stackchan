@@ -1,0 +1,2 @@
+# key	model	fqbn	chip	flash_bytes
+stackchan	M5StackChan	m5stack:esp32:m5stack_cores3	esp32s3	16777216

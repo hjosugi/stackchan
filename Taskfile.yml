@@ -1,0 +1,128 @@
+version: "3.48"
+
+tasks:
+  default:
+    desc: 利用できるtaskを表示する
+    cmds:
+      - task --list
+    silent: true
+
+  security:secrets:
+    desc: Git の公開対象と履歴を Gitleaks で検査する
+    cmds:
+      - ./scripts/scan-secrets.sh
+
+  device:detect:
+    desc: USB属性だけを読み、対応デバイス候補を表示する
+    aliases: [detect]
+    cmds:
+      - ./scripts/detect-device.sh
+
+  device:init:
+    desc: 実機固有値を非公開.envへ保存する
+    aliases: [init]
+    cmds:
+      - ./scripts/init-env.sh
+
+  device:list:
+    desc: 対応製品を一覧表示する
+    aliases: [list]
+    cmds:
+      - ./scripts/select-board.sh list
+
+  device:select:
+    desc: "対象製品を選ぶ（例: task device:select MODEL=stackchan）"
+    aliases: [select]
+    requires:
+      vars: [MODEL]
+    env:
+      TASK_MODEL: "{{.MODEL}}"
+    cmds:
+      - ./scripts/select-board.sh "$TASK_MODEL"
+
+  device:grant-port:
+    desc: 選択済みUSB portへ一時的な利用権限を付ける
+    aliases: [grant, device:grant]
+    cmds:
+      - ./scripts/grant-port-access.sh
+
+  device:backup:
+    desc: "安全案内のみ。実行は scripts/backup-flash.sh --allow-reset"
+    aliases: [backup]
+    cmds:
+      - ./scripts/backup-flash.sh
+
+  device:backup:run:
+    desc: "実行: 全Flashバックアップ（--allow-reset）。実機をリセットします。"
+    cmds:
+      - ./scripts/backup-flash.sh --allow-reset
+
+  device:backup:usbjtag:run:
+    desc: "実行: 全Flashバックアップ（単発--no-stub読出し）。ESP32-S3のUSB-Serial-JTAGで分割読出しが不安定な時に。"
+    env:
+      M5_BACKUP_READ_MODE: single-nostub
+    cmds:
+      - ./scripts/backup-flash.sh --allow-reset
+
+  device:monitor:
+    desc: "安全案内のみ。実行は scripts/monitor.sh --allow-reset"
+    aliases: [monitor]
+    cmds:
+      - ./scripts/monitor.sh
+
+  device:restore:
+    desc: "安全案内のみ。実行は scripts/restore-flash.sh --allow-flash <flash.bin>"
+    aliases: [restore]
+    cmds:
+      - ./scripts/restore-flash.sh
+
+  arduino:setup:
+    desc: Arduinoの固定版依存を.localへ導入する
+    aliases: [setup]
+    cmds:
+      - ./scripts/setup.sh
+
+  stackchan:build:
+    desc: StackChan音声ファームを実キーでビルドする（Flashなし）
+    cmds:
+      - ./stackchan/voice/build.sh
+
+  stackchan:build:ci:
+    desc: 公開用の例ヘッダでコンパイル可否を確認する（Flashなし）
+    cmds:
+      - ./stackchan/voice/build.sh --ci
+
+  stackchan:flash:
+    desc: "安全案内のみ。実行は stackchan/voice/flash.sh --allow-flash --replace-factory-firmware"
+    cmds:
+      - ./stackchan/voice/flash.sh
+
+  stackchan:flash:run:
+    desc: "実行: StackChanへ書き込む（全Flashバックアップmarkerが必要）。"
+    cmds:
+      - ./stackchan/voice/flash.sh --allow-flash --replace-factory-firmware
+
+  stackchan:flash:i:
+    desc: "対話実行: 確認してから書き込む（バックアップ不可時。復旧はM5Burner前提）。"
+    cmds:
+      - ./stackchan/voice/flash.sh --interactive --allow-flash --replace-factory-firmware --official-recovery-ready
+
+  stackchan:chat:
+    desc: host側でStackChanとテキスト会話する（OpenAI API経由）
+    cmds:
+      - python pc/stackchan-sim/sim.py --chat
+
+  stackchan:sim:
+    desc: 実機なしでStackChanの顔ミニ窓を出してチャットする（シミュレータ・e2e用）
+    cmds:
+      - python pc/stackchan-sim/sim.py --gui
+
+  check:
+    desc: 字幕、実機設定、シミュレータ、秘密情報を検査する
+    cmds:
+      - mkdir -p .local/tests
+      - c++ -std=c++17 -Wall -Wextra -pedantic tests/test-stackchan-subtitles.cpp -o .local/tests/subtitles
+      - .local/tests/subtitles
+      - ./tests/test-common.sh
+      - python3 -m unittest discover -s pc/stackchan-sim/tests
+      - ./scripts/scan-secrets.sh

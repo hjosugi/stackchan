@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+*_secrets.h
+.local/
+.direnv/
+__pycache__/
+*.bin
+*.elf
+*.map
+*.log
+result
+graphify-out/
