@@ -27,7 +27,7 @@
 
 ## スマホ・Claude Code・OpenClaw から使う
 
-本体とスマホを同じ Wi-Fi に接続し、顔を長押しして「スマホ・MCP」の QR を読みます。「リモート表示」で、カメラの景色か本体の液晶を選び、「1枚見る」「連続表示」で確認できます。液晶を見るときは本体で「顔を表示」を選びます。PC の TypeScript ブリッジから、AI ホストによる操作や認証付き DB への状態保存も使えます。[接続と設定](docs/personal-firmware.md) · [StackChan 調査レポートの HTML](docs/index.html)
+本体とスマホを同じ Wi-Fi に接続し、顔を長押しして「スマホ・MCP」の QR を読みます。「リモート表示」で、カメラの景色か本体の液晶を選び、「1枚見る」「連続表示」で確認できます。液晶を見るときは本体で「顔を表示」を選びます。「出典を表示」から直近の検索結果も開けます。外出先では自宅の PC または Raspberry Pi を Tailscale の中継役にし、同じ画面に接続します。SSH での管理先は自宅機です。[接続と設定](docs/personal-firmware.md) · [調査レポートの HTML](docs/index.html) · [コミュニティの掲載先41件](docs/awesome-stack-chan.md)
 
 ## 自分向けに変える
 
@@ -37,6 +37,10 @@
 - 月の目安は `MONTHLY_BUDGET_USD`（既定5ドル）で変更できます。表示は標準単価による概算で、予算超過時も会話を続けられます。
 
 ## 初回セットアップ
+
+配布ビルドは Wi-Fi、OpenAI、ペアリングの個人情報を含めずに作成します。公開した時点のファーム・MOD・調査レポートをまとめた [配布 ZIP](https://github.com/hjosugi/stackchan/raw/refs/heads/main/downloads/stackchan-public.zip) を展開すると、`index.html` からオフラインでも読めます。`downloads/commit.txt` はイメージのソース、`downloads/SHA256SUMS` は各ファイルの照合値です。[以降の main ビルド](https://github.com/hjosugi/stackchan/actions/workflows/ci.yml)
+
+配布版を使う場合は下記の手順3で対象を特定し、`task device:backup:run` で工場ファームと設定をバックアップします。次に ZIP の `downloads/` で `sha256sum -c SHA256SUMS` を実行し、`esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 StackchanVoice.ino.merged.bin` で書き込みます。`/dev/ttyACM0` は確認したポートに置き換えてください。統合イメージは本体の全 16 MiB を置換します。起動後は自分の microSD の `openai.key` と本体の Wi-Fi 設定を使えます。自分でビルドする場合は次の手順です。
 
 1. 本体から OpenAI を使う場合は、リポジトリ直下の非公開ファイル `.env` に `OPENAI_API_KEY` を設定します。キーをファームに埋め込まずに使う場合は、キーだけを1行で自分の microSD のルートに `openai.key` として保存し、キーなしビルドで起動します。カード上のキーは平文です。
 2. `nix develop` で開発環境に入り、`task arduino:setup`、`task stackchan:build` の順に実行します。実機用のキーとファームは Git 管理外の `.local/` に生成されます。コンパイルのみの検査には `task stackchan:build:ci` を使えます。

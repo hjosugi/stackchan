@@ -13,6 +13,7 @@ const char kRemoteWeb[] PROGMEM = R"web(<!doctype html>
 <label>リングの色 <input id="color" type="color" value="#248050"></label><button data-action="set_led">色を変える</button></section>
 <section><h2>リモート表示</h2><label>見るもの <select id="view"><option value="camera_frame">カメラ</option><option value="screen_frame">本体の液晶（顔と字幕）</option></select></label>
 <button id="once">1枚見る</button> <button id="watch" aria-pressed="false">連続表示</button><img id="photo" alt="本体から受信した画像" hidden></section>
+<section><h2>直近の検索の出典</h2><button id="sources">出典を表示</button><ul id="links" hidden></ul></section>
 </div></main><script>
 const el=id=>document.getElementById(id);
 let token=location.hash.slice(1);
@@ -33,6 +34,25 @@ async function connect(){
 }
 el('connect').onclick=()=>{token=el('key').value.trim();el('key').value='';connect();};
 if(token)connect();
+el('sources').onclick=async()=>{
+  const list=el('links'), button=el('sources');
+  button.disabled=true;list.replaceChildren();list.hidden=true;
+  try{
+    const data=await call('sources');
+    for(const source of data.sources){
+      let url;
+      try{url=new URL(source.url);}catch{continue;}
+      if(!['https:','http:'].includes(url.protocol)||url.username||url.password)continue;
+      const link=document.createElement('a');
+      link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
+      link.textContent=source.title||url.hostname;
+      const item=document.createElement('li');item.append(link);list.append(item);
+    }
+    list.hidden=!list.children.length;
+    el('msg').textContent=list.hidden?'直近の回答に検索の出典はありません。':list.children.length+'件の出典';
+  }catch(e){el('msg').textContent=e.message;}
+  finally{button.disabled=false;}
+};
 for(const btn of document.querySelectorAll('[data-action]'))btn.onclick=async()=>{
  const name=btn.dataset.action;
  const args={move_head:{yaw:Number(el('yaw').value),pitch:Number(el('pitch').value)},set_face:{face:el('face').value},set_led:{rgb:el('color').value.slice(1)},notify:{text:el('words').value},speak:{text:el('words').value}};

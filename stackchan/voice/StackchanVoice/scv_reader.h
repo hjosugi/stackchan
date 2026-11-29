@@ -98,7 +98,7 @@ void drawSource(const String& notice = "") {
   int begin = src.url.indexOf("://") + 3, end = src.url.indexOf('/', begin);
   String text = src.url.substring(begin, end < 0 ? src.url.length() : end);
   text += "\n" + (notice.length() ? notice : src.title);
-  if (!qr) text += "\n" + src.url;
+  if (!qr) text = "この長い URL は「スマホ・MCP」の QR を読み、スマホの「出典を表示」から開けます。\n" + text;
   selectReadingFont();
   TextRow rows[14]; int count;
   layoutRows(text.c_str(), 0, d.width() - inset - 4, rows, 150 / readingLineHeight(), count);

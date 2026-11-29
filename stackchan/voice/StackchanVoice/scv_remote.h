@@ -1,4 +1,5 @@
 #pragma once
+#include "scv_screen_bmp.h"
 #include "scv_web.h"
 
 namespace {
@@ -36,23 +37,16 @@ void sendBytes(const char* mime, const void* data, size_t size) {
 void sendScreen() {
   auto& d = M5.Display;
   if (pairingVisible) { apiError(409, "本体で「顔を表示」を選んでください"); return; }
-  if (!d.isReadable() || d.width() != 320 || d.height() != 240) {
+  if (!d.isReadable() || d.width() != screen_bmp::width || d.height() != screen_bmp::height) {
     apiError(503, "この LCD から画面を読み取れません"); return;
   }
-  constexpr size_t header = 54, pixels = 320 * 240 * 3;
-  ImageBuffer bmp(static_cast<uint8_t*>(ps_calloc(header + pixels, 1)), &free);
+  ImageBuffer bmp(static_cast<uint8_t*>(ps_calloc(screen_bmp::fileSize, 1)), &free);
   if (!bmp) { apiError(503, "画面用のメモリが足りません"); return; }
-  auto word = [&](size_t offset, uint32_t value) {
-    for (unsigned i = 0; i < 4; ++i) bmp.get()[offset + i] = (value >> (8 * i)) & 255;
-  };
-  bmp.get()[0] = 'B'; bmp.get()[1] = 'M';
-  word(2, header + pixels); word(10, header); word(14, 40);
-  word(18, 320); word(22, uint32_t(-240));  // BMP の上端から格納
-  bmp.get()[26] = 1; bmp.get()[28] = 24;
+  screen_bmp::writeHeader(bmp.get());
   static_assert(sizeof(lgfx::rgb888_t) == 3, "BMP BGR24");
-  // rgb888_t はメモリ上で B,G,R。320ピクセルでは行末パディングはゼロ。
-  d.readRect(0, 0, 320, 240, reinterpret_cast<lgfx::rgb888_t*>(bmp.get() + header));
-  sendBytes("image/bmp", bmp.get(), header + pixels);
+  auto* pixels = reinterpret_cast<lgfx::rgb888_t*>(bmp.get() + screen_bmp::headerSize);
+  d.readRect(0, 0, screen_bmp::width, screen_bmp::height, pixels);
+  sendBytes("image/bmp", bmp.get(), screen_bmp::fileSize);
 }
 
 void apiCall() {
@@ -70,6 +64,13 @@ void apiCall() {
   String name = personalServer.uri().substring(5);
   if (name == "status") {
     deviceStatus(output);
+  } else if (name == "sources") {
+    JsonArray links = output["sources"].to<JsonArray>();
+    for (size_t i = 0; i < sourceCount; ++i) {
+      JsonObject link = links.add<JsonObject>();
+      link["url"] = sources[i].url;
+      link["title"] = sources[i].title;
+    }
   } else if (name == "screen_frame") {
     sendScreen();
     return;

@@ -27,6 +27,8 @@ jobs:
         uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
       - name: Check
         run: nix develop --command task check
+      - name: Test the phone interface in Chromium
+        run: CHROMIUM_PATH="$(command -v google-chrome)" nix develop --command npm --prefix pc/stackchan-mcp run test:browser
       - name: Install CoreS3 dependencies
         run: nix develop --command task arduino:setup
       - name: Build with public configuration
@@ -43,12 +45,43 @@ jobs:
           nix develop --command bash -c 'export PATH="$RUNNER_TEMP/modtools:$PATH"; task mod:build'
       - name: Collect installable images
         run: |
+          cmp stackchan/voice/StackchanVoice/stackchan_voice_secrets.example.h .local/generated/voice-ci/StackchanVoice/stackchan_voice_secrets.h
           mkdir -p "$RUNNER_TEMP/stackchan-images"
-          cp .local/build/voice-ci/StackchanVoice.ino.bin "$RUNNER_TEMP/stackchan-images/"
+          cp .local/build/voice-ci/StackchanVoice.ino{,.merged}.bin "$RUNNER_TEMP/stackchan-images/"
           cp .local/build/mod-desk/desk.xsa "$RUNNER_TEMP/stackchan-images/"
+          cd "$RUNNER_TEMP/stackchan-images"
+          echo "$GITHUB_SHA" > commit.txt
+          sha256sum StackchanVoice.ino.bin StackchanVoice.ino.merged.bin desk.xsa > SHA256SUMS
       - name: Save firmware and MOD
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stackchan-images
           path: ${{ runner.temp }}/stackchan-images/
           if-no-files-found: error
+      - name: Prepare report and downloads
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          cp -R docs/. "$RUNNER_TEMP/site/"
+          cp -R "$RUNNER_TEMP/stackchan-images" "$RUNNER_TEMP/site/downloads"
+      - name: Upload site
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+  pages:
+    name: Publish report and firmware
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.repository.has_pages == true
+    needs: checks
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

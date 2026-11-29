@@ -31,6 +31,10 @@ node pc/stackchan-mcp/server.ts --pair
 
 外出先では、スマホと自宅の Linux 機に Tailscale を導入し、自宅機を subnet router にする。自宅機で IP forwarding を有効にし、本体の予約済み LAN IP を /32 で広告して管理画面で承認し、スマホからその宛先の TCP 80 を許可する。本体でリモコンを開き、スマホに同じ URL と接続キーを入力する。SSH の接続先は自宅機で、本体には HTTP API と USB シリアルを用意している。公式 K151 の見守り機能には StackChan World と工場ファームを使う。[Subnet router](https://tailscale.com/docs/features/subnet-routers)・[Tailscale SSH の対応機種](https://tailscale.com/docs/features/tailscale-ssh)・[StackChan World](https://docs.m5stack.com/en/StackChan)
 
+たとえば本体の予約アドレスが `192.168.1.50` の場合、同じ LAN の専用 Linux 中継機で IP forwarding を有効にし、tailnet にログインしてから `sudo tailscale set --advertise-routes=192.168.1.50/32` を実行する。既に別の経路を広告している中継機では、その経路もカンマ区切りで含める。管理画面の Machines で経路を承認し、自分の端末からのアクセスを許可する。スマホの Wi-Fi を切って Tailscale をオンにし、ブラウザに `http://192.168.1.50/` と本体の接続キーを入力してカメラを1枚取得すると、外出先の経路を確認できる。[IP forwarding・経路の承認・アクセス設定](https://tailscale.com/docs/features/subnet-routers)
+
+自宅機で `sudo tailscale set --ssh` を有効にし、その機器への TCP 22 と SSH ユーザーを tailnet のポリシーで許可すると、手元の SSH クライアントから `ssh ユーザー名@自宅機のMagicDNS名` で接続できる。本体のカメラを見るだけなら SSH の設定は不要。[Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh)
+
 ## ホストごとのつなぎ方
 
 下記の CLI 例はリポジトリ直下で実行する。本体 IP は設定済みのブリッジが解決する。最初の動作確認は「StackChan の電池残量を教えて」でよい。
@@ -99,7 +103,7 @@ rest_command:
 
 ## 出典を本体で読む
 
-検索の回答を受けたら、長押し →「検索の出典」で最大4件を順番に選ぶ。「本文を読む」で本体が HTTPS を直接開く。リーダーは UTF-8 の HTML・テキストを先頭64 KiBまで受信し、最大8 KiBの文字を抽出する。通常の長さの URL は QR からスマホに渡せる。JavaScript の実行、ログイン、PDF・画像描画、リダイレクトや圧縮応答の処理はスマホ側で行う。
+検索の回答を受けたら、長押し →「検索の出典」で最大4件を順番に選ぶ。「本文を読む」で本体が HTTPS を直接開く。リーダーは UTF-8 の HTML・テキストを先頭64 KiBまで受信し、最大8 KiBの文字を抽出する。450バイトまでの URL はここに表示する QR を直接読める。長い URL（最大2048バイト）も「スマホ・MCP」の QR で接続し、スマホで「出典を表示」を押すと元記事を開ける。JavaScript の実行、ログイン、PDF・画像描画、リダイレクトや圧縮応答の処理はスマホ側で行う。
 
 ## 自発行動
 
