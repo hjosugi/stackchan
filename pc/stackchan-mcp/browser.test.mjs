@@ -87,4 +87,22 @@ test("paired phone opens LCD, camera, and article links", async t => {
   assert.equal(await link.getAttribute("href"), longUrl);
   assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
   assert.equal(await page.locator("#links a").count(), 1);
+  for (const target of [page.url(), new URL("docs/index.html", root).href]) {
+    await page.goto(target);
+    if (target.startsWith("http")) {
+      await page.locator("#key").fill(token);
+      await page.getByRole("button", { name: "接続", exact: true }).click();
+      await page.getByText("接続しました").waitFor();
+    }
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const scale of [100, 200]) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value + "%"; }, scale);
+        const overflow = await page.evaluate(() => Array.from(document.body.querySelectorAll("*"))
+          .filter(el => el.getBoundingClientRect().right > innerWidth + 1)
+          .slice(0, 8).map(el => el.id || el.tagName));
+        assert.deepEqual(overflow, [], "horizontal overflow in " + target + " at " + width + " px and " + scale + "%");
+      }
+    }
+  }
 });

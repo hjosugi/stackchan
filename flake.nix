@@ -29,7 +29,7 @@
               gitleaks
               go-task
               nodejs_24
-              python3
+              (python3.withPackages (ps: [ ps.markdown ]))
               ripgrep
               rtk
               shellcheck

@@ -4,6 +4,7 @@ const char kRemoteWeb[] PROGMEM = R"web(<!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
 <title>StackChan 操作</title><style>
 *{box-sizing:border-box}body{margin:auto;max-width:34rem;padding:1rem;background:#faf8f3;color:#233329;font:1.0625rem/1.65 system-ui,"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif}h1{margin:.4rem 0}section{margin:1rem 0;padding:1rem;background:white;border:1px solid #cbd3ca;border-radius:.65rem}h2{font-size:1.05rem;margin:0 0 .6rem}button,input,select{font:inherit;padding:.55rem;min-height:44px;margin:.2rem 0}button{background:#24553e;color:white;border:0;border-radius:.4rem;cursor:pointer}input[type=text],input[type=password]{width:100%}label{display:block}output{display:block;overflow-wrap:anywhere}img{max-width:100%}[hidden]{display:none}
+select,input,button{max-width:100%}
 </style><main><h1>StackChan</h1><section id="pair"><label>本体に表示された接続キー<input id="key" type="password" autocomplete="off"></label><button id="connect">接続</button></section>
 <output id="msg" aria-live="polite"></output><div id="panel" hidden>
 <section><h2>本体</h2><output id="state"></output><button data-action="status">状態を更新</button></section>
@@ -11,7 +12,7 @@ const char kRemoteWeb[] PROGMEM = R"web(<!doctype html>
 <label>メッセージ<input id="words" type="text" maxlength="100"></label><button data-action="notify">字幕を出す</button> <button data-action="speak">本体で読み上げる（AI 音声）</button></section>
 <section id="robot"><h2>首とライト</h2><label>左右（度） <input id="yaw" type="number" min="-90" max="90" value="0"></label><label>上下（度） <input id="pitch" type="number" min="5" max="85" value="40"></label><button data-action="move_head">首を動かす</button>
 <label>リングの色 <input id="color" type="color" value="#248050"></label><button data-action="set_led">色を変える</button></section>
-<section><h2>リモート表示</h2><label>見るもの <select id="view"><option value="camera_frame">カメラ</option><option value="screen_frame">本体の液晶（顔と字幕）</option></select></label>
+<section><h2>リモート表示</h2><label>見るもの <select id="view"><option value="camera_frame">カメラ</option><option value="screen_frame">液晶</option></select></label>
 <button id="once">1枚見る</button> <button id="watch" aria-pressed="false">連続表示</button><img id="photo" alt="本体から受信した画像" hidden></section>
 <section><h2>直近の検索の出典</h2><button id="sources">出典を表示</button><ul id="links" hidden></ul></section>
 </div></main><script>

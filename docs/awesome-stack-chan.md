@@ -26,7 +26,7 @@ K151 でカメラを使うなら CoreS3 向けの DevCam、PC の AI から操�
 | --- | --- |
 | タカオ版の造形データ集。SCS0009 用ケースなど、サーボやボトムごとにディレクトリが分かれている。 | [Takao 3D Models](https://github.com/mongonta0716/3DPrinter_Models) |
 | 360 Unit 用のサーボスペーサーと USB-C 部品の上下。STEP と STL がある。 | [Stack-chan 360 Unit Parts](https://github.com/washishi/stack-chan_360unit/tree/main/3D_Model) |
-| リンク先の実ファイルは LEGO コネクターとミニフィギュアの 3DM 2点。K151 用の画面素材として使うものではない。 | [Xiaozhi Avatar Face](https://github.com/Gitshaoxiang/xiaozhi-esp32-avatar/tree/main/3Dfiles) |
+| リンク先の実ファイルは LEGO コネクターとミニフィギュアの 3DM 2点。K151 の取り付け寸法や画面素材は別途確認が必要。 | [Xiaozhi Avatar Face](https://github.com/Gitshaoxiang/xiaozhi-esp32-avatar/tree/main/3Dfiles) |
 | 本家の dev/v1.0 にある筐体とサーボ取り付けの資料。機械寸法を調べるときに使う。 | [Stack-chan Case](https://github.com/stack-chan/stack-chan/tree/dev/v1.0/case) |
 | Basic v2.7 と SG90 用の磁石式ケース。STEP・STL と日本語説明書がある。 | [Basic v2.7 Magnetic Body](https://github.com/kim-xps12/stack-chan/tree/feature/magnet_shell_basic_v2.7/case/contributed/magnet_shell_basic_v2.7_SG90) |
 | M30 ケース用の左右の猫耳パーツ。GitHub のディレクトリ API で STEP/STL のファイルを確認した。 | [NekomimiLED for M30 Case](https://github.com/washishi/nekomimi_led_M30/tree/main/case) |

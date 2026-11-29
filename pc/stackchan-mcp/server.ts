@@ -2,6 +2,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { deviceRequest, pairDevice } from "./device.ts";
+import { publishNotice } from "./push.ts";
 
 type Parameters = Tool["inputSchema"]["properties"];
 function tool(name: string, description: string, properties: Parameters = {}): Tool {
@@ -41,10 +42,14 @@ async function invoke(name: string, args: Record<string, unknown>) {
 
 if (mode === "--pair") {
   await pairDevice();
-} else if (process.argv[2] === "--stop-hook") {
+} else if (mode === "--stop-hook") {
   // Claude Code の Stop イベント。会話本文や作業ファイル名は送らない。
-  try { await invoke("notify", { text: "Claude Code の返答が届いたよ" }); }
-  catch { console.error("StackChan に通知できませんでした"); }
+  const deliveries = [invoke("notify", { text: "Claude Code の返答が届いたよ" })
+    .catch(() => console.error("StackChan に通知できませんでした"))];
+  if (process.env.STACKCHAN_NTFY_URL || process.env.STACKCHAN_NTFY_TOKEN) {
+    deliveries.push(publishNotice("finished").catch(() => console.error("スマホ・ブラウザに通知できませんでした")));
+  }
+  await Promise.all(deliveries);
 } else {
   const server = new Server({ name: "stackchan-personal", version: "0.1.0" }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));

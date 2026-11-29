@@ -35,6 +35,26 @@ node pc/stackchan-mcp/server.ts --pair
 
 自宅機で `sudo tailscale set --ssh` を有効にし、その機器への TCP 22 と SSH ユーザーを tailnet のポリシーで許可すると、手元の SSH クライアントから `ssh ユーザー名@自宅機のMagicDNS名` で接続できる。本体のカメラを見るだけなら SSH の設定は不要。[Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh)
 
+### スマホと Chrome でプッシュ通知を受け取る
+
+1. 信頼する HTTPS の ntfy サーバーで本人用の非公開トピックを用意する。自分でホストする場合は既定のアクセスを `auth-default-access: deny-all` にし、PC の送信ユーザーにそのトピックの `write-only`、スマホ・Chrome の受信ユーザーに `read-only` を付ける。トピック名を知る人が匿名で読める公開設定では、送信トークンを設定しても通知は公開される。[ntfy の認証・アクセス権](https://docs.ntfy.sh/config/#access-control)
+2. ペアリング済みの PC に `.local/push.env` を権限 0600 で作成する。以下の2行を自分のトピックと ntfy 専用の送信トークンに置き換える。デバイスの接続キー、会話、画像は通知に含めない。
+
+   ```dotenv
+   STACKCHAN_NTFY_URL=https://notify.example.org/my-stackchan
+   STACKCHAN_NTFY_TOKEN=YOUR_PUBLISHER_TOKEN
+   ```
+
+3. iPhone・Android は ntfy アプリに同じサーバーと受信ユーザーを追加して購読し、OS の通知を許可する。Chrome はそのサーバーの Web アプリにログインしてトピックを購読し、通知と「Background notifications」を有効にする。タブを閉じても受信できる。PC では Chrome か PWA 自体が起動中である必要がある場合がある。iOS の Web 版は 16.4 以降でホーム画面に追加する。[スマホアプリ](https://docs.ntfy.sh/subscribe/phone/) · [ブラウザでの購読](https://docs.ntfy.sh/subscribe/web/) · [PWA](https://docs.ntfy.sh/subscribe/pwa/)
+4. 下の1行目を実行し、受信端末に通知が出ることを確かめる。電池を見守るときは本体の「スマホ・MCP」を開いた状態で2行目を起動する。PC が1分おきに状態を読み、20%以下で1回送る。25%以上に戻ると次の低下を通知できる。監視は Ctrl+C で終了する。
+
+```sh
+node --env-file=.local/push.env pc/stackchan-mcp/push.ts test
+node --env-file=.local/push.env pc/stackchan-mcp/push.ts watch-battery
+```
+
+開発の完了通知は Stop hook のコマンドを `node --env-file=/absolute/path/to/stackchan/.local/push.env /absolute/path/to/stackchan/pc/stackchan-mcp/server.ts --stop-hook` にする。PC がスマホと本体に並行して通知する。自宅で ntfy をホストする場合、Web Push 用の鍵を設定する。純正 iOS アプリへの即時通知は APNs につながる upstream への転送設定も必要になる。[Web Push 設定](https://docs.ntfy.sh/config/#web-push) · [iOS 即時通知](https://docs.ntfy.sh/config/#ios-instant-notifications)
+
 ## ホストごとのつなぎ方
 
 下記の CLI 例はリポジトリ直下で実行する。本体 IP は設定済みのブリッジが解決する。最初の動作確認は「StackChan の電池残量を教えて」でよい。

@@ -1,4 +1,5 @@
 import { history, historySettings, reading } from "./history.ts";
+import { checkBattery, publishNotice, pushSettings } from "./push.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -74,4 +75,32 @@ test("history sends only measured counters after successful user authentication"
   let count = 0;
   await assert.rejects(history(settings, sample, async () => { count++; return new Response(null, {status:401}); }), /401/);
   assert.equal(count, 1);
+});
+
+test("push sends only a fixed notice and the dedicated token to the configured HTTPS topic", async () => {
+  const env = { STACKCHAN_NTFY_URL: "https://notify.example.org/desk", STACKCHAN_NTFY_TOKEN: "test-notify",
+    STACKCHAN_TOKEN: "private-pairing-value", OPENAI_API_KEY: "private-model-value" };
+  for (const url of ["http://notify.example.org/desk", "https://user@notify.example.org/desk",
+    "https://notify.example.org/desk?secret=x", "https://notify.example.org/desk/extra"]) {
+    assert.throws(() => pushSettings({ ...env, STACKCHAN_NTFY_URL: url }));
+  }
+  assert.throws(() => pushSettings({ ...env, STACKCHAN_NTFY_TOKEN: "" }));
+  await publishNotice("finished", env, async (url, init) => {
+    assert.equal(url, "https://notify.example.org");
+    assert.deepEqual(init.headers, { Authorization: "Bearer test-notify", "Content-Type": "application/json" });
+    assert.equal(init.redirect, "error");
+    assert.deepEqual(JSON.parse(init.body), { topic: "desk", title: "StackChan", message: "机のアシスタントから返答が届きました。" });
+    return Response.json({ id: "test" });
+  });
+  await assert.rejects(publishNotice("test", env, async () => new Response(null, { status: 403 })), /403/);
+});
+
+test("low battery alerts retry after failure and rearm after charging", async () => {
+  let sent = false, count = 0;
+  const notify = async () => { count++; };
+  await assert.rejects(checkBattery(sent, 20, async () => { throw Error("offline"); }));
+  for (const n of [null, -1, 19, 18, 22, null, 20, 25, 24, 20])
+    sent = await checkBattery(sent, n, notify);
+  assert.equal(sent, true);
+  assert.equal(count, 2);
 });

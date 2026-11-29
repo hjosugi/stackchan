@@ -42,7 +42,7 @@ p{margin:.45rem 0 .85rem}table{width:100%;border-collapse:collapse;font-size:.95
 </tbody></table></section>
 <section id="downloads"><h2>個人版ファームを入手する</h2>
 <p>初めて K151 に個人版を入れる場合は、工場ファームと設定を USB でバックアップしてから、16 MiB の統合イメージを使う。本体で Wi-Fi を設定し、自分の OpenAI キーを microSD の <code>openai.key</code> から読み込める。<a href="downloads/StackchanVoice.ino.merged.bin" download>CoreS3 用の統合イメージ</a> · <a href="https://github.com/hjosugi/stackchan#初回セットアップ">書き込み手順</a></p>
-<p>同じパーティション構成のアプリ更新用には <a href="downloads/StackchanVoice.ino.bin" download>アプリイメージ</a>、コミュニティ Host で「集中・休憩」を使う場合は <a href="downloads/desk.xsa" download>TypeScript MOD</a> を選ぶ。配布物は公開設定でビルドした。<a href="downloads/SHA256SUMS">SHA-256 一覧</a> · <a href="downloads/commit.txt">ビルド元のコミット</a></p></section>
+<p>同じパーティション構成のアプリ更新用には <a href="downloads/StackchanVoice.ino.bin" download>アプリイメージ</a>、コミュニティ Host で「集中・休憩」を使う場合は <a href="downloads/desk.xsa" download>TypeScript MOD</a> を選ぶ。配布物は公開設定でビルドした。<a href="downloads/SHA256SUMS">SHA-256 一覧</a> · <a href="downloads/commit.txt">ビルド元のコミット</a> · <a href="firmware-notices.txt">ライブラリと書体の著作権表示</a></p></section>
 <section id="launcher"><h2>本体で何を切り替えるか</h2>
 <p><strong>普段の操作</strong>は個人版の顔を長押し。タイマー、SD 写真、会話、スマホ・MCP を選ぶとすぐに画面が変わる。TypeScript で本体側を拡張したい場合は、コミュニティ Host のドロワーに MOD を追加する。個人版にも同じ机で使う「集中・休憩」の TS MOD を用意した。<a href="https://github.com/stack-chan/stack-chan/tree/v2.1.0/firmware/mods">コミュニティ版の MOD</a></p>
 <p>Arduino アプリの中に SD のメニュー／更新処理を組み込むライブラリもある。対応アプリを自作する場合はこちらを検討できる。上で挙げた AI Stack-chan Ex の導入例は Core2 用なので、K151 ではボードとパーティションを個別に確認する。<a href="https://github.com/tobozo/M5Stack-SD-Updater">M5Stack-SD-Updater</a></p>
@@ -54,6 +54,7 @@ p{margin:.45rem 0 .85rem}table{width:100%;border-collapse:collapse;font-size:.95
 <tr><td>外出先から個人版</td><td>スマホと自宅の常時稼働 PC または Raspberry Pi を Tailscale へ接続。自宅機を subnet router にして本体の LAN アドレスを経路として広告・承認し、スマホから本体の HTTP ポートへのアクセスを許可する。外出先でも同じブラウザ画面を開ける構成。<a href="https://tailscale.com/docs/features/subnet-routers">Tailscale の公式手順</a></td></tr>
 </tbody></table>
 <p>個人版の「連続表示」は1枚を受信してから2秒後に次の1枚を要求する。停止・タブを隠す・画面を離れると更新は止まる。液晶を見るときは本体側で「顔を表示」を選ぶ。接続キーの QR が出ている間、液晶の取得は拒否される。家庭内 HTTP は平文で、操作には VPN 接続後も本体キーが必要。</p>
+<p>画面を開きっぱなしにせず電池低下や開発の完了を知りたい場合、個人版の PC ブリッジから認証付き ntfy に定型文を送れる。スマホはアプリまたは PWA、Chrome は通知を許可してバックグラウンド購読する。PC ではタブを閉じてもブラウザ自体の起動が必要になる場合がある。<a href="https://github.com/hjosugi/stackchan/blob/main/docs/personal-firmware.md#スマホと-chrome-でプッシュ通知を受け取る">接続と使い方</a> · <a href="https://docs.ntfy.sh/subscribe/pwa/">ntfy の受信条件</a></p>
 <h3>Tailscale と SSH の置き場所</h3>
 <p>個人版の標準構成では VPN と SSH の接続先を自宅の Linux 機に置く。例として K151 の予約済み LAN アドレスが <code>192.168.1.50</code> なら広告経路は <code>192.168.1.50/32</code>。管理画面で経路を承認し、利用者のアクセスをこの宛先の TCP 80 に絞る。自宅機の SSH はビルドやログ確認に使える。ロボット本体の管理は認証付き API と USB シリアルで行う。<a href="https://tailscale.com/docs/features/subnet-routers">経路とアクセス許可</a> · <a href="https://tailscale.com/docs/features/tailscale-ssh">Tailscale SSH の対応 OS</a></p>
 <p>ESP32-S3 自体を tailnet に参加させる第三者実装に MicroLink、ESP32 に SSH→UART を実装する例に wolfSSH がある。K151 個人版への組み込み・カメラと同時使用時のメモリ・鍵の更新は未検証。公式 Linux クライアントやシェルがそのまま動く構成ではない。<a href="https://github.com/CamM2325/microlink">MicroLink</a> · <a href="https://github.com/wolfSSL/wolfssh-examples/tree/main/Espressif/ESP32/ESP32-SSH-Server">wolfSSH の実装例</a></p></section>
@@ -97,10 +98,12 @@ p{margin:.45rem 0 .85rem}table{width:100%;border-collapse:collapse;font-size:.95
 <p>Cloud Firestore には無料ストレージ 1 GiB と日次の読み書き枠があり、Firebase Auth と Security Rules で所有者を制限できる。<a href="https://firebase.google.com/docs/firestore/quotas">Firestore の無料枠</a> · <a href="https://firebase.google.com/docs/firestore/security/rules-conditions">Security Rules</a></p>
 <p>PC を介さず本体からデータを送る別案に M5Stack の EzData2 がある。機器トークンを自分の M5Stack アカウントのグループに結び、MQTT または WebSocket で操作する。個人版への接続は未実装で、現行の無料枠の上限は確認できていない。<a href="https://docs.m5stack.com/en/guide/ezdata2/api">EzData2 の機器認証と通信仕様</a></p></section>
 <section id="community"><h2>Awesome Stack-chan の掲載先41件</h2>
-<p>2026年11月29日に、コミュニティが選んだ入門・工作・ファーム・記事・動画のリンク先41件を照合した。CoreS3 のカメラを使う DevCam、Core2 v1.0 / AWS 用の SD 切替版、RT 版の組み立て資料など、同じ名前でも対象が違う。動画3本は配信元のタイトルと制作者を確認した。Mods 欄には掲載がなく、本体用 MOD は本家の Gallery から探せる。<a href="https://github.com/hjosugi/stackchan/blob/main/docs/awesome-stack-chan.md">全41件の用途・対象機種・確認範囲</a> · <a href="https://github.com/stack-chan/awesome-stack-chan/blob/94082aca4fac9d0c2c17031469d953cb69089ffa/README.md">調査対象の一覧</a></p></section>
+<p>2026年11月29日に、コミュニティが選んだ入門・工作・ファーム・記事・動画のリンク先41件を照合した。CoreS3 のカメラを使う DevCam、Core2 v1.0 / AWS 用の SD 切替版、RT 版の組み立て資料など、同じ名前でも対象が違う。動画3本は配信元のタイトルと制作者を確認した。Mods 欄には掲載がなく、本体用 MOD は本家の Gallery から探せる。<a href="https://github.com/hjosugi/stackchan/blob/main/docs/awesome-stack-chan.md">全41件の用途・対象機種・確認範囲</a> · <a href="https://github.com/stack-chan/awesome-stack-chan/blob/94082aca4fac9d0c2c17031469d953cb69089ffa/README.md">調査対象の一覧</a></p>
+<!-- awesome-catalog -->
+</section>
 <section id="checks"><h2>どこまで確認したか</h2>
 <p>日本語で手を動かすには、純正ファームのビルド、Stop hook による完了通知、自作ファーム xangi の設計を公開した開発者の記録も参考になる。各記事の機種・ファームを照合して読む。<a href="https://zenn.dev/pinelibg/articles/stackchan-firmware-build">純正のビルド手順</a> · <a href="https://zenn.dev/fujihide/articles/389892c9f0654a">完了を声で知らせる実例</a> · <a href="https://zenn.dev/karaage0703/articles/f14b27ccb22737">xangi の作者による比較</a></p>
 <p>版と日付は配布元の GitHub Releases を照合し、Releases がない純正と AI Stack-chan Ex は取り込まれた変更・コミットを特定した。掲載内容は調査日のスナップショット。コミュニティの作品やライブラリを継続して探すには、有志が更新する一覧から各プロジェクトのリリースをたどれる。<a href="https://github.com/stack-chan/awesome-stack-chan">awesome-stack-chan</a></p>
-<p>個人版の検証は CoreS3 向けコンパイル、本体に依存しない文字処理・自発行動のテスト、模擬端末との MCP 通信を対象にした。スマホ操作画面を Chromium で検査し、カメラの連続取得と停止、本体の鍵画面を要求したときの表示を確認した。PostgreSQL 16 では2ユーザーと匿名接続を使い、本人だけに記録が見えることを検証した。クラウド DB は模擬認証とローカル DB で検査した。液晶の実際の見え方、カメラの更新速度、実機の首・頭タッチ、外出先経路、ASR モジュールの認識率には実機での確認が必要。Pages は調査資料の公開先で、ロボットの操作画面は本体のプライベートなアドレスで開く。</p>
+<p>個人版の検証は CoreS3 向けコンパイル、本体に依存しない文字処理・自発行動のテスト、模擬端末との MCP 通信を対象にした。スマホ操作画面を Chromium で検査し、カメラの連続取得と停止、本体と同じコードで作った BMP の向き・色、鍵表示中の応答、長い出典リンクを確認した。320 CSS px・文字200%でも横にあふれないことを検査した。ローカル HTTPS の ntfy で、送信ユーザーからの通知を受信ユーザーが購読でき、匿名の読み出しが拒否されることを確認した。PostgreSQL 16 では2ユーザーと匿名接続を使い、本人だけに記録が見えることを検証した。クラウド DB は模擬認証とローカル DB で検査した。液晶の実際の見え方、カメラの更新速度、実機の首・頭タッチ、外出先経路、ASR モジュールの認識率には実機での確認が必要。Pages は調査資料の公開先で、ロボットの操作画面は本体のプライベートなアドレスで開く。</p>
 </section></article></main><footer><div>調査・実装　hjosugi/stackchan　 ·　<a href="#findings">本文の先頭へ</a></div></footer>
 </body></html>

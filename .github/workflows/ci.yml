@@ -60,10 +60,14 @@ jobs:
           if-no-files-found: error
       - name: Prepare report and downloads
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: |
-          mkdir -p "$RUNNER_TEMP/site"
-          cp -R docs/. "$RUNNER_TEMP/site/"
-          cp -R "$RUNNER_TEMP/stackchan-images" "$RUNNER_TEMP/site/downloads"
+        run: nix develop --command python3 scripts/package-site.py "$RUNNER_TEMP/stackchan-images" "$RUNNER_TEMP/site"
+      - name: Save offline report and firmware
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stackchan-public
+          path: ${{ runner.temp }}/stackchan-public.zip
+          if-no-files-found: error
       - name: Upload site
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
