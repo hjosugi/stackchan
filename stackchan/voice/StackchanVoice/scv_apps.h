@@ -2,30 +2,9 @@
 
 namespace {
 
-enum class AppPage { Face, Launcher, Body, Remote, Timer, Photos, Status };
-AppPage appPage = AppPage::Face;
 bool focusRunning = false, focusBreak = false;
 uint32_t focusStarted = 0;
 File photoDir;
-
-void panelTitle(const char* title) {
-  auto& d = M5.Display;
-  d.fillScreen(TFT_BLACK);
-  d.setFont(&fonts::lgfxJapanGothic_16);
-  d.setTextSize(1);
-  d.setTextDatum(TL_DATUM);
-  d.setTextColor(TFT_WHITE, TFT_BLACK);
-  d.drawString(title, 8, 4);
-}
-
-void tile(int x, int y, int w, int h, const char* label, uint16_t bg = TFT_NAVY) {
-  auto& d = M5.Display;
-  d.fillRoundRect(x + 2, y + 2, w - 4, h - 4, 6, bg);
-  d.setFont(&fonts::lgfxJapanGothic_16);
-  d.setTextDatum(MC_DATUM);
-  d.setTextColor(TFT_WHITE, bg);
-  d.drawString(label, x + w / 2, y + h / 2);
-}
 
 void openApps() {
   stopRemote();
@@ -33,16 +12,9 @@ void openApps() {
   appPage = AppPage::Launcher;
   panelTitle("アプリ");
   const char* labels[] = {"会話の設定", "撮って質問", "スマホ・MCP", "首とライト",
-                          "集中タイマー", "SD 写真", "時計・センサー", "顔に戻る"};
-  for (int i = 0; i < 8; ++i) tile((i % 2) * 160, 28 + (i / 2) * 52, 160, 52, labels[i]);
-}
-
-void returnToFace(const String& message) {
-  appPage = AppPage::Face;
-  M5.Display.fillScreen(TFT_BLACK);
-  resetProactiveTimer();
-  poseReset();
-  say(message);
+                          "集中タイマー", "SD 写真", "時計・センサー", "文字と吹き出し",
+                          "検索の出典", "顔に戻る"};
+  for (int i = 0; i < 10; ++i) tile((i % 2) * 160, 28 + (i / 2) * 42, 160, 42, labels[i]);
 }
 
 void drawBody() {
@@ -83,7 +55,7 @@ void tickFocusTimer() {
     delay(190);
     M5.Speaker.end();
   }
-  if (appPage == AppPage::Face && !inMenu) say(focusBreak ? "休憩しよう" : "休憩おしまい");
+  if (appPage == AppPage::Face) say(focusBreak ? "休憩しよう" : "休憩おしまい");
 }
 
 void drawTimer() {
@@ -181,11 +153,21 @@ void tickAppPage() {
     }
     return;
   }
-  if (appPage == AppPage::Launcher) {
-    if (t.y < 28 || t.y >= 236) return;
-    int item = 2 * ((t.y - 28) / 52) + (t.x >= 160);
+  if (appPage == AppPage::Settings) {
+    int row = menuRowAt(t.x, t.y);
+    if (row >= 0) menuApply(row);
+  } else if (appPage == AppPage::Typography) {
+    if (t.y >= 125 && t.y < 155) {
+      if (typographyParent == AppPage::Launcher) openApps();
+      else { appPage = AppPage::Settings; drawMenuPanel(); }
+    } else changeTypography(t.y);
+  } else if (appPage == AppPage::Sources || appPage == AppPage::Reader) {
+    handleSourceTap(t.x, t.y);
+  } else if (appPage == AppPage::Launcher) {
+    if (t.y < 28 || t.y >= 238) return;
+    int item = 2 * ((t.y - 28) / 42) + (t.x >= 160);
     switch (item) {
-      case 0: appPage = AppPage::Face; inMenu = true; secondMenuPage = false; drawMenuPanel(); break;
+      case 0: appPage = AppPage::Settings; secondMenuPage = false; drawMenuPanel(); break;
       case 1:
         returnToFace("");
         if (recBuffer && openAiKey.length() && WiFi.status() == WL_CONNECTED) handleInteraction(true);
@@ -199,7 +181,9 @@ void tickAppPage() {
       case 4: appPage = AppPage::Timer; drawTimer(); break;
       case 5: appPage = AppPage::Photos; if (sdReady) photoDir = SD.open("/photos"); showNextPhoto(); break;
       case 6: appPage = AppPage::Status; drawDeviceInfo(); break;
-      case 7: returnToFace(""); break;
+      case 7: openTypography(AppPage::Launcher); break;
+      case 8: openSources(); break;
+      case 9: returnToFace(""); break;
     }
   } else if (appPage == AppPage::Body && t.y >= 42 && t.y < 178) {
     int col = std::min(2, int(t.x / 106));

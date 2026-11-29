@@ -4,6 +4,7 @@ namespace {
 
 bool hasBody = false;
 unsigned headTouches = 0;
+uint32_t lastHeadTouchAt = 0;
 
 void initBody() {
   // CoreS3 単体では首の UART と電源に触れない。
@@ -24,7 +25,10 @@ void updateHeadTouch() {
   if (!hasBody || millis() - last < 40) return;
   last = millis();
   M5StackChan.TouchSensor.update();
-  if (M5StackChan.TouchSensor.wasClicked() || M5StackChan.TouchSensor.wasSwiped()) ++headTouches;
+  if (M5StackChan.TouchSensor.wasClicked() || M5StackChan.TouchSensor.wasSwiped()) {
+    ++headTouches;
+    lastHeadTouchAt = millis();
+  }
 }
 
 bool moveHead(int yaw, int pitch) {

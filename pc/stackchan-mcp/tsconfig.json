@@ -4,8 +4,9 @@
     "module": "NodeNext",
     "types": ["node"],
     "strict": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["server.ts", "../../stackchan/mods/desk/mod.ts"]
+  "include": ["*.ts", "../../stackchan/mods/desk/mod.ts"]
 }

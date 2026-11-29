@@ -8,7 +8,8 @@ TalkMode talkMode = TalkMode::Chat;
 String lastQuestion, lastReply, weatherArea;
 uint32_t lastReplyAt = 0;
 bool lastWasLookup = false;
-String sources[4];
+struct SearchSource { String url, title; };
+SearchSource sources[4];
 size_t sourceCount = 0;
 
 bool recentConversation() {
@@ -35,12 +36,12 @@ bool needsWeatherArea(const String& question) {
   return rest.isEmpty();
 }
 
-int addSource(const char* address) {
+int addSource(const char* address, const char* title) {
   String url(address);
-  if (!url.startsWith("https://") && !url.startsWith("http://")) return -1;
-  for (size_t i = 0; i < sourceCount; ++i) if (url == sources[i]) return i;
+  if (url.length() > 2048 || (!url.startsWith("https://") && !url.startsWith("http://"))) return -1;
+  for (size_t i = 0; i < sourceCount; ++i) if (url == sources[i].url) return i;
   if (sourceCount >= sizeof(sources) / sizeof(sources[0])) return -1;
-  sources[sourceCount] = url;
+  sources[sourceCount] = {url, String(title)};
   return sourceCount++;
 }
 
@@ -78,27 +79,93 @@ void rememberTurn(const String& q, const String& a, bool lookup) {
   lastWasLookup = lookup;
 }
 
-void showSources() {
-  if (!sourceCount) { say("この回答には検索の出典がないよ"); return; }
-  auto& d = M5.Display;
-  for (size_t i = 0; i < sourceCount; ++i) {
-    d.fillScreen(TFT_BLACK);
-    d.setFont(&fonts::lgfxJapanGothic_16);
-    d.setTextColor(TFT_WHITE, TFT_BLACK);
-    d.setTextDatum(TL_DATUM);
-    int host = sources[i].indexOf("://") + 3;
-    int end = sources[i].indexOf('/', host);
-    d.drawString(sources[i].substring(host, end < 0 ? sources[i].length() : end), 4, 2);
-    // 長いURLから巨大なQRを割り当てない。必要なら字幕で全文を確認できる。
-    if (sources[i].length() > 450) { say(sources[i]); return; }
-    uint8_t version = sources[i].length() > 200 ? 10 : (sources[i].length() > 80 ? 6 : 3);
-    d.qrcode(sources[i].c_str(), 68, 20, 184, version, true);
-    d.drawString(String(i + 1) + "/" + sourceCount + "  タッチで次へ", 4, 217);
-    while (M5.Touch.getCount()) { M5.update(); delay(10); }
-    do { M5.update(); delay(10); } while (!M5.Touch.getCount());
+// 短い字幕用の回答。端末から必要な記憶だけを添えて送信する。
+bool askLlm(const String& question, String& answer, bool search, const String& photo) {
+  JsonDocument req;
+  req["model"] = SCV_OPENAI_MODEL;
+  req["store"] = false;
+  req["max_output_tokens"] = search ? 512 : kResponseTokenLimit;
+  if (kTerra) req["reasoning"]["effort"] = "none";
+  String instructions = String("あなたは優しい卓上ロボット、スタックちゃん。字幕用に短く3文以内。気分: ") +
+                        moodLabel() + "、" + energyLabel() + "。" + memContext();
+  if (talkMode == TalkMode::English) instructions += "英会話の相手として短い英語で返し、日本語で一言ヒントを添える。";
+  if (talkMode == TalkMode::Custom) instructions += "\n" + customInstructions();
+  if (search) {
+    req["tools"][0]["type"] = "web_search";
+    req["tools"][0]["search_context_size"] = "low";
+    req["max_tool_calls"] = 1;
+    req["tool_choice"] = wantsSearch(question) ? "required" : "auto";
+    req["include"][0] = "web_search_call.action.sources";
+    instructions += "最新情報・予報は検索して出典を付ける。天気は地域と対象日を明記する。"
+                    "地域が不明なら検索せず質問する。回答の日時や天気を推測しない。";
+    if (weatherArea.length()) instructions += "指定のないときの予報地域: " + weatherArea;
+    struct tm now;
+    char date[24];
+    if (getLocalTime(&now, 0) && strftime(date, sizeof(date), "%Y-%m-%d JST", &now))
+      instructions += String(" 今日: ") + date;
   }
-  d.fillScreen(TFT_BLACK);
-  say(lastReply);
+  req["instructions"] = instructions;
+  JsonArray input = req["input"].to<JsonArray>();
+  if (recentConversation()) {
+    auto previous = input.add<JsonObject>();
+    previous["role"] = "user";
+    previous["content"] = lastQuestion;
+    auto previousAnswer = input.add<JsonObject>();
+    previousAnswer["role"] = "assistant";
+    previousAnswer["content"] = lastReply;
+  }
+  auto turn = input.add<JsonObject>();
+  turn["role"] = "user";
+  if (photo.isEmpty()) turn["content"] = question;
+  else {
+    auto content = turn["content"].to<JsonArray>();
+    auto prompt = content.add<JsonObject>();
+    prompt["type"] = "input_text";
+    prompt["text"] = question;
+    auto image = content.add<JsonObject>();
+    image["type"] = "input_image";
+    image["image_url"] = photo;
+    image["detail"] = "low";
+  }
+
+  String body, resp;
+  serializeJson(req, body);
+  int status = httpPost("/v1/responses", "application/json",
+                        reinterpret_cast<const uint8_t*>(body.c_str()), body.length(), resp);
+  if (status != 200) {
+    showStatus((String("GPT エラー ") + status).c_str(), TFT_RED);
+    return false;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, resp)) {
+    showStatus("応答の解析に失敗", TFT_RED);
+    return false;
+  }
+  addUsage(doc["usage"]["input_tokens"] | 0, doc["usage"]["output_tokens"] | 0, 0);
+  sourceCount = 0;
+  for (JsonObject item : doc["output"].as<JsonArray>()) {
+    if (item["type"] == "web_search_call") prefs.putUInt("web_calls", prefs.getUInt("web_calls", 0) + 1);
+    if (item["type"] != "message") continue;
+    for (JsonObject part : item["content"].as<JsonArray>()) {
+      if (part["type"] == "output_text") answer += (part["text"] | "");
+      for (JsonObject ref : part["annotations"].as<JsonArray>()) {
+        if (ref["type"] != "url_citation") continue;
+        int i = addSource(ref["url"] | "", ref["title"] | "");
+        if (i >= 0) answer.replace("(" + sources[i].url + ")", String("[") + (i + 1) + "]");
+      }
+      if (part["type"] == "refusal") answer += (part["refusal"] | "");
+    }
+  }
+  if (search && !sourceCount) {
+    for (JsonObject item : doc["output"].as<JsonArray>()) {
+      if (item["type"] != "web_search_call") continue;
+      for (JsonObject source : item["action"]["sources"].as<JsonArray>())
+        addSource(source["url"] | "", source["title"] | "");
+    }
+  }
+  answer.trim();
+  if (answer.isEmpty()) say("へんじの もじが とどかなかったよ");
+  return !answer.isEmpty();
 }
 
 }  // namespace

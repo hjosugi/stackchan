@@ -5,7 +5,31 @@ namespace {
 
 constexpr int kSubtitleRows = 3;
 uint8_t subtitlePx = 16;
-int subtitleHeight() { return (subtitlePx + 3) * kSubtitleRows + 2; }
+uint8_t readingFamily = 0;
+bool speechBubble = false;
+const char* const fontNames[] = {"ゴシック", "明朝", "可変幅ゴシック"};
+constexpr size_t kFontFamilies = sizeof(fontNames) / sizeof(fontNames[0]);
+const lgfx::IFont* const readingFonts[kFontFamilies][3] = {
+    {&fonts::lgfxJapanGothic_8, &fonts::lgfxJapanGothic_16, &fonts::lgfxJapanGothic_20},
+    {&fonts::lgfxJapanMincho_8, &fonts::lgfxJapanMincho_16, &fonts::lgfxJapanMincho_20},
+    {&fonts::lgfxJapanGothicP_8, &fonts::lgfxJapanGothicP_16, &fonts::lgfxJapanGothicP_20},
+};
+
+int readingLineHeight() { return subtitlePx + 3; }
+int subtitleHeight() { return readingLineHeight() * kSubtitleRows + (speechBubble ? 16 : 2); }
+
+void selectReadingFont() {
+  auto& d = M5.Display;
+  d.setFont(readingFonts[readingFamily][subtitlePx == 8 ? 0 : subtitlePx == 20 ? 2 : 1]);
+  d.setTextSize(1);
+  d.setTextDatum(TL_DATUM);
+}
+
+int glyphWidth(const char* ptr, size_t n) {
+  char glyph[5] = {};
+  memcpy(glyph, ptr, std::min(n, sizeof(glyph) - 1));
+  return M5.Display.textWidth(glyph);
+}
 constexpr uint32_t kPageMs = 6000;
 String subtitle;
 bool subtitlePaged = false;
@@ -36,32 +60,81 @@ void drawFace() {
   face.draw(&frame);
 }
 
-void drawSubtitlePage(size_t start) {
-  auto& d = M5.Display;
-  d.setFont(subtitlePx == 8 ? &fonts::lgfxJapanGothic_8 : subtitlePx == 20 ? &fonts::lgfxJapanGothic_20 : &fonts::lgfxJapanGothic_16);
-  d.setTextSize(1);
-  d.setTextDatum(TL_DATUM);
-  d.setTextColor(subtitleColor, TFT_BLACK);
-  int top = d.height() - subtitleHeight();
-  d.fillRect(0, top, d.width(), subtitleHeight(), TFT_BLACK);
-  String rows[kSubtitleRows];
+// このページの行を測ってから配置する。本文と字幕で同じ字幅を使う。
+struct TextRow { size_t start, bytes; };
+size_t layoutRows(const char* text, size_t start, int width, TextRow* rows, int limit, int& count) {
   size_t pos = start;
-  int count = 0;
-  while (count < kSubtitleRows && pos < subtitle.length()) {
-    auto line = subtitleLine(subtitle.c_str() + pos, d.width() - 8, [&](const char* ptr, size_t n) {
-      char glyph[5] = {};
-      memcpy(glyph, ptr, std::min(n, sizeof(glyph) - 1));
-      return d.textWidth(glyph);
-    });
-    rows[count++] = subtitle.substring(pos, pos + line.bytes);
+  count = 0;
+  while (count < limit && text[pos]) {
+    const auto line = subtitleLine(text + pos, width, glyphWidth);
+    rows[count++] = {pos, line.bytes};
     pos += line.next;
   }
-  int lineHeight = subtitlePx + 3;
-  int y = d.height() - 2 - count * lineHeight;
-  for (int i = 0; i < count; ++i, y += lineHeight) d.drawString(rows[i], 4, y);
-  if (start == 0) subtitlePaged = pos < subtitle.length();
-  nextPage = pos;
+  return pos;
+}
+
+void paintRows(const char* text, const TextRow* rows, int count, int x, int y) {
+  for (int i = 0; i < count; ++i, y += readingLineHeight()) {
+    M5.Display.drawString(String(text + rows[i].start, rows[i].bytes), x, y);
+  }
+}
+
+size_t paintCaption(const String& message, size_t start, uint16_t color) {
+  auto& d = M5.Display;
+  const int height = subtitleHeight(), top = d.height() - height;
+  const int inset = speechBubble ? 16 : 4;
+  selectReadingFont();
+  TextRow rows[kSubtitleRows];
+  int count;
+  size_t next = layoutRows(message.c_str(), start, d.width() - 2 * inset, rows, kSubtitleRows, count);
+  d.fillRect(0, top, d.width(), height, TFT_BLACK);
+  if (count) {
+    int bottom = d.height() - (speechBubble ? 7 : 2), y = bottom - count * readingLineHeight();
+    if (speechBubble) {
+      d.drawRoundRect(5, y - 3, d.width() - 10, bottom - y + 8, 7, TFT_WHITE);
+      d.drawLine(30, y - 3, 34, y - 9, TFT_WHITE);
+      d.drawLine(34, y - 9, 42, y - 3, TFT_WHITE);
+      d.drawFastHLine(31, y - 3, 11, TFT_BLACK);
+    }
+    d.setTextColor(color, TFT_BLACK);
+    paintRows(message.c_str(), rows, count, inset, y);
+  }
+  return next;
+}
+
+void drawSubtitlePage(size_t start) {
+  nextPage = paintCaption(subtitle, start, subtitleColor);
+  if (start == 0) subtitlePaged = nextPage < subtitle.length();
   pageStarted = millis();
+}
+
+AppPage typographyParent = AppPage::Settings;
+
+void openTypography(AppPage parent) {
+  typographyParent = parent;
+  appPage = AppPage::Typography;
+  panelTitle("文字と吹き出し");
+  tile(0, 24, 320, 33, (String("書体　") + fontNames[readingFamily]).c_str());
+  tile(0, 57, 320, 33, (String("大きさ　") + subtitlePx + " px").c_str());
+  tile(0, 90, 320, 33, speechBubble ? "表示　吹き出し" : "表示　字幕帯");
+  tile(0, 125, 320, 30, "戻る", TFT_DARKGREEN);
+  paintCaption("明日の横浜は晴れ。気温は 23°C です。", 0, TFT_WHITE);
+}
+
+void changeTypography(int y) {
+  if (y < 24 || y >= 123) return;
+  if (y < 57) {
+    readingFamily = (readingFamily + 1) % kFontFamilies;
+    prefs.putUChar("txt_family", readingFamily);
+  } else if (y < 90) {
+    subtitlePx = subtitlePx == 16 ? 20 : subtitlePx == 20 ? 8 : 16;
+    prefs.putUChar("subtitle_px", subtitlePx);
+  } else {
+    speechBubble = !speechBubble;
+    prefs.putBool("txt_bubble", speechBubble);
+  }
+  sizeFaceForSubtitles();
+  openTypography(typographyParent);
 }
 
 void showStatus(const String& text, uint16_t color = TFT_WHITE) {

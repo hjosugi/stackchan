@@ -1,50 +1,41 @@
 #pragma once
+#include "scv_idle.h"
 
 namespace {
 
 // ---- 会話モード / 自発モード / メニュー -------------------------------------
 
-bool proactiveOn = false;  // 自発発話は既定OFF。メニューでON。
-bool handsFree = false;    // 呼びかけ会話（常時listen）。既定OFF。
+idle::Style idleStyle = idle::Style::Off;
+const char* const idleStyleNames[] = {"オフ", "のんびり", "探検好き", "甘えんぼ"};
+bool handsFree = false;
 uint32_t proactiveIntervalMs = 5UL * 60 * 1000;
 uint32_t lastProactiveMs = 0;
-bool inMenu = false;
-int menuIndex = 0;
-
-// 自発発話の“気分”。台詞＋表情＋首かしげ＋視線をセットにしてキャラを出す。
-struct IdleMood {
-  const char* line;
-  Expression exp;
-  float tilt;
-  float gazeV;
-  float gazeH;
-};
-const IdleMood kIdleMoods[] = {
-    {"ひまだなぁ…", Expression::Sleepy, -7, 0.4f, -0.3f},
-    {"なにか てつだおうか？", Expression::Happy, 5, -0.2f, 0.4f},
-    {"きょうも いいひに なあれ", Expression::Happy, 0, -0.5f, 0.0f},
-    {"はなしかけてね！", Expression::Neutral, 4, 0.0f, 0.4f},
-    {"げんきー？", Expression::Happy, -5, 0.2f, -0.4f},
-    {"むむっ、なにか かんがえ中", Expression::Doubt, 8, -0.4f, 0.5f},
-    {"ふぁ〜、ねむい…", Expression::Sleepy, 9, 0.5f, 0.0f},
-    {"わくわくしてきた！", Expression::Happy, -7, -0.4f, 0.3f},
-    {"きみは えらいなあ", Expression::Happy, 3, -0.1f, -0.3f},
-};
 
 void loadSettings() {
   talkMode = static_cast<TalkMode>(prefs.getUChar("talk_mode", 0) % 4);
-  proactiveOn = prefs.getBool("pro_on", false);
+  uint8_t oldStyle = prefs.getBool("pro_on", false) ? 2 : 0;
+  idleStyle = static_cast<idle::Style>(prefs.getUChar("idle_style", oldStyle) % 4);
   subtitlePx = prefs.getUChar("subtitle_px", 16);
   if (subtitlePx != 8 && subtitlePx != 20) subtitlePx = 16;
+  readingFamily = prefs.getUChar("txt_family", 0) % kFontFamilies;
+  speechBubble = prefs.getBool("txt_bubble", false);
   spokenReplies = prefs.getBool("speak_reply", false);
   handsFree = prefs.getBool("hf_on", false);
   uint32_t minutes = prefs.getUInt("pro_min", 5);
-  if (minutes < 1) minutes = 1;
+  minutes = std::clamp<uint32_t>(minutes, 1, 60);
   proactiveIntervalMs = minutes * 60UL * 1000;
   lastProactiveMs = millis();
 }
 
 void resetProactiveTimer() { lastProactiveMs = millis(); }
+
+void returnToFace(const String& message) {
+  appPage = AppPage::Face;
+  M5.Display.fillScreen(TFT_BLACK);
+  resetProactiveTimer();
+  poseReset();
+  say(message);
+}
 
 // 設定はパネルで表示する。描画中は顔タスクを止めておく。
 // 項目をタッチすると切り替わり、「とじる」で保存して終了する。
@@ -65,13 +56,13 @@ void drawMenuPanel() {
   String rows[kMenuCount];
   rows[0] = "今月の使用量";
   rows[1] = String("かいわ: ") + (handsFree ? "よびかけ" : "タッチ");
-  rows[2] = String("じはつ: ") + (proactiveOn ? "ON" : "OFF");
+  rows[2] = String("自発行動　") + idleStyleNames[static_cast<uint8_t>(idleStyle)];
   rows[3] = String("かんかく: ") + minutes + "ふん";
   rows[4] = "Wi-Fi せってい";
   rows[5] = String("用途: ") + modeNames[static_cast<uint8_t>(talkMode)];
   rows[6] = "見て答える（撮影＋GPTへ送信）";
   rows[7] = "検索の出典";
-  rows[8] = String("字幕の大きさ　") + subtitlePx + " px";
+  rows[8] = "文字と吹き出し";
   rows[9] = String("回答の読み上げ　") + (spokenReplies ? "オン" : "オフ");
 
   d.startWrite();
@@ -97,11 +88,11 @@ void drawMenuPanel() {
 }
 
 // 選択中の項目を決定（トグル/変更/閉じる）。
-void menuApply() {
+void menuApply(int row) {
   uint32_t minutes = proactiveIntervalMs / 60000;
-  switch (menuIndex) {
+  switch (row) {
     case 0:
-      inMenu = false;
+      appPage = AppPage::Face;
       M5.Display.fillScreen(TFT_BLACK);
       poseReset();
       showUsage();
@@ -111,8 +102,9 @@ void menuApply() {
       prefs.putBool("hf_on", handsFree);
       break;
     case 2:
-      proactiveOn = !proactiveOn;
-      prefs.putBool("pro_on", proactiveOn);
+      idleStyle = static_cast<idle::Style>((static_cast<uint8_t>(idleStyle) + 1) % 4);
+      prefs.putUChar("idle_style", static_cast<uint8_t>(idleStyle));
+      resetProactiveTimer();
       break;
     case 3:
       minutes = minutes >= 60 ? 1 : minutes + 1;
@@ -120,7 +112,7 @@ void menuApply() {
       prefs.putUInt("pro_min", minutes);
       break;
     case 4:
-      inMenu = false;
+      appPage = AppPage::Face;
       setupWifiOnDevice();
       M5.Display.fillRect(0, 0, M5.Display.width(), M5.Display.height() - subtitleHeight(), TFT_BLACK);
       poseReset();
@@ -133,19 +125,17 @@ void menuApply() {
       break;
     case 6:
     case 7:
-      inMenu = false;
+      appPage = AppPage::Face;
       M5.Display.fillScreen(TFT_BLACK);
       poseReset();
-      if (menuIndex == 7) showSources();
+      if (row == 7) openSources();
       else if (!recBuffer || !openAiKey.length() || WiFi.status() != WL_CONNECTED)
         say("Wi-Fi と OpenAI の設定を確認してね");
       else handleInteraction(true);
       return;
     case 8:
-      subtitlePx = subtitlePx == 16 ? 20 : subtitlePx == 20 ? 8 : 16;
-      prefs.putUChar("subtitle_px", subtitlePx);
-      sizeFaceForSubtitles();
-      break;
+      openTypography(AppPage::Settings);
+      return;
     case 9:
       spokenReplies = !spokenReplies;
       prefs.putBool("speak_reply", spokenReplies);
@@ -154,38 +144,47 @@ void menuApply() {
       secondMenuPage = !secondMenuPage;
       break;
     default:
-      inMenu = false;
-      resetProactiveTimer();
-      M5.Display.fillScreen(TFT_BLACK);
-      poseReset();
-      say(handsFree ? "せってい ほぞんした。『スタックちゃん』とよんでね" : "せってい ほぞんした");
+      returnToFace(handsFree ? "せってい ほぞんした。『スタックちゃん』とよんでね" : "せってい ほぞんした");
       return;
   }
   drawMenuPanel();
 }
 
-// 自発発話。予算を使わないよう定型文をローテーションで話し、表情も変える。
+// タイマーとタッチだけで動く。録音、撮影、クラウドへの要求は発生しない。
 void proactiveTick() {
-  if (!proactiveOn || inMenu) return;
-  if (millis() - lastProactiveMs < proactiveIntervalMs) return;
-  lastProactiveMs = millis();
-  // 気まぐれ: まれに気分が自然変動する（あるとき性格が変わる）。
-  if (random(100) < 8) {
-    persMood = clampf(persMood + (random(2) ? 0.3f : -0.3f), -1.0f, 1.0f);
-    savePersonality();
+  static unsigned seenTouches = 0;
+  bool petted = seenTouches != headTouches && millis() - lastHeadTouchAt < 1500;
+  seenTouches = headTouches;
+  if (idleStyle == idle::Style::Off || M5.Touch.getCount() || recentConversation()) return;
+  const uint32_t interval = petted ? 3500 : proactiveIntervalMs;
+  if (!idle::due(millis(), lastProactiveMs, interval)) return;
+  resetProactiveTimer();
+  struct tm local;
+  int hour = getLocalTime(&local, 0) ? local.tm_hour : -1;
+  auto action = idle::choose(idleStyle, hour, petted, persCuriosity, persEnergy, random(100));
+  switch (action) {
+    case idle::Action::Nuzzle:
+      moodHappy(); nod(1); say("なでてくれたの？ もう少しここにいるね。"); break;
+    case idle::Action::Hello:
+      moodHappy(); say("おはよう。今日はなにから始めようか。"); break;
+    case idle::Action::Rest:
+      emote(Expression::Sleepy, -4, 0.4f, 0.0f); say(hour >= 22 || (hour >= 0 && hour < 6) ? "夜だね。ここで一緒にひと休み。" : "机のすみで、ひとやすみ。"); break;
+    case idle::Action::Smile:
+      moodHappy(); nod(1); say(persMood > 0.3f ? "なんだか鼻歌を歌いたい気分。" : "いっしょにいると落ち着くね。"); break;
+    case idle::Action::Wonder:
+      moodThinking(); say("ふしぎなことを一つ、考え中。"); break;
+    default: {
+      int direction = action == idle::Action::LookLeft ? -1 : 1;
+      emote(Expression::Neutral, direction * 4, -0.2f, direction * 0.5f);
+      if (hasBody) {
+        int yaw = M5StackChan.Motion.getCurrentYawAngle() / 10;
+        int pitch = M5StackChan.Motion.getCurrentPitchAngle() / 10;
+        if (yaw >= -75 && yaw <= 75 && pitch >= 5 && pitch <= 85) moveHead(yaw + direction * 6, pitch);
+      }
+      say(direction < 0 ? "ちょっと左を向いてみたよ。" : "右を向くと、どんな景色かな。");
+      break;
+    }
   }
-  static uint8_t i = 0;
-  const size_t n = sizeof(kIdleMoods) / sizeof(kIdleMoods[0]);
-  // 気分が良ければ明るい台詞を、悪ければ落ち着いた台詞を出やすくする（確率が個性で変わる）。
-  size_t idx = i % n;
-  if (persMood > 0.4f)
-    idx = random(3);  // 前半(明るめ)に寄せる
-  else if (persMood < -0.4f)
-    idx = 5 + random(n - 5);  // 後半(ねむい/むむっ等)に寄せる
-  const IdleMood& m = kIdleMoods[idx];
-  emote(m.exp, m.tilt, m.gazeV, m.gazeH);
-  say(m.line);
-  i++;
 }
 
 }  // namespace

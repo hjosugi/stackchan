@@ -1,3 +1,4 @@
+import { history, historySettings, reading } from "./history.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -51,4 +52,26 @@ test("shared desk mode omits camera and microphone and rejects direct calls", as
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /Unknown tool/);
   }
+});
+
+test("history sends only measured counters after successful user authentication", async () => {
+  const sample = reading({ battery_percent: -1, head_touches: 3, uptime_s: 40, text: "private", wifi_rssi: -61 });
+  assert.deepEqual(sample, { battery_percent: null, head_touches: 3, uptime_s: 40 });
+  assert.throws(() => reading({ head_touches: 0, uptime_s: -1 }));
+  const settings = historySettings({ STACKCHAN_DB_URL: "https://project.example.org",
+    STACKCHAN_DB_PUBLISHABLE_KEY: "sb_publishable_example", STACKCHAN_DB_EMAIL: "user@example.org", STACKCHAN_DB_PASSWORD: "fixture" });
+  assert.throws(() => historySettings({ STACKCHAN_DB_URL: "http://project.example.org" }));
+  const calls = [];
+  async function request(url, init) {
+    calls.push({ url, init });
+    return url.includes("/token?") ? Response.json({ access_token: "local-user-session" }) : new Response(null,{status:201});
+  }
+  await history(settings, sample, request);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].init.headers.Authorization, "Bearer local-user-session");
+  assert.deepEqual(JSON.parse(calls[1].init.body), sample);
+  assert.equal(calls[1].init.redirect, "error");
+  let count = 0;
+  await assert.rejects(history(settings, sample, async () => { count++; return new Response(null, {status:401}); }), /401/);
+  assert.equal(count, 1);
 });

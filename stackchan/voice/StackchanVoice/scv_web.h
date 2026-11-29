@@ -11,13 +11,17 @@ const char kRemoteWeb[] PROGMEM = R"web(<!doctype html>
 <label>メッセージ<input id="words" type="text" maxlength="100"></label><button data-action="notify">字幕を出す</button> <button data-action="speak">本体で読み上げる（AI 音声）</button></section>
 <section id="robot"><h2>首とライト</h2><label>左右（度） <input id="yaw" type="number" min="-90" max="90" value="0"></label><label>上下（度） <input id="pitch" type="number" min="5" max="85" value="40"></label><button data-action="move_head">首を動かす</button>
 <label>リングの色 <input id="color" type="color" value="#248050"></label><button data-action="set_led">色を変える</button></section>
-<section><h2>カメラ</h2><button data-action="take_photo">1枚撮る</button><img id="photo" alt="本体で撮影した写真" hidden></section>
+<section><h2>リモート表示</h2><label>見るもの <select id="view"><option value="camera_frame">カメラ</option><option value="screen_frame">本体の液晶（顔と字幕）</option></select></label>
+<button id="once">1枚見る</button> <button id="watch" aria-pressed="false">連続表示</button><img id="photo" alt="本体から受信した画像" hidden></section>
 </div></main><script>
 const el=id=>document.getElementById(id);
 let token=location.hash.slice(1);
 history.replaceState(null,'',location.pathname);
+function request(action,args={},signal){
+  return fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(args),cache:'no-store',redirect:'error',signal});
+}
 async function call(action,args={}){
-  const r=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(args),cache:'no-store'});
+  const r=await request(action,args);
   const data=await r.json();
   if(!r.ok)throw Error(data.error||String(r.status));
   return data;
@@ -32,8 +36,35 @@ if(token)connect();
 for(const btn of document.querySelectorAll('[data-action]'))btn.onclick=async()=>{
  const name=btn.dataset.action;
  const args={move_head:{yaw:Number(el('yaw').value),pitch:Number(el('pitch').value)},set_face:{face:el('face').value},set_led:{rgb:el('color').value.slice(1)},notify:{text:el('words').value},speak:{text:el('words').value}};
- try{btn.disabled=true;el('msg').textContent='実行中…';const d=await call(name,args[name]||{});if(name==='status')status(d);if(name==='take_photo'){el('photo').src=d.image;el('photo').hidden=false;}el('msg').textContent='完了';}
+ try{btn.disabled=true;el('msg').textContent='実行中…';const d=await call(name,args[name]||{});if(name==='status')status(d);el('msg').textContent='完了';}
  catch(e){el('msg').textContent=e.message;}
  finally{btn.disabled=false;}
 };
+let streaming=false, generation=0, timer, pending, imageUrl;
+function stopView(clearImage=false){
+  streaming=false;generation++;clearTimeout(timer);pending?.abort();pending=null;
+  el('once').disabled=false;el('watch').textContent='連続表示';el('watch').setAttribute('aria-pressed','false');
+  if(clearImage && imageUrl){el('photo').hidden=true;el('photo').removeAttribute('src');URL.revokeObjectURL(imageUrl);imageUrl=null;}
+}
+async function frame(){
+  const turn=generation, view=el('view').value;
+  pending=new AbortController();el('once').disabled=true;
+  try{
+    const r=await request(view,{},pending.signal);
+    if(!r.ok)throw Error((await r.json()).error||String(r.status));
+    const blob=await r.blob();
+    if(generation!==turn)return;
+    const previous=imageUrl;
+    imageUrl=URL.createObjectURL(blob);el('photo').src=imageUrl;el('photo').hidden=false;
+    if(previous)URL.revokeObjectURL(previous);
+    el('msg').textContent=(view==='camera_frame'?'カメラ':'本体の液晶')+'　'+new Date().toLocaleTimeString();
+    if(streaming)timer=setTimeout(frame,2000);
+  }catch(e){if(generation===turn){stopView();el('msg').textContent=e.message;}}
+  finally{if(generation===turn){pending=null;el('once').disabled=streaming;}}
+}
+el('once').onclick=()=>{stopView();frame();};
+el('watch').onclick=()=>{if(streaming){stopView();return;}stopView();streaming=true;el('watch').textContent='停止';el('watch').setAttribute('aria-pressed','true');frame();};
+el('view').onchange=()=>stopView(true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopView(true);});
+window.addEventListener('pagehide',()=>stopView(true));
 </script></html>)web";

@@ -1,5 +1,8 @@
 #include "../stackchan/voice/StackchanVoice/scv_subtitles.h"
 
+#include "../stackchan/voice/StackchanVoice/scv_reader_text.h"
+#include "../stackchan/voice/StackchanVoice/scv_idle.h"
+
 #include <cassert>
 #include <string>
 
@@ -25,4 +28,29 @@ int main() {
   for (int i = 0; i < 3; ++i) offset += subtitleLine(longText.c_str() + offset, 312, width).next;
   assert(offset == 117 * 3);
   assert(offset + subtitleLine(longText.c_str() + offset, 312, width).bytes == longText.size());
+
+  assert(reader::validUtf8("あいう🐈", false));
+  assert(reader::validUtf8("ab\xe3\x81", true));
+  assert(!reader::validUtf8("ab\xe3\x81", false));
+  assert(!reader::validUtf8("\x82\xb1", false));
+  assert(!reader::validUtf8("ab\xe3X", true));
+  bool clipped = false;
+  assert(reader::httpsSource("https://example.org/a?q=1"));
+  for (const char* url : {"http://example.org/", "https:///no-host", "https://u:p@host/a", "https://a/b\r\nFoo"}) {
+    assert(!reader::httpsSource(url));
+  }
+  auto page = reader::extract("<HEAD><title>隠す</title></HEAD><!--x--><p title='a>b'>猫 &amp; 犬</p>"
+                              "<SCRIPT>a<b && x </SCRIPT><style>p{}</style><p>&#x1F408;と&#26085;</p>", true, 100, clipped);
+  assert(page == "猫 & 犬\n🐈と日" && !clipped);
+  assert(reader::extract("日月火", false, 7, clipped) == "日月" && clipped);
+  clipped = false;
+  assert(reader::extract("aa\r\n bb \n", false, 20, clipped) == "aa\nbb");
+  assert(reader::extract("a<b>猫</b> <script>incomplete", true, 80, clipped) == "a猫");
+  assert(reader::extract("a\xf0\x80\x80", false, 8, clipped) == "a");
+  assert(!clipped);
+  assert(idle::due(20, UINT32_MAX - 10, 30));
+  assert(!idle::due(20, UINT32_MAX - 10, 60));
+  assert(idle::choose(idle::Style::Curious, 23, false, .8f, .7f, 60) == idle::Action::Rest);
+  assert(idle::choose(idle::Style::Friendly, 9, true, .5f, .5f, 12) == idle::Action::Nuzzle);
+  assert(idle::choose(idle::Style::Curious, 15, false, .9f, .8f, 23) == idle::Action::Wonder);
 }
