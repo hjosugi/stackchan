@@ -1,10 +1,12 @@
 // StackChan (CoreS3) 音声質問 → OpenAI → 画面下の字幕。
 #include <ArduinoJson.h>
+#include <SD.h>  // M5GFX の FS/SD アダプタを有効にする
 #include <Avatar.h>
 #include <HTTPClient.h>
 #include <M5Unified.h>
+#include <M5StackChan.h>
+#include <WebServer.h>
 #include <Preferences.h>
-#include <SD.h>
 #include <SPI.h>
 #include <string_view>
 #include <WiFi.h>
@@ -33,55 +35,67 @@ using namespace m5avatar;
 #include "scv_personality.h"   // 個性・感性（学習）
 #include "scv_assistant.h"
 #include "scv_camera.h"
+#include "scv_speech.h"
 #include "scv_audio.h"         // 録音・STT・LLM・processSamples
 #include "scv_wifi.h"
 #include "scv_menu.h"          // 設定/自発/メニュー
+#include "scv_body.h"
+#include "scv_remote.h"
+#include "scv_apps.h"
 
 
 void setup() {
   auto cfg = M5.config();
   cfg.internal_mic = true;
-  cfg.internal_spk = false;  // 音声出力は使わない
+  cfg.internal_spk = true;
   M5.begin(cfg);
+  initBody();
   M5.Display.setRotation(1);
   Serial.begin(115200);
-
-  // Face は8px単位で転送する。うなずきの余白を字幕帯の上に確保。
-  face.getBoundingRect()->setSize(M5.Display.width(), M5.Display.height() - kSubtitleHeight - 8);
-  poseReset();
 
   recBuffer = static_cast<int16_t*>(ps_malloc(kMaxSamples * sizeof(int16_t)));
   prefs.begin("dsv", false);
   loadSettings();
+  sizeFaceForSubtitles();
+  poseReset();
   weatherArea = prefs.getString("weather_area", "");
   loadPersonality();
   randomSeed(esp_random());  // 気まぐれ用の乱数を実機ごとにばらす
 
   SPI.begin(36, 35, 37, 4);
   sdReady = SD.begin(4, SPI, 25000000);
+  loadApiKeyFromCard();
   memTrim();
   WiFi.mode(WIFI_STA);
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
   WiFi.setSleep(false);
   configTime(9 * 3600, 0, "ntp.nict.jp", "pool.ntp.org");
-  if (!strlen(SCV_OPENAI_KEY)) {
-    say("OpenAI キーが必要です。実機用ファームを書き込んでね");
+  bool connected = joinWifi(prefs.getString("wifi_ssid", SCV_WIFI_SSID),
+                            prefs.getString("wifi_pass", SCV_WIFI_PASSWORD));
+  if (!openAiKey.length()) {
+    say("長押しでアプリ。AI会話には OpenAI キーを設定してね");
   } else if (!recBuffer) {
     say("ろくおんメモリがたりないよ");
-  } else if (joinWifi(prefs.getString("wifi_ssid", SCV_WIFI_SSID),
-                      prefs.getString("wifi_pass", SCV_WIFI_PASSWORD))) {
-    say("こんにちは！ タッチして はなしてね。ながおしで せってい。");
+  } else if (connected) {
+    say("こんにちは！ タッチして話してね。長押しでアプリ。");
   } else {
-    say("ながおし → Wi-Fi せってい で つないでね");
+    say("長押し → 会話の設定 → Wi-Fi せってい");
   }
 }
 
 void loop() {
   M5.update();
+  updateHeadTouch();
+  tickFocusTimer();
+  if (appPage != AppPage::Face) {
+    tickAppPage();
+    delay(5);
+    return;
+  }
   if (!inMenu) displayTick();
   proactiveTick();
-  bool canTalk = recBuffer && strlen(SCV_OPENAI_KEY) && WiFi.status() == WL_CONNECTED;
+  bool canTalk = recBuffer && openAiKey.length() && WiFi.status() == WL_CONNECTED;
 
   // 呼びかけ会話: 待機中は常時listen。声＋『スタックちゃん』で会話開始。
   if (canTalk && handsFree && !inMenu && M5.Touch.getCount() == 0) {
@@ -94,8 +108,8 @@ void loop() {
 
     if (inMenu) {
       // メニュー中: 触った項目を切替。「とじる」で保存して終了。
-      menuIndex = menuRowAt(detail.y);
-      menuApply();
+      menuIndex = menuRowAt(detail.x, detail.y);
+      if (menuIndex >= 0) menuApply();
     } else {
       // 画面を短タップ=話しかける / 長押し(700ms)=設定メニュー。
       uint32_t pressStart = millis();
@@ -104,9 +118,7 @@ void loop() {
         delay(10);
       }
       if (M5.Touch.getCount() > 0) {
-        inMenu = true;
-        menuIndex = 0;
-        drawMenuPanel();
+        openApps();
       } else {
         // 触った側へ顔を向けて話しかける。
         g_listenGazeH = (160.0f - detail.x) / 160.0f * 0.6f;

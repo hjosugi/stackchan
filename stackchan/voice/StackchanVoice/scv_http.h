@@ -14,7 +14,7 @@ int httpPost(const char* path, const char* contentType, const uint8_t* body, siz
   HTTPClient http;
   if (!http.begin(client, String("https://api.openai.com") + path)) return -1;
   http.setTimeout(60000);
-  http.addHeader("Authorization", String("Bearer ") + SCV_OPENAI_KEY);
+  http.addHeader("Authorization", String("Bearer ") + openAiKey);
   http.addHeader("Content-Type", contentType);
   int status = http.POST(const_cast<uint8_t*>(body), len);
   if (status == 200) out = http.getString();

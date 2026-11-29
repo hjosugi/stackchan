@@ -257,6 +257,7 @@ void processSamples(size_t samples, bool requireWake, bool withPhoto = false) {
     sourceCount = 0;
     rememberTurn(question, answer, false);
     say(answer);
+    speakReply(answer);
     return;
   }
   moodThinking();
@@ -278,6 +279,7 @@ void processSamples(size_t samples, bool requireWake, bool withPhoto = false) {
   } else {
     say(answer);
   }
+  speakReply(answer);
 }
 
 // 画面タップ=話す。少し待って声を録り、無音で自動確定。

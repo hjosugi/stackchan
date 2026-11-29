@@ -14,7 +14,7 @@ while IFS= read -r -d '' path; do
   fi
   case "${path##*/}" in
     .env.example) ;;
-    .env | .env.* | *_secrets.h)
+    .env | .env.* | *_secrets.h | openai.key)
       echo "公開対象に秘密設定ファイルがあります: $path" >&2
       exit 1
       ;;

@@ -14,20 +14,20 @@ bool enterWifiField(const char* label, String& value, bool password) {
   const int col = d.width() / 10, row = 36, top = 48;
   for (;;) {
     d.fillScreen(TFT_BLACK);
-    d.setFont(&fonts::lgfxJapanGothic_12);
+    d.setFont(&fonts::lgfxJapanGothic_16);
     d.setTextDatum(TL_DATUM);
     d.setTextColor(TFT_WHITE, TFT_BLACK);
     d.drawString(label, 4, 2);
     String preview = value;
     if (password) for (size_t i = 0; i < preview.length(); ++i) preview.setCharAt(i, '*');
-    d.drawString(preview.substring(preview.length() > 38 ? preview.length() - 38 : 0), 4, 23);
+    d.drawString(preview.substring(preview.length() > 32 ? preview.length() - 32 : 0), 4, 23);
     const char* keys = layouts[layout];
     for (size_t i = 0; keys[i]; ++i) {
       int x = (i % 10) * col, y = top + (i / 10) * row;
       d.drawRect(x, y, col, row, TFT_DARKGREY);
       d.drawString(keys[i] == ' ' ? "_" : String(keys[i]), x + 9, y + 10);
     }
-    const char* actions[] = {"abc/ABC/記号", "けす", "やめる", "決定"};
+    const char* actions[] = {"文字切替", "けす", "やめる", "決定"};
     for (int i = 0; i < 4; ++i) d.drawString(actions[i], i * (d.width() / 4) + 2, 207);
     while (M5.Touch.getCount()) { M5.update(); delay(10); }
     do { M5.update(); delay(10); } while (!M5.Touch.getCount());

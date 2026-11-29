@@ -34,6 +34,9 @@ const IdleMood kIdleMoods[] = {
 void loadSettings() {
   talkMode = static_cast<TalkMode>(prefs.getUChar("talk_mode", 0) % 4);
   proactiveOn = prefs.getBool("pro_on", false);
+  subtitlePx = prefs.getUChar("subtitle_px", 16);
+  if (subtitlePx != 8 && subtitlePx != 20) subtitlePx = 16;
+  spokenReplies = prefs.getBool("speak_reply", false);
   handsFree = prefs.getBool("hf_on", false);
   uint32_t minutes = prefs.getUInt("pro_min", 5);
   if (minutes < 1) minutes = 1;
@@ -45,16 +48,15 @@ void resetProactiveTimer() { lastProactiveMs = millis(); }
 
 // 設定はパネルで表示する。描画中は顔タスクを止めておく。
 // 項目をタッチすると切り替わり、「とじる」で保存して終了する。
-constexpr int kMenuCount = 9;
-constexpr int kMenuRowsY0 = 24;  // 項目リストの開始y
-constexpr int kMenuRowH = 24;    // 1項目の高さ
+constexpr int kMenuCount = 10;
+constexpr int kMenuRowsY0 = 27;
+constexpr int kMenuRowH = 34;
+bool secondMenuPage = false;
 
-// タッチy座標→項目index（0..kMenuCount-1）。
-int menuRowAt(int y) {
-  int idx = (y - kMenuRowsY0) / kMenuRowH;
-  if (idx < 0) idx = 0;
-  if (idx >= kMenuCount) idx = kMenuCount - 1;
-  return idx;
+int menuRowAt(int x, int y) {
+  if (y >= 201) return x < 160 ? 10 : 11;
+  if (y < kMenuRowsY0 || y >= kMenuRowsY0 + 5 * kMenuRowH) return -1;
+  return (secondMenuPage ? 5 : 0) + (y - kMenuRowsY0) / kMenuRowH;
 }
 
 void drawMenuPanel() {
@@ -69,7 +71,8 @@ void drawMenuPanel() {
   rows[5] = String("用途: ") + modeNames[static_cast<uint8_t>(talkMode)];
   rows[6] = "見て答える（撮影＋GPTへ送信）";
   rows[7] = "検索の出典";
-  rows[8] = "とじる";
+  rows[8] = String("字幕の大きさ　") + subtitlePx + " px";
+  rows[9] = String("回答の読み上げ　") + (spokenReplies ? "オン" : "オフ");
 
   d.startWrite();
   d.fillScreen(TFT_BLACK);
@@ -77,17 +80,18 @@ void drawMenuPanel() {
   d.setFont(&fonts::lgfxJapanGothic_16);
   d.setTextDatum(ML_DATUM);
   d.setTextColor(TFT_WHITE, TFT_DARKGREY);
-  d.drawString("せってい（タッチで きりかえ）", 10, 12);
+  d.drawString(secondMenuPage ? "会話の設定　2 / 2" : "会話の設定　1 / 2", 10, 12);
 
-  // 各項目。タッチで切替。最後の「とじる」で保存して終了。
-  for (int i = 0; i < kMenuCount; ++i) {
+  for (int i = 0; i < 5; ++i) {
     int y = kMenuRowsY0 + i * kMenuRowH;
-    bool close = (i == kMenuCount - 1);
-    uint16_t bg = close ? TFT_DARKGREEN : TFT_NAVY;
-    d.fillRoundRect(8, y, d.width() - 16, kMenuRowH - 6, 6, bg);
-    d.setTextColor(TFT_WHITE, bg);
-    d.setTextDatum(ML_DATUM);
-    d.drawString(rows[i].c_str(), 18, y + (kMenuRowH - 6) / 2);
+    d.fillRoundRect(5, y, d.width() - 10, kMenuRowH - 3, 5, TFT_NAVY);
+    d.setTextColor(TFT_WHITE, TFT_NAVY);
+    d.drawString(rows[(secondMenuPage ? 5 : 0) + i], 14, y + 15);
+  }
+  for (int i = 0; i < 2; ++i) {
+    d.fillRoundRect(5 + i * 157, 201, 152, 37, 5, TFT_DARKGREEN);
+    d.setTextColor(TFT_WHITE, TFT_DARKGREEN);
+    d.drawString(i ? "とじる" : secondMenuPage ? "前のページ" : "次のページ", 18 + i * 157, 219);
   }
   d.endWrite();
 }
@@ -118,7 +122,7 @@ void menuApply() {
     case 4:
       inMenu = false;
       setupWifiOnDevice();
-      M5.Display.fillRect(0, 0, M5.Display.width(), M5.Display.height() - kSubtitleHeight, TFT_BLACK);
+      M5.Display.fillRect(0, 0, M5.Display.width(), M5.Display.height() - subtitleHeight(), TFT_BLACK);
       poseReset();
       return;
     case 5:
@@ -133,10 +137,22 @@ void menuApply() {
       M5.Display.fillScreen(TFT_BLACK);
       poseReset();
       if (menuIndex == 7) showSources();
-      else if (!recBuffer || !strlen(SCV_OPENAI_KEY) || WiFi.status() != WL_CONNECTED)
+      else if (!recBuffer || !openAiKey.length() || WiFi.status() != WL_CONNECTED)
         say("Wi-Fi と OpenAI の設定を確認してね");
       else handleInteraction(true);
       return;
+    case 8:
+      subtitlePx = subtitlePx == 16 ? 20 : subtitlePx == 20 ? 8 : 16;
+      prefs.putUChar("subtitle_px", subtitlePx);
+      sizeFaceForSubtitles();
+      break;
+    case 9:
+      spokenReplies = !spokenReplies;
+      prefs.putBool("speak_reply", spokenReplies);
+      break;
+    case 10:
+      secondMenuPage = !secondMenuPage;
+      break;
     default:
       inMenu = false;
       resetProactiveTimer();

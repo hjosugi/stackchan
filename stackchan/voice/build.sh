@@ -30,7 +30,7 @@ else
   # .env は実行せず、必要な値だけを読む。Wi-Fi は本体からも入力できる。
   voice_env="$SCRIPT_DIR/.env"
   api_key=$(env_get OPENAI_API_KEY "$M5_REPO_ROOT/.env")
-  [[ $api_key =~ ^[A-Za-z0-9._-]+$ ]] || die "ルート .env の OPENAI_API_KEY を確認してください。"
+  [[ -z $api_key || $api_key =~ ^[A-Za-z0-9._-]+$ ]] || die "ルート .env の OPENAI_API_KEY を確認してください。"
   ssid=$(env_get WIFI_SSID "$voice_env")
   password=$(env_get WIFI_PASSWORD "$voice_env")
   model=$(env_get OPENAI_MODEL "$voice_env")

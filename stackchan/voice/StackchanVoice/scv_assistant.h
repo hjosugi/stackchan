@@ -83,7 +83,7 @@ void showSources() {
   auto& d = M5.Display;
   for (size_t i = 0; i < sourceCount; ++i) {
     d.fillScreen(TFT_BLACK);
-    d.setFont(&fonts::lgfxJapanGothic_12);
+    d.setFont(&fonts::lgfxJapanGothic_16);
     d.setTextColor(TFT_WHITE, TFT_BLACK);
     d.setTextDatum(TL_DATUM);
     int host = sources[i].indexOf("://") + 3;

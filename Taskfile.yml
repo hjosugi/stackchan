@@ -117,7 +117,22 @@ tasks:
     cmds:
       - python pc/stackchan-sim/sim.py --gui
 
+  mcp:setup:
+    desc: PC ブリッジの依存をロックファイルから導入する
+    dir: pc/stackchan-mcp
+    method: timestamp
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci --ignore-scripts --no-fund --no-audit
+
+  mod:build:
+    desc: 集中・休憩 MOD を作成する（Moddable SDK 10.1.0 の xsc, xsl が必要）
+    cmds:
+      - node stackchan/mods/desk/build.mjs
+
   check:
+    deps: [mcp:setup]
     desc: 字幕、実機設定、シミュレータ、秘密情報を検査する
     cmds:
       - mkdir -p .local/tests
@@ -125,4 +140,7 @@ tasks:
       - .local/tests/subtitles
       - ./tests/test-common.sh
       - python3 -m unittest discover -s pc/stackchan-sim/tests
+      - npm --prefix pc/stackchan-mcp run check
+      - npm --prefix pc/stackchan-mcp test
+      - node --test stackchan/mods/desk/test.mjs
       - ./scripts/scan-secrets.sh

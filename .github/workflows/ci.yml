@@ -31,3 +31,24 @@ jobs:
         run: nix develop --command task arduino:setup
       - name: Build with public configuration
         run: nix develop --command task stackchan:build:ci
+      - name: Build desk MOD with Moddable SDK 10.1.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 10.1.0 -R Moddable-OpenSource/moddable -p moddable-tools-lin64.zip -D "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          echo '5a4f5da60b167fb478c2761461b145830a2e3183f661599232fb20a7f10e00cf  moddable-tools-lin64.zip' | sha256sum -c -
+          unzip -q moddable-tools-lin64.zip -d modtools
+          cd "$GITHUB_WORKSPACE"
+          nix develop --command bash -c 'export PATH="$RUNNER_TEMP/modtools:$PATH"; task mod:build'
+      - name: Collect installable images
+        run: |
+          mkdir -p "$RUNNER_TEMP/stackchan-images"
+          cp .local/build/voice-ci/StackchanVoice.ino.bin "$RUNNER_TEMP/stackchan-images/"
+          cp .local/build/mod-desk/desk.xsa "$RUNNER_TEMP/stackchan-images/"
+      - name: Save firmware and MOD
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stackchan-images
+          path: ${{ runner.temp }}/stackchan-images/
+          if-no-files-found: error

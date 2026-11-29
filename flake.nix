@@ -28,6 +28,7 @@
               git
               gitleaks
               go-task
+              nodejs_24
               python3
               ripgrep
               rtk

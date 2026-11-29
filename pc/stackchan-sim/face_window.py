@@ -33,7 +33,7 @@ class FaceWindow:
         self.entry.focus_set()
 
         self.speech = "こんにちは！ タイプして はなしかけてね"
-        self.subtitle_font = Font(root=self.root, size=10)
+        self.subtitle_font = Font(root=self.root, size=-16)
         self.page = 0
         self.blink = False
         self.busy = False

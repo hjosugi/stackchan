@@ -2,9 +2,12 @@
 .env.*
 !.env.example
 *_secrets.h
+openai.key
 .local/
 .direnv/
 __pycache__/
+node_modules/
+.task/
 *.bin
 *.elf
 *.map
