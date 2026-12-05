@@ -318,14 +318,7 @@ task stackchan:control:browser:test
 通信切替、ポインター・キー・タッチを離したときの停止、会話の二重送信防止、音声入力中の切替禁止、遅延応答、通信断、320px幅・文字200%拡大を確認します。
 ブラウザーの音声認識結果は模擬入力であり、実マイクやiPhone Safariの実機確認とは別です。
 
-## VOICEVOXとSDカード
-
-VOICEVOX連携は未実装です。PCでVOICEVOX Engineを動かし、返事を音声合成して再生する構成にできます。
-キャラクター一覧は`/speakers`、合成は`/audio_query`と`/synthesis`を使います。
-Stackchan本体から鳴らすには、生成したWAVを転送・再生する機能を追加します。
-PCで生成する場合、モデルをStackchanのSDカードに置く必要はありません。
-利用には各音声の規約とクレジット表記が適用されます。
-詳細は[公式エンジン](https://github.com/VOICEVOX/voicevox_engine)と[公式Q&A](https://voicevox.hiroshiba.jp/qa/)を参照してください。
+## SDカード
 
 Stackchanの[公式microSD手順](https://docs.m5stack.com/ja/arduino/stackchan/sdcard)はFAT32形式を指定していますが、最大容量は明記していません。
 現在使用するArduino環境のFatFSは`FF_FS_EXFAT=0`で、exFATに対応していません。
@@ -407,7 +400,6 @@ SDは認識済みの場合に容量・使用量・空き容量を表示します
 音声認識モデルの取得後に`task stackchan:local:up -- --voice`で音声サーバーも起動できます。
 `task stackchan:local:up`だけでは音声認識を起動しません。音声サーバーは取得済みのモデルを使い、リクエストに応じて未取得モデルを勝手にダウンロードしません。
 会話モデルも起動時には取得せず、未取得の場合はランチャーで取得するよう案内します。
-VOICEVOXのキャラクター音声はまだこの取得メニューには含みません。
 参考: [faster-whisperの取得処理](https://github.com/SYSTRAN/faster-whisper/blob/master/faster_whisper/utils.py)、[Ollamaのモデル取得API](https://docs.ollama.com/api/pull)。
 
 ## このPCのWi-Fiで応答が遅いとき
