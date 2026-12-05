@@ -10,11 +10,8 @@ theme:
   name: mkdocs
   locale: ja
   navigation_depth: 3
-  highlightjs: true
-  hljs_languages:
-    - bash
-    - cpp
-    - yaml
+  # highlight.jsはCDNから読み込まれる。説明書は管理画面と同じオリジンで配るため使わない。
+  highlightjs: false
 
 plugins:
   - search:

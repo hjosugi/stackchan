@@ -334,6 +334,78 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_remote_browsers_cannot_redirect_the_key_or_start_updates(self):
+        class Request:
+            def __init__(self, peer, headers=None):
+                self.transport = self
+                self.peer = peer
+                self.headers = headers or {}
+
+            def get_extra_info(self, name):
+                return self.peer if name == 'peername' else None
+
+        self.assertTrue(control.is_local_operator(Request(('127.0.0.1', 50000))))
+        self.assertFalse(control.is_local_operator(Request(('100.64.0.9', 50000))))
+        self.assertFalse(control.is_local_operator(Request(None)))
+        # `tailscale serve` arrives over loopback but identifies itself as a proxy.
+        self.assertFalse(control.is_local_operator(Request(('127.0.0.1', 50000), {'X-Forwarded-For': '100.64.0.9'})))
+
+        client = TestClient(TestServer(control.create_app(self.controller)))
+        await client.start_server()
+        local = {'X-Stackchan-UI': '1'}
+        remote = local | {'X-Forwarded-For': '100.64.0.9'}
+        saved = dict(self.controller.config)
+        try:
+            for target in [{'wifi_host': '100.64.0.9'}, {'transport': 'ble', 'ble_address': '00:11:22:33:44:55'}]:
+                response = await client.post('/api/config', json=saved | target, headers=remote)
+                self.assertEqual(response.status, 403)
+                self.assertIn('このPC', (await response.json())['error'])
+            self.assertEqual(self.events, [])
+            self.assertEqual(self.controller.config, saved)
+            # Reconnecting to the saved target is still allowed from a phone.
+            self.assertEqual((await client.post('/api/config', json=saved, headers=remote)).status, 200)
+
+            with patch('packages.Packages.start', new=AsyncMock(return_value={})) as start:
+                response = await client.post('/api/packages', json={'package': 'stackchan-voice', 'action': 'install'}, headers=remote)
+                self.assertEqual(response.status, 403)
+                start.assert_not_awaited()
+                response = await client.post('/api/packages', json={'package': 'stackchan-docs', 'action': 'build'}, headers=local)
+                self.assertEqual(response.status, 200)
+                start.assert_awaited_once()
+
+            response = await client.post('/api/config', json=saved | {'wifi_host': '192.168.1.42'}, headers=local)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(self.controller.config['wifi_host'], '192.168.1.42')
+        finally:
+            await client.close()
+
+    async def test_device_refusal_keeps_the_link_connected(self):
+        class Refusing(FakeTransport):
+            def __init__(self, config, events, error):
+                super().__init__(config, events)
+                self.error = error
+
+            async def request(self, body):
+                self.events.append((self.kind, body["op"]))
+                return {"ok": False, "id": body["id"], "error": self.error}
+
+        self.controller.transport = Refusing(self.controller.config, self.events, 'feature_not_installed')
+        with self.assertRaises(ValueError):
+            await self.controller.command({'op': 'memory', 'index': 0})
+        # The device answered, so it is reachable: the launcher must not show it as offline.
+        self.assertTrue(self.controller.connected)
+
+        self.controller.transport = Refusing(self.controller.config, self.events, 'unauthorized')
+        with self.assertRaises(ValueError):
+            await self.controller.command({'op': 'status'})
+        self.assertFalse(self.controller.connected)
+
+        # An oversized request is rejected on the PC and never reaches the device.
+        sent = len(self.events)
+        with self.assertRaises(control.RequestTooLong):
+            await self.controller._send(self.controller.transport, {'op': 'chat', 'text': 'x' * 600})
+        self.assertEqual(len(self.events), sent)
+
 
 if __name__ == '__main__':
     unittest.main()

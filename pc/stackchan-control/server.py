@@ -24,6 +24,27 @@ STATIC = Path(__file__).with_name("static")
 SERVICE = "9c2a0001-cc26-4a80-bb17-6a4a19ef43a1"
 COMMAND = "9c2a0002-cc26-4a80-bb17-6a4a19ef43a1"
 REPLY = "9c2a0003-cc26-4a80-bb17-6a4a19ef43a1"
+# `tailscale serve` and other reverse proxies reach this server over loopback,
+# but always add at least one of these headers.
+PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Via", "Tailscale-User-Login")
+
+
+class RequestTooLong(ValueError):
+    """Rejected on the PC before anything was sent."""
+
+
+class DeviceRefused(ValueError):
+    """The device answered this request and declined it, so the link itself works."""
+
+
+def is_local_operator(request):
+    """True only for a browser on this PC, talking to the loopback socket directly."""
+    peer = request.transport.get_extra_info("peername") if request.transport else None
+    try:
+        loopback = ipaddress.ip_address(peer[0]).is_loopback
+    except (TypeError, ValueError, IndexError):
+        return False
+    return loopback and not any(name in request.headers for name in PROXY_HEADERS)
 
 
 class WifiTransport:
@@ -95,7 +116,7 @@ class Controller:
         request_id = self.counter
         payload = command | {"token": self.token, "id": request_id}
         if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()) > 512:
-            raise ValueError("送信する文章をもう少し短くしてください。")
+            raise RequestTooLong("送信する文章をもう少し短くしてください。")
         async with asyncio.timeout(12):
             reply = await transport.request(payload)
         if not isinstance(reply, dict) or reply.get("id") != request_id:
@@ -106,7 +127,9 @@ class Controller:
                         "invalid_message": "会話は1回80文字以内で入力してください。",
                         "servo_unavailable": "本体のサーボを初期化できません。配線・電源を確認してください。",
                         "feature_not_installed": "この機能は未導入です。ランチャーで選んで本体を更新してください。"}
-            raise ValueError(messages.get(reply.get("error"), "本体が操作を受け付けませんでした。"))
+            message = messages.get(reply.get("error"), "本体が操作を受け付けませんでした。")
+            # A key mismatch means this PC cannot use the device at all: keep it "not connected".
+            raise ValueError(message) if reply.get("error") == "unauthorized" else DeviceRefused(message)
         if reply.get("firmware") != "stackchan-voice-remote-1":
             raise ValueError("遠隔操作版ファームを確認できません。")
         return reply
@@ -122,6 +145,11 @@ class Controller:
                 if 'wifi_connected' in reply:
                     self.last_status = reply
                 return reply | {'transport': self.config['transport']}
+            except RequestTooLong:
+                raise
+            except DeviceRefused:
+                self.connected = True
+                raise
             except Exception:
                 self.connected = False
                 raise
@@ -238,8 +266,9 @@ def create_app(controller, public_hosts=()):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"
         if request.path.startswith('/docs/'):
-            # The trusted local MkDocs theme uses inline configuration and highlight.js.
-            response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"
+            # The locally built MkDocs theme uses inline configuration. These pages share an
+            # origin with the control API, so no third-party script or style may load here.
+            response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"
         return response
 
     app = web.Application(middlewares=[protect], client_max_size=2048)
@@ -251,7 +280,14 @@ def create_app(controller, public_hosts=()):
         return web.json_response({"config": controller.config, "connected": controller.connected})
 
     async def configure(request):
-        status = await controller.configure(await request.json())
+        data = await request.json()
+        if not is_local_operator(request):
+            # The remote key is sent to whatever target is configured. A remote
+            # browser may switch between the saved targets, never name a new one.
+            candidate = validate_config(data)
+            if any(candidate[key] != controller.config[key] for key in ("wifi_host", "ble_address")):
+                return web.json_response({"error": "接続先の変更は、このPCで開いた管理画面から行ってください。"}, status=403)
+        status = await controller.configure(data)
         return web.json_response({"config": controller.config, "status": status})
 
     async def status(request):
@@ -339,6 +375,9 @@ def create_app(controller, public_hosts=()):
         return web.json_response(packages.inventory())
 
     async def package_action(request):
+        if not is_local_operator(request):
+            # Builds, USB flashing and downloads run on this PC; only its own browser may start them.
+            return web.json_response({"error": "ファームの更新とデータの取得は、このPCで開いた管理画面から行ってください。"}, status=403)
         data = await request.json()
         if not isinstance(data, dict) or not isinstance(data.get('package'), str) or not isinstance(data.get('action'), str):
             raise ValueError('更新するパッケージと操作を選んでください。')
