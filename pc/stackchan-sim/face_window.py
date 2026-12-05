@@ -1,4 +1,4 @@
-"""StackChan の顔＋字幕＋入力欄のミニ窓（tkinter）。host側でチャットできる。
+"""StackChan の顔＋吹き出し＋入力欄のミニ窓（tkinter）。host側でチャットできる。
 
 sim.py --gui から使う。tkinterは標準ライブラリだが、ヘッドレス環境では import が
 失敗しうるので、このモジュールは GUI 起動時のみ読み込む（sim.py 側で遅延import）。
@@ -6,11 +6,11 @@ sim.py --gui から使う。tkinterは標準ライブラリだが、ヘッドレ
 
 import threading
 import tkinter as tk
-from tkinter.font import Font
 
 W, H = 380, 320
 FACE_CX, FACE_CY = W // 2, 90
-PAGE_MS = 6000
+BALLOON = (16, 168, W - 16, 232)  # x0,y0,x1,y1
+SCROLL_PXPS = 40
 
 
 class FaceWindow:
@@ -33,13 +33,11 @@ class FaceWindow:
         self.entry.focus_set()
 
         self.speech = "こんにちは！ タイプして はなしかけてね"
-        self.subtitle_font = Font(root=self.root, size=-16)
-        self.page = 0
+        self.scroll_x = 0.0
         self.blink = False
         self.busy = False
         self._blink_loop()
-        self._draw_face()
-        self.page_timer = self.root.after(PAGE_MS, self._advance_page)
+        self._tick()
 
     # --- 描画 ---
     def _mouth(self):
@@ -69,32 +67,46 @@ class FaceWindow:
             else:
                 c.create_oval(ex - 12, ey - 16, ex + 12, ey + 16, fill="#e8e8ee", outline="")
         self._mouth()
-        # Tk は日本語も実際の字幅で折り返す。3行ずつ画面下端に出す。
-        rows = self._rows()
-        lines = rows[self.page:self.page + 3]
-        c.create_text(6, 248, text="\n".join(lines), anchor="sw", font=self.subtitle_font,
-                      fill="#e8e8ee")
+        self._draw_balloon()
 
-    def _rows(self):
-        rows = []
-        for paragraph in self.speech.split("\n"):
-            line = ""
-            for char in paragraph:
-                if line and self.subtitle_font.measure(line + char) > W - 12:
-                    rows.append(line)
-                    line = ""
-                line += char
-            rows.append(line)
-        return rows
+    def _draw_balloon(self):
+        c = self.canvas
+        x0, y0, x1, y1 = BALLOON
+        c.create_rectangle(x0, y0, x1, y1, fill="#f4f4f8", outline="#f4f4f8")
+        c.create_polygon(x0 + 26, y0, x0 + 10, y0 - 16, x0 + 46, y0, fill="#f4f4f8", outline="")
+        cy = (y0 + y1) // 2
+        text = self.speech
+        item = c.create_text(x0 + 10 - int(self.scroll_x), cy, text=text, anchor="w",
+                             font=("", 15), fill="#141418")
+        bbox = c.bbox(item)
+        text_w = (bbox[2] - bbox[0]) if bbox else 0
+        inner_w = (x1 - x0) - 20
+        if text_w <= inner_w:
+            # 収まる: 中央寄せ・スクロールなし
+            c.coords(item, (x0 + x1) // 2, cy)
+            c.itemconfig(item, anchor="center")
+            self.scroll_x = 0.0
+        else:
+            # はみ出す: 電光掲示板のように流す。左右をマスクで隠す。
+            c.create_rectangle(0, y0, x0, y1, fill="#101014", outline="")
+            c.create_rectangle(x1, y0, W, y1, fill="#101014", outline="")
+        self._text_w = text_w
+        self._inner_w = inner_w
 
-    def _advance_page(self):
-        self.page = self.page + 3 if self.page + 3 < len(self._rows()) else 0
+    # --- ループ ---
+    def _tick(self):
+        # マーキー: 長文のとき scroll_x を進める。
+        tw = getattr(self, "_text_w", 0)
+        iw = getattr(self, "_inner_w", 1)
+        if tw > iw:
+            self.scroll_x += SCROLL_PXPS / 30.0
+            if self.scroll_x > tw + iw:
+                self.scroll_x = 0.0
         self._draw_face()
-        self.page_timer = self.root.after(PAGE_MS, self._advance_page)
+        self.root.after(33, self._tick)
 
     def _blink_loop(self):
         self.blink = not self.blink
-        self._draw_face()
         self.root.after(180 if self.blink else 2600, self._blink_loop)
 
     # --- 会話 ---
@@ -106,8 +118,7 @@ class FaceWindow:
             return
         self.entry.delete(0, "end")
         self.speech = "かんがえ中…"
-        self.page = 0
-        self._draw_face()
+        self.scroll_x = 0.0
         self.busy = True
         threading.Thread(target=self._ask, args=(q,), daemon=True).start()
 
@@ -120,10 +131,7 @@ class FaceWindow:
 
     def _show(self, reply):
         self.speech = reply or "…"
-        self.page = 0
-        self.root.after_cancel(self.page_timer)
-        self.page_timer = self.root.after(PAGE_MS, self._advance_page)
-        self._draw_face()
+        self.scroll_x = 0.0
         self.busy = False
 
     def run(self):

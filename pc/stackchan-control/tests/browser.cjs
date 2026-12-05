@@ -1,0 +1,242 @@
+// All device APIs are mocked: this suite never moves or flashes hardware.
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
+(async () => {
+ const browser = await chromium.launch({headless:true, executablePath:process.env.PLAYWRIGHT_CHROMIUM});
+ try {
+ const page = await browser.newPage({viewport:{width:1200,height:950}});
+ const errors=[]; page.on('pageerror',error=>errors.push(error.message));
+ let config={transport:'wifi',wifi_host:'192.168.1.42',ble_address:''};
+ let status={ok:true,servo_ready:true,active:false,yaw:0,pitch:45,reason:'idle',wifi_connected:true,wifi_ip:'192.168.1.42'};
+ let heldStatus, holdStatus=false, heldVideo, holdVideo=false, failStatus=false, holdStop=false, heldStop, chatPosts=0;
+ let commands=[]; let chatId=0; let chatText=''; let packageAction=null; let packagePosts=0;
+ let microphone={gain:100,sensitivity:3,silence_ms:1000,wait_start_ms:4000,max_record_ms:8000,save_state:'saved'}; let microphonePosts=0;
+ let behavior={sleep_enabled:true,sleep_after_s:180,dim_percent:10,history_mode:2,voice_mode:0,autonomy_mode:0,autonomy_interval_s:60,save_state:'saved',asleep:false,autonomy_paused:true};
+ let memories=[{entry_id:1,text:'画面検証用の記憶',manual:false,updated:1796210000,mentions:1}], memoryPosts=0;
+ let display={font_size:12,bubble_width:160,scroll_speed:38,save_state:'saved'};
+ const catalog=require('node:fs').readFileSync('stackchan/voice/plugins.json','utf8');
+ const plugins={catalog:JSON.parse(catalog),selected:JSON.parse(catalog).filter(p=>p.default!==false).map(p=>p.id),installed:JSON.parse(catalog).filter(p=>p.bit<9).map(p=>p.id)};
+ await page.addInitScript(()=>{
+   window.SpeechRecognition=class {
+     start(){this.onstart?.();window.finishVoice=()=>{this.onresult?.({results:[[{transcript:'音声でこんにちは'}]]});this.onend?.()}}
+     stop(){this.onend?.()}
+   };
+ });
+ const mockApi=async route=>{
+   const request=route.request(), path=new URL(request.url()).pathname;
+   let body;
+   if(path==='/api/memory'){if(request.method()==='POST'){memoryPosts++;if(request.postDataJSON().action==='delete')memories=[];await route.fulfill({json:{removed:0}});}else await route.fulfill({json:{entries:memories,capacity:8,save_state:'saved'}});return;}
+   if(path==='/api/history') {await route.fulfill({json:{entries:[]}});return;}
+   if(path==='/api/behavior') {if(request.method()==='POST')behavior={...behavior,...request.postDataJSON()};await route.fulfill({json:behavior});return;}
+   if(path==='/api/hardware') {await route.fulfill({json:{version:'0.3.0',battery_percent:85,battery_mv:4050,charge_state:'charging',sd_mounted:false,age_ms:100}});return;}
+   if(path==='/api/usage') {await route.fulfill({json:{time_ready:true,partial:true,input_tokens:100,cached_input_tokens:20,output_tokens:10,stt_ms:0,calls:1}});return;}
+
+   if(path==='/api/display') { if(request.method()==='POST')display={...display,...request.postDataJSON()}; await route.fulfill({json:display});return; }
+   if(path==='/api/chat/reset') { await route.fulfill({json:{ok:true}});return; }
+   if(path==='/api/microphone') {
+     if(request.method()==='POST'){microphonePosts++;microphone={...microphone,...request.postDataJSON()};}
+     await route.fulfill({json:microphone});return;
+   }
+   if(path==='/api/packages') { if(request.method()==='POST') { packagePosts++; packageAction=request.postDataJSON(); } await route.fulfill({json:{plugins,packages:[{id:'stackchan-voice',name:'StackChanAKFM ファームウェア',description:'本体を更新します。',version:'0.2.0',installed:'0.2.0',actions:[{id:'build',label:'ビルドする'}]},{id:'stackchan-docs',name:'使い方・ファームの説明',description:'説明書を更新します。',version:'ローカル文書',installed:'生成済み',url:'/docs/',actions:[{id:'build',label:'説明書を更新する'}]},{id:'local-stt-model',name:'PC用の音声認識モデル（任意）',description:'選択した場合だけ取得します。',version:'任意の追加データ',installed:'未取得',optional:true,actions:[{id:'download',label:'音声認識モデルを取得する'}]}],job:packageAction?{state:'done',log:'確認完了'}:null}}); return; }
+   if(path==='/api/status' && holdStatus){holdStatus=false;heldStatus={route,body:{...status}};return;}
+   if(path==='/api/status' && failStatus){await route.fulfill({status:502,json:{error:'接続断テスト'}});return;}
+   if(path.startsWith('/api/video/') && holdVideo){heldVideo=route;return;}
+   if(path.startsWith('/api/video/')) { await route.fulfill({status:503,json:{error:'映像の接続テスト'}}); return; }
+   if(path==='/api/chat'){
+     if(request.method()==='POST'){chatPosts++;chatId++;chatText=request.postDataJSON().text;body={chat_id:chatId,chat_state:'pending'};}
+     else body={chat_id:chatId,chat_state:'done',answer:'こんにちは。いっしょにおはなししよう。',input_tokens:100,cached_input_tokens:20,output_tokens:10};
+     await route.fulfill({json:body});return;
+   }
+   if(path==='/api/config'){
+     if(request.method()==='POST') config=request.postDataJSON();
+     body={config,connected:true,status};
+   }else if(path==='/api/scan') body={devices:[{name:'Stackchan Remote',address:'00:11:22:33:44:55'}]};
+   else if(path==='/api/command'){
+     const command=request.postDataJSON(); commands.push(command);
+     if(['sleep','wake','autonomy_resume','autonomy_pause'].includes(command.op)) {behavior.asleep=command.op==='sleep';await route.fulfill({json:behavior});return;}
+     if(command.op==='stop' && holdStop){holdStop=false;heldStop=route;return;}
+     if(command.op==='move'||command.op==='home') status={...status,active:true,reason:'moving'};
+     if(command.op==='stop') status={...status,active:false,reason:'stopped'};
+     body=status;
+   } else body=status;
+   await route.fulfill({json:body});
+ };
+ await page.route('**/api/**',mockApi);
+ await page.goto((process.env.STACKCHAN_UI_URL || 'http://127.0.0.1:8781'));
+ await page.waitForFunction(()=>!document.querySelector('#controls').disabled);
+ await page.screenshot({path:'.local/stackchan-control/qa/desktop.png',fullPage:true});
+ await page.click('[data-panel=control]');
+ const stick=page.locator('#joystick'); const box=await stick.boundingBox();
+ await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+ await page.mouse.down(); await page.mouse.move(box.x+box.width*.75,box.y+box.height*.3);
+ await page.waitForTimeout(350); await page.mouse.up(); await page.waitForTimeout(250);
+ if(!commands.some(c=>c.op==='move')||commands.at(-1).op!=='stop') throw Error('Pointer release must stop: '+JSON.stringify({commands,errors}));
+ await page.click('[data-panel=settings-panel]');
+ await page.selectOption('#transport','ble');
+ await page.click('#scan'); await page.waitForFunction(()=>document.querySelector('#ble-device').value!=='');
+ await page.click('#connect'); await page.waitForFunction(()=>document.querySelector('#connection').textContent.includes('Bluetooth'));
+ await page.click('[data-panel=control]');
+ await page.locator('#joystick').focus(); await page.keyboard.down('ArrowRight'); await page.waitForTimeout(250); await page.keyboard.up('ArrowRight'); await page.waitForTimeout(200);
+ if(commands.at(-1).op!=='stop') throw Error('Key release must stop');
+ await page.click('[data-panel=settings-panel]');
+ await page.selectOption('#transport','wifi'); await page.click('#connect');
+ await page.waitForFunction(()=>document.querySelector('#connection').textContent.includes('Wi-Fi'));
+ await page.click('[data-panel=conversation]');
+ await page.click('[data-panel=settings-panel]');
+ await page.waitForFunction(()=>!document.querySelector('#microphone-fields').disabled);
+ await page.locator('#mic-gain').fill('150'); await page.selectOption('#mic-sensitivity','4'); await page.selectOption('#mic-silence','1500');
+ await page.click('#mic-save');
+ await page.waitForFunction(()=>document.querySelector('#mic-state').textContent.startsWith('本体に保存'));
+ if(microphone.gain!==150||microphone.sensitivity!==4||microphone.silence_ms!==1500||microphonePosts!==1)throw Error('Microphone save');
+ microphone={...microphone,gain:125,sensitivity:2}; // A setting changed on the robot.
+ await page.waitForFunction(()=>document.querySelector('#mic-gain').value==='125');
+ await page.locator('#mic-gain').fill('200'); microphone={...microphone,gain:175};
+ await page.waitForTimeout(2300);
+ if(await page.locator('#mic-gain').inputValue()!=='200')throw Error('Microphone draft overwritten');
+ await page.click('#mic-reload'); await page.waitForFunction(()=>document.querySelector('#mic-gain').value==='175');
+ await page.click('#mic-defaults');
+ if(microphone.gain!==175)throw Error('Microphone defaults saved without review');
+ await page.click('#mic-save'); await page.waitForFunction(()=>!document.querySelector('#mic-save').disabled);
+ if(microphone.gain!==100||microphone.sensitivity!==3||microphone.silence_ms!==1000)throw Error('Microphone defaults');
+ await page.waitForFunction(()=>!document.querySelector('#display-fields').disabled);
+ await page.selectOption('#display-font','24');await page.selectOption('#display-width','280');await page.selectOption('#display-speed','20');
+ await page.click('#display-save');await page.waitForFunction(()=>document.querySelector('#display-state').textContent==='本体に保存されています。');
+ if(display.font_size!==24||display.bubble_width!==280||display.scroll_speed!==20)throw Error('Display settings');
+ await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
+ await page.selectOption('#history-mode','0');await page.selectOption('#sleep-after','60');await page.selectOption('#sleep-dim','5');
+ await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
+ if(behavior.history_mode!==0 || behavior.sleep_after_s!==60 || behavior.dim_percent!==5 || behavior.voice_mode!==0)throw Error('Behavior settings');
+ await page.waitForFunction(()=>document.querySelector('#memory-list').textContent.includes('画面検証用'));
+ await page.getByRole('button',{name:'削除を選ぶ',exact:true}).click();
+ if(memoryPosts!==0)throw Error('Memory deleted before review');
+ await page.getByRole('button',{name:'この記憶を削除する',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#memory-list').children.length===0);
+ if(memoryPosts!==1)throw Error('Memory delete');
+ await page.click('#sleep-now');await page.waitForTimeout(100);
+ if(!behavior.asleep)throw Error('Sleep action');
+ await page.click('#wake-now');await page.waitForTimeout(100);
+ if(behavior.asleep)throw Error('Wake action');
+ const beforeInfo=commands.length;
+ await page.click('[data-panel=info]');
+ await page.waitForFunction(()=>document.querySelector('#device-battery').textContent.includes('85%'));
+ if(!await page.locator('#device-storage').textContent().then(t=>t.includes('未認識')))throw Error('Unknown SD shown as empty');
+ await page.selectOption('#usage-period','week');await page.waitForFunction(()=>document.querySelector('#usage-input').textContent==='100');
+ if(commands.slice(beforeInfo).some(c=>['stop','wake','heartbeat'].includes(c.op)))throw Error('Info view wakes robot');
+ await page.click('[data-panel=conversation]');
+ await page.fill('#chat-input','テキストでこんにちは'); holdStop=true; await page.click('#chat-send');
+ await page.evaluate(()=>document.querySelector('#chat-form').requestSubmit());
+ for(let i=0;i<50&&!heldStop;i++) await page.waitForTimeout(20);
+ if(!heldStop)throw Error('Stop not held'); await heldStop.fulfill({json:{...status,active:false}});
+ await page.waitForFunction(()=>document.querySelector('#conversation').textContent.includes('いっしょに'));
+ if((await page.locator('#conversation').textContent()).includes('トークン'))throw Error('Persistent token meter in chat');
+ if(chatPosts!==1)throw Error('Duplicate chat submission');
+ if(chatText!=='テキストでこんにちは') throw Error('Text submission');
+ await page.click('#voice-input');
+ if(!await page.locator('#connect').isDisabled()||!await page.locator('#transport').isDisabled())throw Error('Connection changes during speech');
+ await page.evaluate(()=>window.finishVoice()); await page.waitForFunction(()=>document.querySelector('#chat-input').value==='音声でこんにちは');
+ await page.click('#chat-send'); await page.waitForFunction(()=>document.querySelectorAll('.user-message').length===2);
+ if(chatText!=='音声でこんにちは') throw Error('Voice review and submission');
+ await page.waitForFunction(()=>!document.querySelector('#chat-send').disabled);
+ await page.click('[data-video=camera]');
+ if(await page.locator('#monitor-title').textContent()!=='Stackchanのカメラ') throw Error('Camera switch');
+ await page.click('[data-video=face]');
+
+ // A slow pre-home status response must not stop this page's home heartbeat.
+ status={...status,active:false,reason:'idle'}; holdStatus=true;
+ for(let i=0;i<100&&!heldStatus;i++)await page.waitForTimeout(20);
+ if(!heldStatus)throw Error('Status not held');
+ const beforeHome=commands.length;
+ await page.click('#face-home');
+ await page.waitForFunction(()=>document.querySelector('#motion-state').textContent==='動作中');
+ await heldStatus.route.fulfill({json:heldStatus.body});
+ await page.waitForTimeout(700);
+ if(!commands.slice(beforeHome).some(c=>c.op==='heartbeat'))throw Error('Late status interrupted home');
+ await page.click('#face-stop'); await page.waitForTimeout(100);
+ // Viewing another pilot's motion must not generate a heartbeat.
+ const observerStart=commands.length; status={...status,active:true,reason:'moving'};
+ await page.waitForFunction(()=>document.querySelector('#motion-state').textContent==='動作中');
+ await page.waitForTimeout(500);
+ if(commands.slice(observerStart).some(c=>c.op==='heartbeat'))throw Error('Observer renewed motion');
+ status={...status,active:false,reason:'stopped'};
+ // Late images must never reappear after the connection is lost.
+ holdVideo=true;
+ for(let i=0;i<100&&!heldVideo;i++)await page.waitForTimeout(20);
+ if(!heldVideo)throw Error('Video not held'); failStatus=true;
+ await page.waitForFunction(()=>document.querySelector('#connection').textContent==='未接続');
+ await heldVideo.fulfill({contentType:'image/jpeg',body:Buffer.from([255,216,255,217])}).catch(()=>{});
+ await page.waitForTimeout(100);
+ if(await page.locator('#video-image').isVisible())throw Error('Stale image displayed offline');
+ holdVideo=false; failStatus=false;
+ await page.waitForFunction(()=>document.querySelector('#connection').textContent.includes('接続中'));
+ if(await page.locator('#message').evaluate(el=>el.classList.contains('error')))throw Error('Stale connection error after reconnect');
+
+ await page.click('[data-panel=launcher]'); await page.waitForTimeout(150);
+ await page.selectOption('#plugin-preset','voice');
+ await page.waitForFunction(()=>document.querySelector('#plugin-list input[value=live_voice]').checked);
+ await page.locator('#plugin-list input[value=microphone]').uncheck();
+ if(await page.locator('#plugin-list input[value=live_voice]').isChecked())throw Error('Live voice dependency remained');
+ await page.selectOption('#plugin-preset','text');
+ await page.getByRole('button',{name:'ビルドする',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='更新が完了しました。');
+ if(packageAction.plugins.includes('microphone')||packageAction.plugins.includes('live_voice')||packageAction.plugins.includes('autonomy'))throw Error('Audio enabled in text build');
+ const downloadButton=page.getByRole('button',{name:'音声認識モデルを取得する',exact:true});
+ if(!await downloadButton.isDisabled())throw Error('Optional model download enabled before selection');
+ await page.getByLabel('この追加データを取得する',{exact:true}).check();await downloadButton.click();
+ await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='更新が完了しました。');
+ if(packageAction.package!=='local-stt-model' || packageAction.enabled!==true)throw Error('Model opt-in missing');
+ await page.getByLabel('この追加データを取得する',{exact:true}).uncheck();
+ if(!await downloadButton.isDisabled())throw Error('Optional model remained enabled');
+ const beforePackagePosts=packagePosts;
+ holdStop=true; heldStop=null;
+ const updateButton=page.getByRole('button',{name:'説明書を更新する',exact:true});
+ await updateButton.click();
+ for(let i=0;i<100&&!heldStop;i++)await page.waitForTimeout(20);
+ if(!heldStop)throw Error('Launcher stop not held');
+ await page.waitForTimeout(3200); // Polling must keep buttons disabled before the job starts.
+ if(!await updateButton.isDisabled())throw Error('Launcher unlocked while stopping');
+ await updateButton.dispatchEvent('click');
+ await heldStop.fulfill({json:{...status,active:false}});
+ await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='更新が完了しました。');
+ if(packageAction?.action!=='build'||packagePosts!==beforePackagePosts+1) throw Error('Launcher duplicate update');
+ for(const width of [320,1200]){
+   await page.setViewportSize({width,height:1000});
+   for(const scale of [1,2]){
+     await page.evaluate(s=>document.documentElement.style.fontSize=`${s*100}%`,scale);
+     for(const pane of ['conversation','control','settings-panel','info','launcher']){
+     await page.click(`[data-panel=${pane}]`);
+     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
+     if(overflow) throw Error(`Horizontal overflow ${width} / ${scale}`);
+     await page.screenshot({path:`.local/stackchan-control/qa/layout-${width}-${scale}-${pane}.png`,fullPage:true});
+     }
+   }
+ }
+ if(errors.length) throw Error(errors.join('\n'));
+ status={...status,menu_open:true};
+ await page.click('[data-panel=conversation]');
+ await page.waitForFunction(()=>document.querySelector('#chat-send').disabled && document.querySelector('#chat-state').textContent.includes('本体の設定メニュー'));
+ status={...status,menu_open:false};
+ await page.waitForFunction(()=>!document.querySelector('#chat-send').disabled);
+ status={...status,plugins_mask:510};
+ await page.click('[data-panel=conversation]');
+ await page.waitForFunction(()=>document.querySelector('#voice-input').disabled);
+ if(!await page.locator('#read-answer').isDisabled())throw Error('Audio output enabled without audio plugin');
+ await page.click('#new-chat');
+ await page.waitForFunction(()=>document.querySelector('#conversation').children.length===0);
+ const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const phone=await mobile.newPage();
+ await phone.route('**/api/**',mockApi);
+ await phone.goto(process.env.STACKCHAN_UI_URL || 'http://127.0.0.1:8781');
+ await phone.waitForFunction(()=>!document.querySelector('#controls').disabled);
+ await phone.locator('[data-panel=control]').tap();
+ const button=phone.locator('[data-yaw="1"]'); await button.scrollIntoViewIfNeeded();
+ const rect=await button.boundingBox(), cdp=await mobile.newCDPSession(phone), touchStart=commands.length;
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:rect.x+rect.width/2,y:rect.y+rect.height/2}]});
+ await phone.waitForTimeout(300);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await phone.waitForTimeout(250);
+ if(!commands.slice(touchStart).some(c=>c.op==='move')||commands.at(-1).op!=='stop')throw Error('Touch release must stop');
+ await mobile.close();
+ console.log(JSON.stringify({browser:'passed',transport_switches:2,pointer_and_keyboard_stop:true,late_status_and_video:true,observer:true,speech_lock:true,duplicate_submit:true,launcher:true,widths:[320,1200],text_scale:[1,2],page_errors:errors}));
+ } finally { await browser.close(); }
+})().catch(error=>{console.error(error);process.exit(1)});

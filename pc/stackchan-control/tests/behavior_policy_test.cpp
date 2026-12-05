@@ -1,0 +1,46 @@
+#include <cassert>
+#include <climits>
+#include <cmath>
+#include "../../../stackchan/voice/StackchanVoice/scv_behavior_policy.h"
+#include "../../../stackchan/voice/StackchanVoice/scv_usage_policy.h"
+
+int main() {
+  using namespace scv_behavior;
+  assert(valid(Settings{}));
+  assert(!idleExpired(29999, 0, 30));
+  assert(idleExpired(30000, 0, 30));
+  assert(!idleExpired(998, UINT32_MAX - 29000, 30));
+  assert(idleExpired(999, UINT32_MAX - 29000, 30));
+  assert(!stopAutonomy(2499, 0, false, false));
+  assert(stopAutonomy(2500, 0, false, false));
+  assert(stopAutonomy(1, 0, true, false));
+  assert(stopAutonomy(1, 0, false, true));
+  assert(stopAutonomy(1499, UINT32_MAX - 1000, false, false));
+  assert(nearHome(-12, -3));
+  assert(nearHome(12, 10));
+  assert(!nearHome(13, 0));
+  assert(!nearHome(0, 11));
+  assert(!nearHome(NAN, 0));
+  assert(batteryEstimate(0) == -1);
+  assert(batteryEstimate(5000) == -1);
+  assert(batteryEstimate(3300) == 0);
+  assert(batteryEstimate(4200) == 100);
+  for (int mv = 3301; mv <= 4200; ++mv) assert(batteryEstimate(mv) >= batteryEstimate(mv - 1));
+  using namespace scv_usage;
+  assert(!toDay(20260229));
+  assert(!toDay(20261301));
+  assert(!toDay(20191231));
+  assert(fromDay(toDay(20240229)) == 20240229);
+  assert(fromDay(toDay(20240229) + 1) == 20240301);
+  assert(fromDay(toDay(20261231) + 1) == 20270101);
+  Ledger ledger;
+  const uint32_t start = toDay(20261101);
+  ledger.record(start, {100, 20, 10, 0, 1});
+  ledger.record(start, {50, 10, 5, 1000, 0});
+  auto day = ledger.between(start, start);
+  assert(day.input == 150 && day.cached == 30 && day.output == 15 && day.sttMs == 1000 && day.calls == 1);
+  for (uint32_t i = 1; i <= 32; ++i) ledger.record(start + i, {i, 0, 0, 0, 1});
+  assert(ledger.between(start, start).input == 0);
+  assert(ledger.between(start + 26, start + 32).input == 203);
+  assert(ledger.between(start + 1, start + 32).calls == 32);
+}

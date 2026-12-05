@@ -21,7 +21,7 @@ class BrainTest(unittest.TestCase):
         tmp = Path(self._tmp.name)
         sim._MEMORY_FILE = tmp / "mem.jsonl"
         sim._STATE_FILE = tmp / "state.json"
-        self.brain = sim.Brain(conf={})
+        self.brain = sim.Brain(conf={"LOCAL_HOST": "x", "LOCAL_LLM_PORT": "1", "LOCAL_LLM_MODEL": "m"})
         self.brain.call_llm = lambda q: "テスト おうとう"
 
     def tearDown(self):

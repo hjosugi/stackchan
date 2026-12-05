@@ -1,0 +1,6 @@
+[project]
+name = "stackchan-control"
+version = "0.3.0"
+description = "Local Wi-Fi and Bluetooth remote control for StackChan Voice"
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.12,<4", "bleak>=1,<3"]

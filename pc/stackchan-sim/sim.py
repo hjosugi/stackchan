@@ -1,15 +1,15 @@
 """StackChan シミュレータ（host側の分身）。
 
-実機が無くても会話・デバッグ・e2eテストができる。ファーム(StackchanVoice)と同じ
-ペルソナ・気分(感性)・memory(自己学習)をhost側で再現し、OpenAI Responses APIで応答する。
+実機が無くても会話・デバッグ・e2eテストができる。ファーム(DeepSeekVoice)と同じ
+ペルソナ・気分(感性)・memory(自己学習)をhost側で再現し、ローカルLLM(Ollama)で応答する。
 
 使い方:
   python sim.py --chat            # ターミナルでテキスト会話（host経由）
-  python sim.py --gui             # ミニ窓に顔＋字幕（顔をhostに表示）
+  python sim.py --gui             # ミニ窓に顔＋吹き出し（顔をhostに表示）
   python sim.py --once "こんにちは"  # 1発応答（e2e/CI用）
 
 依存は標準ライブラリのみ（urllib/json/tkinter）。tkinterはGUI時だけ読み込む。
-ルート .env の OPENAI_API_KEY と、音声版の OPENAI_MODEL を使う。
+設定は stackchan/voice/.env（LOCAL_HOST/LOCAL_LLM_PORT/LOCAL_LLM_MODEL）から読む。
 """
 
 import argparse
@@ -72,11 +72,11 @@ class Brain:
     """会話の頭脳。LLM呼び出し・気分(感性)・memory(自己学習)を担う。"""
 
     def __init__(self, conf: dict | None = None):
-        if conf is None:
-            conf = {"OPENAI_API_KEY": read_env(_REPO_ROOT / ".env").get("OPENAI_API_KEY"),
-                    "OPENAI_MODEL": read_env(_ENV_FILE).get("OPENAI_MODEL")}
-        self.key = conf.get("OPENAI_API_KEY")
-        self.model = conf.get("OPENAI_MODEL") or "gpt-6.1-terra"
+        conf = conf if conf is not None else read_env(_ENV_FILE)
+        host = conf.get("LOCAL_HOST") or "127.0.0.1"
+        port = conf.get("LOCAL_LLM_PORT") or "11434"
+        self.model = conf.get("LOCAL_LLM_MODEL") or "qwen2.5:3b"
+        self.url = f"http://{host}:{port}/v1/chat/completions"
         self.mood, self.energy, self.curiosity = self._load_state()
 
     # --- 状態（気分・感性）---
@@ -110,7 +110,7 @@ class Brain:
         self.curiosity = clampf(self.curiosity + 0.01, 0.0, 1.0)
         self._save_state()
 
-    # --- memory（シミュレータ内の記憶）---
+    # --- memory（自己学習, ファームとファイル共有）---
     def _append_memory(self, kind: str, text: str):
         _MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
         rec = {"ts": datetime.now(timezone.utc).isoformat(), "kind": kind, "text": text}
@@ -149,32 +149,23 @@ class Brain:
         return text
 
     def call_llm(self, question: str) -> str:
-        if not self.key:
-            raise ValueError("ルート .env に OPENAI_API_KEY を設定してください")
         payload = {
             "model": self.model,
-            "instructions": self.system_prompt(),
-            "input": question,
-            "max_output_tokens": 192,
-            "store": False,
+            "stream": False,
+            "max_tokens": 512,
+            "messages": [
+                {"role": "system", "content": self.system_prompt()},
+                {"role": "user", "content": question},
+            ],
         }
-        if self.model == "gpt-6.1-terra":
-            payload["reasoning"] = {"effort": "none"}
         req = urllib.request.Request(
-            "https://api.openai.com/v1/responses",
+            self.url,
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"},
+            headers={"Content-Type": "application/json", "Authorization": "Bearer ollama"},
         )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            doc = json.load(resp)
-        answer = "".join(
-            part.get("text", "") or part.get("refusal", "")
-            for item in doc.get("output", []) if item.get("type") == "message"
-            for part in item.get("content", []) if part.get("type") in ("output_text", "refusal")
-        ).strip()
-        if not answer:
-            raise ValueError("GPTから字幕の本文が届きませんでした")
-        return answer
+        with urllib.request.urlopen(req, timeout=90) as resp:  # noqa: S310 (local trusted host)
+            doc = json.loads(resp.read().decode("utf-8"))
+        return doc["choices"][0]["message"]["content"].strip()
 
     def respond(self, question: str) -> str:
         """1往復。おぼえて/学習/LLM応答を処理して返答を返す。"""
@@ -203,8 +194,8 @@ def run_chat(brain: Brain):
             continue
         try:
             print(f"スタックちゃん[{brain.mood_label()}]> {brain.respond(q)}")
-        except (ValueError, OSError) as exc:
-            print(f"(GPT エラー: {exc})", file=sys.stderr)
+        except (urllib.error.URLError, OSError) as exc:
+            print(f"(LLMに つながらない: {exc}. PCで task stackchan:local:up してね)", file=sys.stderr)
 
 
 def run_gui(brain: Brain):
