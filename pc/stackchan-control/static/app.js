@@ -594,12 +594,16 @@ async function refreshPackages() {
     const job = result.job;
     if (job?.state === 'restarting') restartJob = job.id;
     if (job?.state === 'done' && restartJob === job.id) { location.reload(); return; }
-    const firmwareJob = job?.package === 'stackchan-voice';
-    const finished = firmwareJob ? (job.action === 'build' ? 'PCでのビルドが完了しました。' : '本体への書き込みが完了しました。') : '更新が完了しました。';
+    const jobLabels = {
+      'stackchan-voice': {build:'PCでのビルド', install:'本体への書き込み'},
+      'stackchan-control': {sync:'PCの管理アプリの同期', restart:'PCの管理アプリの再起動'},
+      'stackchan-docs': {build:'PCの説明書の更新'},
+    };
+    const operation = jobLabels[job?.package]?.[job?.action] || '前回の処理';
     $('package-state').textContent = packageStarting ? '更新を準備しています…' : !job ? '' :
       job.state === 'restarting' ? '管理画面を再起動しています。接続が戻るまで待ってください。' :
-      job.state === 'running' ? '更新中です。完了まで数分かかる場合があります。' :
-      job.state === 'done' ? finished : '更新できませんでした。ログを確認してください。';
+      job.state === 'running' ? `${operation}を実行中です。` :
+      job.state === 'done' ? `${operation}が完了しました。` : `${operation}に失敗しました。ログを確認してください。`;
     $('package-state').classList.toggle('error', job?.state === 'error');
     $('package-details').hidden = !job;
     $('package-log').textContent = job?.log || '処理を開始しています…';

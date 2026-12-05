@@ -302,7 +302,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  if(!await updateButton.isDisabled())throw Error('Launcher unlocked while stopping');
  await updateButton.dispatchEvent('click');
  await heldStop.fulfill({json:{...status,active:false}});
- await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='更新が完了しました。');
+ await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='PCの説明書の更新が完了しました。');
  if(packageAction?.action!=='build'||packagePosts!==beforePackagePosts+1) throw Error('Launcher duplicate update');
  await checkTabLayout(page);
  await checkAppearanceAndVideo(browser, mockApi);
