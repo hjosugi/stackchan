@@ -50,10 +50,10 @@ for json_file in "${json_files[@]}"; do
 done
 
 mapfile -d '' python_files < <(git -C "$M5_REPO_ROOT" ls-files -z --cached --others --exclude-standard '*.py')
-if ((${#python_files[@]} > 0)); then
-  PYTHONPYCACHEPREFIX="$M5_REPO_ROOT/.local/pycache" \
-    python3 -m py_compile "${python_files[@]/#/$M5_REPO_ROOT/}"
-fi
+for python_file in "${python_files[@]}"; do
+  [[ -f $M5_REPO_ROOT/$python_file ]] || continue
+  PYTHONPYCACHEPREFIX="$M5_REPO_ROOT/.local/pycache" python3 -m py_compile "$M5_REPO_ROOT/$python_file"
+done
 
 python3 - "$M5_REPO_ROOT" << 'PY'
 import sys

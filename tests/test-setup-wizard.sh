@@ -91,4 +91,50 @@ set_key DEEPSEEK_API "sk-keepme"
 run_ask $'n\nbad key with space\n' DEEPSEEK_API "APIキー" '^[A-Za-z0-9._-]+$' secret
 [[ $(get_key DEEPSEEK_API) == "sk-keepme" ]] || fail "秘密の不正値で上書きされた"
 
+# 実際のウィザードを専用ディレクトリで動かす。PCのWi-Fiは取り込まない。
+M5_REPO_ROOT=$TEST_ROOT
+M5_ENV_FILE=$TEST_ROOT/.env.old
+mkdir -p "$TEST_ROOT/stackchan/voice"
+cp "$REPO_ROOT/stackchan/voice/.env.example" "$TEST_ROOT/stackchan/voice/"
+printf '%s\n' n demo-wifi demo-password invalid 2 demo-chat '' 7.5 | main > /dev/null 2>&1
+firm_env="$TEST_ROOT/stackchan/voice/.env"
+[[ $(get_key CLOUD_LLM_PROVIDER) == openai && $(get_key OPENAI_API_KEY) == demo-chat ]] ||
+  fail "初回設定でGPTの会話先とキーが保存されない"
+[[ $(get_key OPENAI_MODEL) == gpt-6.1-terra ]] || fail "GPTの既定モデルが保存されない"
+[[ -z $(get_key STT_API_KEY) && $(get_key MONTHLY_BUDGET_USD) == 7.5 ]] ||
+  fail "GPTとOpenAI音声認識では共通キーを1回だけ尋ねる"
+[[ $(stat -c %a "$firm_env") == 600 ]] || fail "保存先の権限が600ではない"
+
+ask_chat_provider <<< $'\n\ngpt-4o-mini' > /dev/null
+[[ $(get_key OPENAI_API_KEY) == demo-chat && $(get_key OPENAI_MODEL) == gpt-4o-mini ]] ||
+  fail "GPTのキー維持とモデルの変更"
+ask_chat_provider <<< $'1\ndeepseek-test' > /dev/null
+[[ $(get_key CLOUD_LLM_PROVIDER) == deepseek && $(get_key DEEPSEEK_API) == deepseek-test ]] ||
+  fail "DeepSeekへの切替"
+[[ $(get_key OPENAI_API_KEY) == demo-chat ]] || fail "切替時にGPTキーが失われた"
+
+set_key OPENAI_API_KEY ''
+printf 'OPENAI_API_KEY=previous-chat-test\n' > "$M5_ENV_FILE"
+ask_chat_provider <<< $'2\ny\n' > /dev/null
+[[ $(get_key OPENAI_API_KEY) == previous-chat-test ]] || fail "以前のGPTキーを引き継げない"
+: > "$M5_ENV_FILE"
+set_key OPENAI_API_KEY ''
+set_key STT_API_KEY audio-test
+ask_chat_provider <<< $'2\n\n' > /dev/null
+[[ $(get_key OPENAI_API_KEY) == audio-test && -z $(get_key STT_API_KEY) ]] ||
+  fail "旧OpenAI音声認識キーを共通キーに移行できない"
+ask_chat_provider <<< $'2\nn\nrotated-test\n' > /dev/null
+[[ $(get_key OPENAI_API_KEY) == rotated-test && -z $(get_key STT_API_KEY) ]] ||
+  fail "共通キーの更新"
+printf '%s\n' n '' '' 1 '' '' 8 | main > /dev/null 2>&1
+[[ $(get_key CLOUD_LLM_PROVIDER) == deepseek && $(get_key MONTHLY_BUDGET_USD) == 8 ]] || fail "DeepSeekの再設定"
+[[ $(get_key OPENAI_API_KEY) == rotated-test && -z $(get_key STT_API_KEY) ]] ||
+  fail "DeepSeekに戻すとOpenAI音声認識のキーが失われる"
+set_key OPENAI_API_KEY ''
+set_key STT_HOST example.org
+set_key STT_API_KEY other-service
+ask_chat_provider <<< $'2\nseparate-chat\n' > /dev/null
+[[ $(get_key OPENAI_API_KEY) == separate-chat && $(get_key STT_API_KEY) == other-service ]] ||
+  fail "他社音声認識サービスの専用キーを維持できない"
+
 printf 'setup-wizard tests: OK\n'

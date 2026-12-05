@@ -76,15 +76,20 @@ void rolloverIfNeeded() {
     prefs.putULong("in_tok", 0);
     prefs.putULong("out_tok", 0);
     prefs.putULong("cached_tok", 0);
+    prefs.putDouble("llm_usd", 0);
     prefs.putUInt("stt_ms", 0);
   }
 }
 
+double monthlyLlmCostUsd() {
+  if (prefs.isKey("llm_usd")) return prefs.getDouble("llm_usd");
+  // Migrate the current month's DeepSeek usage on the first chat after an upgrade.
+  return scv_usage::DeepSeekRates.cost(prefs.getULong("in_tok", 0), 0, prefs.getULong("out_tok", 0));
+}
+
 float estimatedCostUsd() {
-  double in_tok = prefs.getULong("in_tok", 0);
-  double out_tok = prefs.getULong("out_tok", 0);
   double stt_min = prefs.getUInt("stt_ms", 0) / 60000.0;
-  return in_tok / 1e6 * kPriceInPerM + out_tok / 1e6 * kPriceOutPerM + stt_min * kPriceSttPerMin;
+  return monthlyLlmCostUsd() + stt_min * kPriceSttPerMin;
 }
 
 void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cached_tok = 0) {
@@ -101,6 +106,13 @@ void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cache
     }
   }
   rolloverIfNeeded();
+  if (in_tok || out_tok) {
+    auto rates = scv_usage::DeepSeekRates;
+    if (isOpenAiChat(kCloudLlm)) {
+      rates = strcmp(kCloudLlm.model, "gpt-6.1-terra") == 0 ? scv_usage::TerraRates : scv_usage::Gpt4oMiniRates;
+    }
+    prefs.putDouble("llm_usd", monthlyLlmCostUsd() + rates.cost(in_tok, cached_tok, out_tok));
+  }
   prefs.putULong("in_tok", prefs.getULong("in_tok", 0) + in_tok);
   prefs.putULong("out_tok", prefs.getULong("out_tok", 0) + out_tok);
   prefs.putULong("cached_tok", prefs.getULong("cached_tok", 0) + cached_tok);

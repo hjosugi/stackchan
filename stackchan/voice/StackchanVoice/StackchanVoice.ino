@@ -1,4 +1,4 @@
-// StackChanAKFM: K151の顔・テキスト会話・遠隔操作ファームウェア。
+// AKFW: K151の顔・テキスト会話・遠隔操作ファームウェア。
 // 標準は音声OFF。プラグイン構成はscv_features.h、使い方はMkDocsを参照。
 // 長押しで会話・マイク・表示の設定を開く。回答は吹き出しに表示する。
 
@@ -41,6 +41,8 @@ using namespace m5avatar;
 #include "scv_memory.h"        // 自己学習メモリ
 #include "scv_personality.h"   // 個性・感性（学習）
 #include "scv_chat.h"          // 会話の文脈とキャッシュ利用量
+#include "scv_assistant.h"
+#include "scv_voice_agent.h"
 #include "scv_chat_request.h"   // 会話データを組み立て、送信前に一時領域を解放
 #include "scv_audio.h"         // 録音・STT・LLM・processSamples
 #include "scv_plugin.h"        // 本体で選んだ構成をPCへ渡す
@@ -48,6 +50,32 @@ using namespace m5avatar;
 #include "scv_remote.h"        // Wi-Fi / BLE遠隔操作（音声処理とは別タスク）
 #include "scv_video.h"         // 本体の顔とカメラを認証付きHTTPで配信
 
+
+bool wifiStarted = false;
+void wifiTick() {
+  static bool wasConnected = false;
+  static uint32_t lastAttempt = 0;
+  if (!wifiStarted) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    wasConnected = false;
+    if (millis() - lastAttempt >= 30000) {
+      lastAttempt = millis();
+      WiFi.reconnect();
+    }
+    return;
+  }
+  if (wasConnected) return;
+  wasConnected = true;
+  // Core 3.3.8 can clear DNS callbacks outside the lwIP lock during HTTPS lookup
+  // (arduino-esp32 #13055). Give SNTP a resolved address so it has no pending DNS.
+  static String ntpAddress;
+  IPAddress ntp;
+  if (WiFi.hostByName("ntp.nict.jp", ntp) || WiFi.hostByName("pool.ntp.org", ntp)) {
+    ntpAddress = ntp.toString();
+    configTime(9 * 3600, 0, ntpAddress.c_str());  // JST。月次リセット判定用
+  }
+  Serial.printf("SCV_REMOTE_READY wifi=%s mdns=stackchan-voice.local\n", WiFi.localIP().toString().c_str());
+}
 
 void setup() {
   auto cfg = M5.config();
@@ -70,6 +98,7 @@ void setup() {
 
   if (scv_features::has(scv_features::Microphone)) recBuffer = static_cast<int16_t*>(ps_malloc(kMaxSamples * sizeof(int16_t)));
   prefs.begin("dsv", false);
+  assistantName = prefs.getString("robot_name", "スタックちゃん");
   loadMicSettings();
   loadScreenSettings();
   loadBehavior();
@@ -90,27 +119,22 @@ void setup() {
   showStatus("Wi-Fi接続中…");
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(SCV_WIFI_SSID, SCV_WIFI_PASSWORD);
+  wifiStarted = true;
   remoteBegin();  // Wi-Fi接続に失敗した場合もBLEで操作・状態確認できる
   videoBegin();
   uint32_t deadline = millis() + 20000;
   while (WiFi.status() != WL_CONNECTED && static_cast<int32_t>(deadline - millis()) > 0) delay(100);
-  if (WiFi.status() != WL_CONNECTED) {
-    showStatus("Wi-Fi接続に失敗", TFT_RED);
-    return;
-  }
-  // Core 3.3.8 can clear DNS callbacks outside the lwIP lock during HTTPS lookup
-  // (arduino-esp32 #13055). Give SNTP a resolved address so it has no pending DNS.
-  static String ntpAddress;
-  IPAddress ntp;
-  if (WiFi.hostByName("ntp.nict.jp", ntp) || WiFi.hostByName("pool.ntp.org", ntp)) {
-    ntpAddress = ntp.toString();
-    configTime(9 * 3600, 0, ntpAddress.c_str());  // JST。月次リセット判定用
-  }
-  Serial.printf("SCV_REMOTE_READY wifi=%s mdns=stackchan-voice.local\n", WiFi.localIP().toString().c_str());
+  wifiTick();
+
 
   if (scv_features::has(scv_features::Memory)) memTrim();
   backendLocal = SCV_PREFER_LOCAL;  // 既定モード。実行中は上部タップで切替可。
+  if (WiFi.status() != WL_CONNECTED) {
+    showStatus("Wi-Fiに再接続中。Bluetoothで操作できます。", TFT_RED);
+    return;
+  }
   say(behaviorSnapshot().voiceMode ?
       (backendLocal ? "こんにちは（local）。タッチして はなしてね。ながおしで せってい。" :
                       "こんにちは（cloud）。タッチして はなしてね。ながおしで せってい。") :
@@ -119,19 +143,21 @@ void setup() {
 
 void loop() {
   M5.update();
-  usageClockTick(); hardwareTick(); memoryTick();
+  wifiTick(); usageClockTick(); hardwareTick(); memoryTick();
   behaviorTick(inMenu);
   speechTick(inMenu || asleep);
   micSettingsTick();
   screenSettingsTick();
   menuMicTick();
+  assistantTick();
   remoteChatTick();
   autonomyTick();
 
   // 呼びかけ会話: 待機中は常時listen。声＋『スタックちゃん』で会話開始。
   if (scv_features::has(scv_features::LiveVoice) && behaviorSnapshot().voiceMode==2 && !inMenu && M5.Touch.getCount() == 0) {
-    size_t s = recordUtterance(false);
-    if (s >= kSampleRate / 3) processSamples(s, true);
+    String speaker;
+    size_t s = recordUtterance(false, speaker);
+    if (s >= kSampleRate / 3) processSamples(s, true, speaker);
   }
 
   if (M5.Touch.getCount() > 0) {

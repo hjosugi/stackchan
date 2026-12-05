@@ -7,18 +7,24 @@ struct ChatRequest {
   String cacheKey;
   bool learning = false;
 };
-bool buildChatRequest(const String& question, const Endpoint& ep, ChatRequest& request) {
+bool buildChatRequest(const String& question, const Endpoint& ep, bool hasSpeaker, ChatRequest& request) {
   ScvJsonDocument req;
   req["model"] = ep.model;
   req["stream"] = false;
-  req["max_tokens"] = 512;
+  const bool openai = isOpenAiChat(ep);
+  const bool terra = openai && strcmp(ep.model, "gpt-6.1-terra") == 0;
+  req[openai ? "max_completion_tokens" : "max_tokens"] = 512;
+  if (openai) req["store"] = false;
+  if (terra) req["reasoning_effort"] = "none";
   JsonArray msgs = req["messages"].to<JsonArray>();
   JsonObject sys = msgs.add<JsonObject>();
-  sys["role"] = "system";
+  const char* instructionRole = terra ? "developer" : "system";
+  sys["role"] = instructionRole;
   String sysText =
       "あなたはStackChanという小さな卓上ロボットです。げんきで すこし おっちょこちょい、"
       "あいてを おうえんする やさしい せいかく。かんじを つかわず、カタカナと ひらがなだけで、"
       "3ぶんいないで みじかく こたえてね。";
+  sysText += " 自分の呼び名は「" + robotName() + "」。";
   request.learning = memoryLearning();
   if (request.learning) {
     sysText += learningInstruction();
@@ -27,16 +33,18 @@ bool buildChatRequest(const String& question, const Endpoint& ep, ChatRequest& r
   String mem = scv_features::has(scv_features::Memory) ? memContext() : String();
   String mood = String("いまの きぶん: ") + moodLabel() + "。テンション: " + energyLabel() +
                 "。きぶんを へんじに そっと にじませてね。";
+  if (hasSpeaker) mood += " いま登録した人が一人いるよ。自然に呼びかけるときだけ名前を [[listener]] と書いてね。";
+  else mood += " 今の相手の名前は不明。名前は推測せず、呼びかけの記号も使わないでね。";
   if (scv_features::has(scv_features::PromptCache)) {
     sys["content"] = sysText;  // Keep the stable prefix before changing context.
     if (mem.length()) {
       JsonObject facts = msgs.add<JsonObject>();
-      facts["role"] = "system";
+      facts["role"] = instructionRole;
       facts["content"] = mem;
     }
     appendConversation(msgs);
     JsonObject feeling = msgs.add<JsonObject>();
-    feeling["role"] = "system";
+    feeling["role"] = instructionRole;
     feeling["content"] = mood;
   } else {
     sys["content"] = sysText + "\n" + mem + "\n" + mood;

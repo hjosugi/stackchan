@@ -16,19 +16,16 @@ voice = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(voice)
 
 CATALOG = {
-    'stackchan-voice': {'name': 'StackChanAKFM ファームウェア', 'description': '顔・カメラ・会話・首の操作。本体をUSBで接続して更新します。',
-                       'actions': {'build': ('ビルドする', ['./stackchan/voice/build.sh']),
-                                   'install': ('本体へ更新する', ['./stackchan/voice/flash.sh', '--allow-flash', '--replace-factory-firmware'])}},
-    'stackchan-control': {'name': 'StackChanAKFM 管理画面', 'description': '会話・映像・リモコンと、このランチャー。依存関係は固定版へ同期します。', 'url': '/',
-                         'actions': {'sync': ('依存関係を同期する', ['uv', 'sync', '--project', 'pc/stackchan-control', '--frozen']),
+    'stackchan-voice': {'name': 'AKFW ファームウェア', 'description': 'USB書き込み時は、選んだ機能で自動ビルドします。',
+                       'actions': {'build': ('PCでビルドのみ', ['./stackchan/voice/build.sh']),
+                                   'install': ('USBで本体に書き込む', ['./stackchan/voice/flash.sh', '--allow-flash', '--replace-factory-firmware'])}},
+    'stackchan-control': {'name': 'StackChanAKFM 管理画面', 'description': 'PCで動く管理アプリです。', 'url': '/',
+                         'actions': {'sync': ('必要なソフトを同期する', ['uv', 'sync', '--project', 'pc/stackchan-control', '--frozen']),
                                      'restart': ('管理画面を再起動する', ['systemd-run', '--user', '--collect', '--unit=stackchan-control-restart', '--on-active=2s',
                                                                           'systemctl', '--user', 'restart', 'stackchan-control'])}},
-    'stackchan-docs': {'name': '使い方・ファームの説明', 'description': 'MkDocsの説明書を、この作業フォルダーから更新します。', 'url': '/docs/',
+    'stackchan-docs': {'name': '使い方・ファームの説明', 'description': 'このPCで読める操作ガイドです。', 'url': '/docs/',
                     'actions': {'build': ('説明書を更新する', ['mkdocs', 'build', '--strict'])}},
-    'local-stt-model': {'name': 'PC用の音声認識モデル（任意）', 'description': 'faster-whisper smallと固定した実行ライブラリを取得します。音声OFFやcloud構成には不要です。取得だけではマイクを起動しません。', 'optional': True,
-                        'actions': {'download': ('音声認識モデルを取得する', ['python3', 'pc/local-ai/download-model.py', 'stt'])}},
-    'local-llm-model': {'name': 'PC用の会話モデル（任意）', 'description': 'qwen2.5:3bを取得します。このPCでOllamaが起動している必要があります。cloud構成には不要です。', 'optional': True,
-                        'actions': {'download': ('会話モデルを取得する', ['python3', 'pc/local-ai/download-model.py', 'llm'])}},
+
 }
 
 
@@ -57,42 +54,41 @@ class Packages:
 
     def inventory(self):
         result = []
-        for key, package in CATALOG.items():
-            item = {'id': key, 'name': package['name'], 'description': package['description'],
-                    'actions': [{'id': action, 'label': value[0]} for action, value in package['actions'].items()],
-                    'url': package.get('url'), 'optional': package.get('optional', False)}
-            if key == 'stackchan-voice':
-                item['version'] = (ROOT / 'stackchan/voice/VERSION').read_text().strip()
-                item['source_id'] = voice.source_id()
-                receipt = ROOT / '.local/packages/stackchan-voice.json'
-                installed = json.loads(receipt.read_text()) if receipt.exists() else {}
-                item['installed'] = installed.get('version', '未記録')
-                status = self.controller.last_status or {}
-                item['device_version'] = status.get('version', '未確認') if self.controller.connected else '未接続'
-                source = status.get('build_id') if self.controller.connected else installed.get('source_id')
-                item['current'] = source == item['source_id']
-            elif key == 'stackchan-control':
-                item['version'] = tomllib.loads((ROOT / 'pc/stackchan-control/pyproject.toml').read_text())['project']['version']
-                item['installed'] = '起動中'
-            elif package.get('optional'):
-                item['version'] = '任意の追加データ'
-                item['installed'] = '取得記録あり' if (ROOT / '.local/packages' / f'{key}.json').exists() else '未取得'
-            else:
-                item['version'] = 'ローカル文書'
-                item['installed'] = '生成済み' if (ROOT / '.local/site/index.html').exists() else '未生成'
-            result.append(item)
+        selected = voice.selected_plugins()
         status = self.controller.last_status or {}
         installed_plugins = None
         if self.controller.connected and type(status.get('plugins_mask')) is int:
             installed_plugins = voice.plugins_from_mask(status['plugins_mask'])
+        for key, package in CATALOG.items():
+            item = {'id': key, 'name': package['name'], 'description': package['description'],
+                    'actions': [{'id': action, 'label': value[0]} for action, value in package['actions'].items()],
+                    'url': package.get('url')}
+            if key == 'stackchan-voice':
+                item['version'] = (ROOT / 'stackchan/voice/VERSION').read_text().strip()
+                item['source_id'] = voice.source_id(selected)
+                receipt = ROOT / '.local/packages/stackchan-voice.json'
+                installed = json.loads(receipt.read_text()) if receipt.exists() else {}
+                item['installed'] = installed.get('version', '未記録')
+                item['device_version'] = status.get('version', '未確認') if self.controller.connected else '未接続'
+                source = status.get('build_id') if self.controller.connected else installed.get('source_id')
+                item['current'] = source == item['source_id']
+                item['program_matches'] = None
+                if self.controller.connected and source and installed_plugins is not None:
+                    expected = item['source_id'] if installed_plugins == selected else voice.source_id(installed_plugins)
+                    item['program_matches'] = source == expected
+            elif key == 'stackchan-control':
+                item['version'] = tomllib.loads((ROOT / 'pc/stackchan-control/pyproject.toml').read_text())['project']['version']
+                item['installed'] = '起動中'
+            else:
+                item['version'] = 'ローカル文書'
+                item['installed'] = '生成済み' if (ROOT / '.local/site/index.html').exists() else '未生成'
+            result.append(item)
         return {'packages': result, 'job': self.job,
-                'plugins': {'catalog': voice.plugin_catalog(), 'selected': voice.selected_plugins(), 'installed': installed_plugins}}
+                'plugins': {'catalog': voice.plugin_catalog(), 'selected': selected, 'installed': installed_plugins}}
 
-    async def start(self, package, action, selected=None, optional_enabled=False):
+    async def start(self, package, action, selected=None):
         if package not in CATALOG or action not in CATALOG[package]['actions']:
             raise ValueError('未対応のパッケージ操作です。')
-        if CATALOG[package].get('optional') and optional_enabled is not True:
-            raise ValueError('追加データを選択してから取得してください。')
         if self.task and not self.task.done():
             raise ValueError('別の更新を実行中です。完了を待ってください。')
         if selected is not None and package != 'stackchan-voice':

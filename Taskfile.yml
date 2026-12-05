@@ -18,7 +18,7 @@ tasks:
       - ./scripts/scan-secrets.sh
 
   setup:stackchan:
-    desc: StackChanAKFMの設定（Wi-Fi・APIキー・予算）を対話で入力する
+    desc: Wi-Fi、会話先（DeepSeek / OpenAI GPT）、音声認識キー、予算を設定する
     aliases: [setup:wizard]
     cmds:
       - ./scripts/setup-wizard.sh
@@ -115,7 +115,7 @@ tasks:
       - ./scripts/setup.sh
 
   stackchan:build:
-    desc: StackChanAKFMを実キーでビルドする（Flashなし）
+    desc: AKFWを実キーでビルドする（Flashなし）
     cmds:
       - ./stackchan/voice/build.sh
 
@@ -130,7 +130,7 @@ tasks:
       - ./stackchan/voice/flash.sh
 
   stackchan:flash:run:
-    desc: "実行: StackChanAKFMを書き込む（全Flashバックアップmarkerが必要）"
+    desc: "実行: AKFWを書き込む（全Flashバックアップmarkerが必要）"
     cmds:
       - ./stackchan/voice/flash.sh --allow-flash --replace-factory-firmware
 
@@ -138,6 +138,11 @@ tasks:
     desc: "対話実行: 確認してから書き込む（バックアップ不可時。復旧はM5Burner前提）"
     cmds:
       - ./stackchan/voice/flash.sh --interactive --allow-flash --replace-factory-firmware --official-recovery-ready
+
+  stackchan:status:
+    desc: ローカル管理アプリから実機の版・ビルドID・音声設定を照合する
+    cmds:
+      - python3 scripts/stackchan-status.py
 
   stackchan:control:
     desc: PC管理画面を起動（会話、顔・カメラ、Wi-Fi / Bluetooth切替、首の操作）
@@ -160,26 +165,6 @@ tasks:
     desc: 管理画面のランチャーを開く（Linux）
     cmds:
       - ./pc/stackchan-control/launch.sh
-
-  stackchan:local:up:
-    desc: PC側のローカルAIを起動（音声認識は -- --voice で追加）
-    cmds:
-      - ./pc/local-ai/up.sh {{.CLI_ARGS}}
-
-  stackchan:local:status:
-    desc: 完全ローカルAI（Ollama/STT）の稼働状態を確認する
-    cmds:
-      - ./pc/local-ai/status.sh
-
-  stackchan:local:dev:
-    desc: 開発モード。ローカルAI(STT+Ollama)をフォアグラウンドで起動（Ctrl-Cで停止）
-    cmds:
-      - ./pc/local-ai/dev.sh
-
-  stackchan:local:host:
-    desc: このPCのLAN IPをLOCAL_HOSTとして取り込む（実行前に確認）
-    cmds:
-      - ./scripts/set-local-host.sh
 
   stackchan:chat:
     desc: host側でStackChanとテキスト会話する（ローカルLLM経由）

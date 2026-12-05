@@ -2,6 +2,17 @@
 #include <cstdint>
 
 namespace scv_usage {
+struct TokenRates {
+  double input, cachedInput, output;  // USD per million tokens
+  double cost(uint32_t in, uint32_t cached, uint32_t out) const {
+    if (cached > in) cached = in;
+    return ((in - cached) * input + cached * cachedInput + out * output) / 1e6;
+  }
+};
+constexpr TokenRates DeepSeekRates{0.27, 0.27, 1.10};
+constexpr TokenRates TerraRates{1.0, 0.05, 5.0};
+constexpr TokenRates Gpt4oMiniRates{0.15, 0.075, 0.60};
+
 constexpr uint32_t RetainedDays = 32;
 inline bool leap(unsigned y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); }
 inline unsigned monthDays(unsigned y, unsigned m) {

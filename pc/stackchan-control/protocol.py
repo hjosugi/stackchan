@@ -38,9 +38,12 @@ def validate_command(data):
         raise ValueError("操作の形式が不正です。")
     op = data.get("op")
     if op not in ("move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "screen_settings", "screen_config",
-                  'hardware', 'usage', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize'):
+                  'assistant_settings', 'assistant_config', 'hardware', 'usage', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize'):
         raise ValueError("未対応の操作です。")
     result = {"op": op}
+    if op == 'assistant_config':
+        from faces import display_name
+        result['name'] = display_name(data.get('name'))
     if op == 'behavior_config':
         if type(data.get('sleep_enabled')) is not bool:
             raise ValueError('スリープのON/OFFを選んでください。')

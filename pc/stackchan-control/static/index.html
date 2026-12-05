@@ -4,38 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StackChanAKFM 管理画面</title>
+  <link rel="icon" href="/static/stackchan-face.png" type="image/png" sizes="64x64">
+  <script src="/static/appearance.js"></script>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
+  <script src="/static/assistant.js" defer></script>
 </head>
 <body>
 <main>
-  <header><div><h1>StackChanAKFM</h1><p>Stackchanの会話と首の操作</p></div><p id="connection" role="status">接続を確認中</p></header>
+  <header><h1>StackChanAKFM</h1><p id="connection" role="status">接続を確認中</p></header>
   <div class="layout">
     <section class="monitor" aria-labelledby="monitor-title">
-      <div class="section-heading"><h2 id="monitor-title">Stackchanの顔</h2><span id="video-state" role="status">接続を確認中</span></div>
-      <div class="view-switch" aria-label="映像の切り替え"><button type="button" data-video="face" aria-pressed="true">顔を見る</button><button type="button" data-video="camera" aria-pressed="false">カメラを見る</button></div>
-      <div class="video-frame"><img id="video-image" alt="Stackchan本体に表示されている顔" hidden><p id="video-placeholder">本体の映像を待っています</p></div>
-      <div class="monitor-footer"><span id="video-source" class="hint">本体の顔を表示</span><button id="video-toggle" type="button">映像を止める</button></div>
-      <div class="actions monitor-actions"><button id="face-home" type="button" disabled>正面に戻す</button><button id="face-stop" type="button" class="stop" disabled>停止</button></div>
-      <p id="video-error" class="hint" role="status"></p>
+      <h2 id="monitor-title">本体の映像</h2>
+      <div class="view-switch" aria-label="映像の切り替え"><button class="pure-button" type="button" data-video="face" aria-pressed="true">顔を見る</button><button class="pure-button" type="button" data-video="camera" aria-pressed="false">カメラを見る</button></div>
+      <div class="video-frame"><img id="video-image" alt="本体の顔" hidden><div id="video-placeholder">
+        <p id="video-message">映像の接続待ち</p>
+        <p id="video-error" class="hint" role="status"></p>
+      </div></div>
+      <div class="monitor-footer"><span id="video-state" class="hint" role="status">接続を確認中</span><button class="pure-button" id="video-toggle" type="button">映像を停止</button></div>
+      <div class="actions monitor-actions"><button class="pure-button" id="face-home" type="button" disabled>正面に戻す</button><button id="face-stop" type="button" class="pure-button stop" disabled>停止</button></div>
     </section>
     <div class="main-column">
-    <nav class="page-switch" aria-label="管理画面の切り替え"><button type="button" data-panel="conversation" aria-pressed="true">会話</button><button type="button" data-panel="control" aria-pressed="false">操作</button><button type="button" data-panel="settings-panel" aria-pressed="false">設定</button><button type="button" data-panel="info" aria-pressed="false">情報</button><button type="button" data-panel="launcher" aria-pressed="false">ランチャー</button></nav>
+    <nav class="page-switch" aria-label="管理画面の切り替え">
+      <button class="pure-button" type="button" data-panel="conversation" aria-pressed="true">会話</button>
+      <button class="pure-button" type="button" data-panel="control" aria-pressed="false">操作</button>
+      <button class="pure-button" type="button" data-panel="settings-panel" aria-pressed="false">設定</button>
+      <button class="pure-button" type="button" data-panel="info" aria-pressed="false">情報</button>
+      <button class="pure-button" type="button" data-panel="launcher" aria-pressed="false">ランチャー</button>
+    </nav>
     <section id="conversation-panel" class="conversation" data-pane="conversation" aria-labelledby="chat-title">
       <h2 id="chat-title">Stackchanと話す</h2>
-      <p class="hint">入力した言葉を本体へ送り、返事をここにも表示します。</p>
+      <p class="hint">PCのエージェントに頼むときは「エージェント、」で話し始めます。</p>
       <div id="conversation" role="log" aria-label="会話履歴" aria-live="polite"><p id="chat-empty" class="hint">まだ会話はありません。</p></div>
       <form id="chat-form">
         <label for="chat-input">話しかける言葉</label>
         <textarea id="chat-input" rows="3" maxlength="80" placeholder="こんにちは。今日は何を話そう？" aria-describedby="chat-limit voice-help" required></textarea>
         <p id="chat-limit" class="hint">1回80文字まで。音声入力後は内容を確認して送信できます。</p>
-        <div class="actions chat-actions"><button id="voice-input" type="button" disabled>音声で入力</button><button id="chat-send" type="submit" class="primary" disabled>送信する</button></div>
+        <div class="actions chat-actions"><button class="pure-button" id="voice-input" type="button" disabled>音声で入力</button><button id="chat-send" type="submit" class="pure-button primary" disabled>送信する</button></div>
         <p id="voice-help" class="hint"></p>
         <label class="check-label"><input id="read-answer" type="checkbox">返事をこの端末で読み上げる</label>
-        <button id="stop-reading" type="button" hidden>読み上げを止める</button>
+        <button class="pure-button" id="stop-reading" type="button" hidden>読み上げを止める</button>
       </form>
       <p id="chat-state" role="status" aria-live="polite">接続を確認しています。</p>
-      <button id="new-chat" type="button" disabled>会話を新しくする</button>
+      <button class="pure-button" id="new-chat" type="button" disabled>会話を新しくする</button>
     </section>
     <section class="control" data-pane="control" hidden aria-labelledby="control-title">
       <div class="section-heading"><h2 id="control-title">首の操作</h2><span id="motion-state">停止中</span></div>
@@ -47,82 +58,110 @@
           <div class="cross horizontal"></div><div class="cross vertical"></div>
           <div id="stick" aria-hidden="true"></div>
         </div>
-        <p class="hint">動かしたい方向へドラッグ。手を離すと停止します。</p>
+        <p class="hint">ドラッグで動き、離すと止まります。</p>
         <div class="direction-buttons" aria-label="方向ボタン">
-          <button type="button" data-yaw="0" data-pitch="1">上を向く</button>
-          <button type="button" data-yaw="1" data-pitch="0">左を向く</button>
-          <button type="button" data-yaw="-1" data-pitch="0">右を向く</button>
-          <button type="button" data-yaw="0" data-pitch="-1">下を向く</button>
+          <button class="pure-button" type="button" data-yaw="0" data-pitch="1">上を向く</button>
+          <button class="pure-button" type="button" data-yaw="1" data-pitch="0">左を向く</button>
+          <button class="pure-button" type="button" data-yaw="-1" data-pitch="0">右を向く</button>
+          <button class="pure-button" type="button" data-yaw="0" data-pitch="-1">下を向く</button>
         </div>
-        <div class="actions"><button id="home" type="button">正面に戻す</button><button id="stop" class="stop" type="button">停止</button></div>
+        <div class="actions"><button class="pure-button" id="home" type="button">正面に戻す</button><button id="stop" class="pure-button stop" type="button">停止</button></div>
         <label class="speed-label" for="speed">動く速さ <output id="speed-value">25 °/秒</output></label>
         <input id="speed" type="range" min="5" max="45" value="25" step="5">
       </fieldset>
       <dl class="telemetry"><div><dt>左右</dt><dd id="yaw">—</dd></div><div><dt>上下</dt><dd id="pitch">—</dd></div></dl>
-      <p class="hint">下方向は正面まで戻ります。左右はStackchanから見た向きです。矢印キーでも操作、スペースキーで停止できます。</p>
+      <p class="hint">左右は本体から見た向き。下は正面まで。矢印キーで操作、スペースで停止。</p>
     </section>
     <aside data-pane="settings-panel" hidden>
+      <section aria-labelledby="appearance-title">
+        <h2 id="appearance-title">管理画面の表示</h2>
+        <label for="site-text-size">このブラウザーの文字サイズ</label>
+        <select id="site-text-size">
+          <option value="small">小さめ</option>
+          <option value="normal" selected>標準</option>
+          <option value="large">大きめ</option>
+        </select>
+      </section>
+      <section class="remote-info" aria-labelledby="assistant-title">
+        <h2 id="assistant-title">本体の呼び名</h2>
+        <form id="assistant-form"><label for="assistant-name">名前</label>
+          <input id="assistant-name" required maxlength="16" placeholder="スタックちゃん">
+          <button class="pure-button" type="submit">呼び名を保存する</button></form>
+        <p id="assistant-state" class="hint" role="status"></p>
+        <p class="hint">名前に続けて「おはよう」と話します。続く30秒間は名前を省けます。</p>
+      </section>
+      <section class="remote-info" aria-labelledby="people-title">
+        <h2 id="people-title">話し相手の登録</h2>
+        <p id="people-help" class="hint">登録はひとりでカメラの正面へ。名前と顔の特徴量をこのPCに保存します。</p>
+        <div id="people-local" hidden>
+          <form id="person-form"><label for="person-name">呼んでほしい名前（敬称なし）</label>
+            <input id="person-name" maxlength="16" required autocomplete="off" placeholder="例：あき">
+            <button class="pure-button" type="submit">今映っている顔を登録する</button></form>
+          <label class="check-label"><input type="checkbox" id="people-enabled">カメラで話し相手を照合する</label>
+          <ul id="people-list" class="memory-list"></ul>
+        </div>
+        <p id="people-state" class="hint" role="status"></p>
+      </section>
       <section aria-labelledby="settings-title">
         <h2 id="settings-title">通信設定</h2>
         <form id="settings">
           <label for="transport">通信方法</label>
           <select id="transport"><option value="wifi">Wi-Fi</option><option value="ble">Bluetooth</option></select>
-          <div id="wifi-fields"><label for="wifi-host">StackchanのIPアドレス</label><input id="wifi-host" value="stackchan-voice.local" spellcheck="false" autocomplete="off" placeholder="192.168.1.100"><p class="hint">このPCと同じLANにある本体に接続します。</p></div>
-          <div id="ble-fields" hidden><label for="ble-device">Bluetooth機器</label><select id="ble-device"><option value="">機器を検索してください</option></select><button id="scan" type="button">近くのStackchanを検索</button><p class="hint">Bluetooth接続は、この管理画面を動かしているPCから行います。</p></div>
-          <button id="connect" class="primary" type="submit">接続・切り替え</button>
+          <div id="wifi-fields"><label for="wifi-host">StackchanのIPアドレス</label><input id="wifi-host" value="stackchan-voice.local" spellcheck="false" autocomplete="off" placeholder="192.168.1.100"><p class="hint">PCと本体を同じLANに接続してください。</p></div>
+          <div id="ble-fields" hidden><label for="ble-device">Bluetooth機器</label><select id="ble-device"><option value="">機器を検索してください</option></select><button class="pure-button" id="scan" type="button">近くのStackchanを検索</button><p class="hint">管理用PCから本体に接続します。</p></div>
+          <button id="connect" class="pure-button primary" type="submit">接続・切り替え</button>
         </form>
-        <p id="message" role="status" aria-live="polite">本体の電源を入れて接続してください。</p>
+        <p id="message" role="status" aria-live="polite">本体の電源を入れてください。</p>
       </section>
       <section class="remote-info" aria-labelledby="behavior-title">
         <h2 id="behavior-title">眠り方・会話のモード</h2>
         <form id="behavior-form"><fieldset id="behavior-fields" disabled>
           <legend class="sr-only">本体の動作設定</legend>
           <label for="voice-mode">本体の音声入力</label><select id="voice-mode"><option value="0">OFF</option><option value="1">タップ入力</option><option value="2">呼びかけ入力</option></select>
-          <p class="hint">呼びかけモードはマイクで声を待ち、検出した音声を設定先の音声認識に送ります。呼びかけ後は30秒間、続けて話せます。クラウドを使う場合は音声認識の通信・料金が発生します。</p>
+          <p class="hint">呼びかけ入力は名前の判定前に音声を送信します。クラウド認識には料金がかかる場合があります。</p>
           <label for="history-mode">会話の保存</label><select id="history-mode"><option value="0">保存しない</option><option value="1">履歴のみ</option><option value="2">履歴と記憶</option></select>
-          <p class="hint">履歴は直近4往復を本体に保存します。「履歴と記憶」では会話から選んだ内容や「覚えて」と頼んだ内容を、次の返事に使います。モデル自体の再学習はしません。保存しない設定でも、この画面を開いている間の会話は表示されます。以前の保存データは自動では削除しません。</p>
+          <p class="hint">履歴は直近4往復。記憶は次の会話に使います。設定を変えても保存済みのデータは残ります。</p>
           <label class="check-label"><input id="sleep-enabled" type="checkbox" checked>呼ばれないときは眠る</label>
           <label for="sleep-after">眠るまでの時間</label><select id="sleep-after"><option value="30">30秒</option><option value="60">1分</option><option value="180" selected>3分</option><option value="300">5分</option><option value="600">10分</option></select>
           <label for="sleep-dim">眠っているときの明るさ</label><select id="sleep-dim"><option value="5">5%</option><option value="10" selected>10%</option><option value="20">20%</option><option value="30">30%</option></select>
-          <p class="hint">目を細めて画面を暗くします。タップ、チャット、首の操作で起きます。呼びかけによる復帰には音声モードの有効化が必要です。操作の案内は10秒、会話の返事は30秒で消えます。</p>
+          <p class="hint">タップ・会話・首の操作で起きます。声で起こすには「呼びかけ入力」を選びます。</p>
           <label for="autonomy-mode">自律動作</label><select id="autonomy-mode"><option value="0">OFF</option><option value="1">表情のみ</option><option value="2">表情と首</option></select>
           <label for="autonomy-interval">動く間隔</label><select id="autonomy-interval"><option value="15">15秒</option><option value="30">30秒</option><option value="60" selected>1分</option><option value="180">3分</option><option value="300">5分</option></select>
-          <p class="hint">自律プラグインの導入後に使えます。保存後に「自律動作を再開する」を押してください。再起動・手動操作・スリープで一時停止します。首の動きは正面付近だけです。</p>
-          <button type="submit" class="primary">動作設定を保存する</button>
+          <p class="hint">自律動作を導入し、保存後に「自律動作を再開する」を押します。手動操作・スリープ・再起動で一時停止します。</p>
+          <button type="submit" class="pure-button primary">動作設定を保存する</button>
         </fieldset></form>
-        <div class="actions mic-actions"><button id="sleep-now" type="button" disabled>今すぐ眠る</button><button id="wake-now" type="button" disabled>起こす</button><button id="autonomy-resume" type="button" disabled>自律動作を再開する</button><button id="autonomy-pause" type="button" disabled>自律動作を一時停止する</button></div>
-        <p id="behavior-state" class="hint" role="status">本体に接続すると設定を読み込めます。</p>
+        <div class="actions mic-actions"><button class="pure-button" id="sleep-now" type="button" disabled>今すぐ眠る</button><button class="pure-button" id="wake-now" type="button" disabled>起こす</button><button class="pure-button" id="autonomy-resume" type="button" disabled>自律動作を再開する</button><button class="pure-button" id="autonomy-pause" type="button" disabled>自律動作を一時停止する</button></div>
+        <p id="behavior-state" class="hint" role="status">本体の接続待ち</p>
       </section>
       <section class="remote-info" aria-labelledby="memory-title">
         <h2 id="memory-title">覚えていること</h2>
-        <p class="hint">「履歴と記憶」では、会話に出た好みや希望を自分で選んで覚えます。重複をまとめ、同じ話題を更新して最大8件に整理します。自動で覚えた内容は最後に更新してから60日、「覚えて」と頼んだ内容は削除するまで保持します。</p>
-        <fieldset id="memory-fields" disabled><legend class="sr-only">記憶の確認と整理</legend><ul id="memory-list" class="memory-list"></ul><button id="memory-organize" type="button">今すぐ記憶を整理する</button></fieldset>
-        <p id="memory-state" class="hint" role="status">本体に接続すると記憶を確認できます。</p>
-        <p class="hint">ここでの削除は、次の会話に使う記憶が対象です。直近の会話とSDの会話ログは別です。整理に追加のAI呼び出しは使いません。</p>
+        <p class="hint">自動で覚えた内容は最終更新から60日間、「覚えて」と頼んだ内容は削除するまで残ります。</p>
+        <fieldset id="memory-fields" disabled><legend class="sr-only">記憶の確認と整理</legend><ul id="memory-list" class="memory-list"></ul><button class="pure-button" id="memory-organize" type="button">今すぐ記憶を整理する</button></fieldset>
+        <p id="memory-state" class="hint" role="status">本体の接続待ち</p>
+        <p class="hint">記憶を削除しても、会話履歴とSDのログは残ります。</p>
       </section>
       <section class="remote-info" aria-labelledby="microphone-title">
         <h2 id="microphone-title">本体のマイク</h2>
-        <p class="hint">Stackchanで録音する音を調整します。変更は次の録音から反映され、再起動後も保持されます。</p>
         <form id="microphone-form">
           <fieldset id="microphone-fields" disabled>
             <legend class="sr-only">本体のマイク設定</legend>
             <label class="speed-label" for="mic-gain">録音音量 <output id="mic-gain-value">100%</output></label>
             <input id="mic-gain" type="range" min="50" max="300" step="25" value="100" aria-describedby="mic-gain-help">
-            <p id="mic-gain-help" class="hint">標準は100%。上げすぎると音が割れやすくなります。</p>
+            <p id="mic-gain-help" class="hint">標準は100%。音が割れたら下げてください。</p>
             <label for="mic-sensitivity">声の検出感度</label>
             <select id="mic-sensitivity" aria-describedby="mic-sensitivity-help"><option value="1">低い</option><option value="2">やや低い</option><option value="3" selected>標準</option><option value="4">やや高い</option><option value="5">高い</option></select>
-            <p id="mic-sensitivity-help" class="hint">高くすると小さな声を拾いやすくなり、周囲の音にも反応します。</p>
+            <p id="mic-sensitivity-help" class="hint">感度を上げると周囲の音も拾います。</p>
             <label for="mic-silence">話し終わりを待つ時間</label>
             <select id="mic-silence"></select>
-            <p class="hint">言葉の途中で録音が終わるときは、待つ時間を長くします。</p>
+            <p class="hint">話の途中で切れたら長めに。</p>
             <label for="mic-wait">話し始めを待つ時間</label><select id="mic-wait"></select>
             <label for="mic-maximum">1回の録音上限</label><select id="mic-maximum"></select>
-            <p class="hint">話し始めを待つ時間は録音上限に含めません。</p>
-            <div class="actions mic-actions"><button id="mic-save" class="primary" type="submit">マイク設定を保存する</button><button id="mic-defaults" type="button">標準値に戻す</button></div>
+            <p class="hint">録音開始からの上限です。</p>
+            <div class="actions mic-actions"><button id="mic-save" class="pure-button primary" type="submit">マイク設定を保存する</button><button class="pure-button" id="mic-defaults" type="button">標準値に戻す</button></div>
           </fieldset>
-          <button id="mic-reload" type="button" disabled>本体の設定を読み直す</button>
+          <button class="pure-button" id="mic-reload" type="button" disabled>本体の設定を読み直す</button>
         </form>
-        <p id="mic-state" class="hint" role="status">本体に接続すると設定を読み込めます。</p>
+        <p id="mic-state" class="hint" role="status">本体の接続待ち</p>
       </section>
       <section class="remote-info" aria-labelledby="display-title">
         <h2 id="display-title">本体の吹き出し</h2>
@@ -131,11 +170,11 @@
           <label for="display-font">文字サイズ</label><select id="display-font"><option value="12">小（12px）</option><option value="16">中（16px）</option><option value="20">大（20px）</option><option value="24">特大（24px）</option></select>
           <label for="display-width">吹き出しの幅</label><select id="display-width"><option value="160">小（160px）</option><option value="220">中（220px）</option><option value="280">大（280px）</option></select>
           <label for="display-speed">文字が流れる速さ</label><select id="display-speed"><option value="20">ゆっくり</option><option value="38" selected>標準</option><option value="60">速い</option></select>
-          <div class="actions mic-actions"><button id="display-save" type="submit" class="primary">表示設定を保存する</button><button id="display-defaults" type="button">表示を標準値に戻す</button></div>
+          <div class="actions mic-actions"><button id="display-save" type="submit" class="pure-button primary">表示設定を保存する</button><button class="pure-button" id="display-defaults" type="button">表示を標準値に戻す</button></div>
         </fieldset></form>
-        <p id="display-state" class="hint" role="status">本体に接続すると設定を読み込めます。</p>
+        <p id="display-state" class="hint" role="status">本体の接続待ち</p>
       </section>
-      <section class="remote-info" aria-labelledby="remote-title"><h2 id="remote-title">外出先から使う</h2><p>TailscaleでこのPCの管理画面を開くと、同じ操作ができます。PCとStackchanの電源を入れておいてください。</p><p class="hint">通信が途切れると、本体が約1秒で動作を停止します。切り替え前にも停止します。</p></section>
+      <section class="remote-info" aria-labelledby="remote-title"><h2 id="remote-title">外出先から使う</h2><p>PCと本体の電源を入れ、Tailscaleで管理画面を開きます。</p><p class="hint">通信が切れると、首は約1秒で止まります。</p></section>
     </aside>
     <section data-pane="info" hidden aria-labelledby="info-title">
       <h2 id="info-title">本体の情報</h2>
@@ -144,23 +183,30 @@
       <section class="remote-info" aria-labelledby="usage-title">
         <h2 id="usage-title">期間別の使用量</h2>
         <label for="usage-period">集計する期間（日本時間）</label><select id="usage-period"><option value="today">今日</option><option value="week">直近7日</option><option value="month" selected>今月</option><option value="30days">直近30日</option><option value="custom">日付を指定</option></select>
-        <form id="usage-form"><div id="usage-dates" hidden><label for="usage-from">開始日</label><input id="usage-from" type="date"><label for="usage-to">終了日</label><input id="usage-to" type="date"><button type="submit">この期間で表示する</button></div></form>
+        <form id="usage-form"><div id="usage-dates" hidden><label for="usage-from">開始日</label><input id="usage-from" type="date"><label for="usage-to">終了日</label><input id="usage-to" type="date"><button class="pure-button" type="submit">この期間で表示する</button></div></form>
         <dl class="device-info"><div><dt>入力トークン</dt><dd id="usage-input">—</dd></div><div><dt>入力のうちキャッシュ</dt><dd id="usage-cached">—</dd></div><div><dt>出力トークン</dt><dd id="usage-output">—</dd></div><div><dt>音声認識の時間</dt><dd id="usage-stt">—</dd></div><div><dt>AIの呼び出し回数</dt><dd id="usage-calls">—</dd></div></dl>
         <p id="usage-state" class="hint" role="status"></p>
         <p class="hint">本体が記録したクラウドAPIの使用量です。日別記録は直近32日分。更新前の月次合計は日別記録に含みません。</p>
       </section>
     </section>
     <section data-pane="launcher" hidden aria-labelledby="launcher-title">
-      <h2 id="launcher-title">アプリとファームの管理</h2>
-      <p class="hint">このPCの作業フォルダーを使って更新します。本体の更新中はUSBを抜かず、完了まで待ってください。</p>
+      <h2 id="launcher-title">本体の更新</h2>
+      <p class="hint">本体とPCをUSBで接続し、書き込みが終わるまでケーブルを抜かないでください。</p>
       <p id="package-state" role="status" aria-live="polite">パッケージを確認中</p>
       <fieldset id="plugin-fields" disabled>
-        <legend>本体に入れるプラグイン</legend>
-        <label for="plugin-preset">構成のひな型</label><select id="plugin-preset"><option value="custom">個別に選ぶ</option><option value="text">音声なし</option><option value="voice">音声あり</option><option value="face">顔と首</option></select>
+        <legend>本体に入れる機能</legend>
+        <label for="plugin-preset">まとめて選ぶ</label><select id="plugin-preset"><option value="custom">個別に選ぶ</option><option value="text">音声なし</option><option value="voice">音声あり</option><option value="face">顔と首</option></select>
         <div id="plugin-list"></div>
-        <p class="hint">選択後に「本体へ更新する」を押すと反映します。音声機能は標準でOFFです。この構成では音声モデルやキャラクター音声をダウンロードしません。</p>
+        <p id="write-help" class="hint">「USBで本体に書き込む」で選択を反映します。</p>
       </fieldset>
-      <div id="package-list"></div>
+      <div id="package-list">
+        <p id="firmware-status" class="hint" role="status"></p>
+        <div id="firmware-package"></div>
+        <section class="remote-info" aria-labelledby="pc-packages-title">
+          <h2 id="pc-packages-title">このPCの管理</h2>
+          <div id="pc-packages"></div>
+        </section>
+      </div>
       <details id="package-details"><summary>更新ログを見る</summary><pre id="package-log" tabindex="0"></pre></details>
     </section>
     </div>

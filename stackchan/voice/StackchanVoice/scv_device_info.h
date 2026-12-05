@@ -95,7 +95,7 @@ bool handleDeviceQuery(const String& question) {
   if (storage || device)
     answer += h.sdMounted ? String("SDの空きは") + formatBytes(h.sdTotal - h.sdUsed) + "です。"
                           : "SDは未認識です。";
-  if (device) answer = String("StackChanAKFM ") + SCV_FIRMWARE_VERSION + "。" + answer;
+  if (device) answer = String("AKFW ") + SCV_FIRMWARE_VERSION + "。" + answer;
   if (plugins) {
     answer = "導入は本体の情報から選び、PCとUSB接続して行います。今は";
     if (scv_features::has(scv_features::AiChat)) answer += "テキスト会話、";

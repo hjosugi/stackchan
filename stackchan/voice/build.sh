@@ -52,6 +52,9 @@ else
 
   WIFI_SSID=''
   WIFI_PASSWORD=''
+  CLOUD_LLM_PROVIDER=deepseek
+  OPENAI_API_KEY=''
+  OPENAI_MODEL=gpt-6.1-terra
   DEEPSEEK_API=''
   DEEPSEEK_HOST=api.deepseek.com
   DEEPSEEK_MODEL=deepseek-chat
@@ -76,7 +79,8 @@ else
     key=${line%%=*}
     value=${line#*=}
     case "$key" in
-      WIFI_SSID | WIFI_PASSWORD | DEEPSEEK_API | DEEPSEEK_HOST | DEEPSEEK_MODEL | \
+      WIFI_SSID | WIFI_PASSWORD | CLOUD_LLM_PROVIDER | OPENAI_API_KEY | OPENAI_MODEL | \
+        DEEPSEEK_API | DEEPSEEK_HOST | DEEPSEEK_MODEL | \
         STT_API_KEY | STT_HOST | STT_MODEL | MONTHLY_BUDGET_USD | PREFER_LOCAL | \
         LOCAL_HOST | LOCAL_LLM_PORT | LOCAL_LLM_MODEL | LOCAL_LLM_KEY | LOCAL_STT_PORT | \
         LOCAL_STT_MODEL)
@@ -87,18 +91,42 @@ else
   done < "$env_file"
 
   # .env.exampleの仮値は未設定として扱い、実機へ書き込まない。
-  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API STT_API_KEY; do
+  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API OPENAI_API_KEY STT_API_KEY; do
     if [[ ${!key} == change-me || ${!key} =~ ^sk-x+$ ]]; then
       printf -v "$key" '%s' ''
     fi
   done
+  # OpenAIの音声認識では会話と同じキーを使う。旧.envの音声認識キーも読み込む。
+  if [[ $STT_HOST == api.openai.com ]]; then
+    OPENAI_API_KEY=${OPENAI_API_KEY:-$STT_API_KEY}
+    STT_API_KEY=${STT_API_KEY:-$OPENAI_API_KEY}
+  fi
   [[ -n $WIFI_SSID && -n $WIFI_PASSWORD ]] ||
     die "WIFI_SSID / WIFI_PASSWORD が空か仮値のままです。task setup:stackchan で設定してください。"
+  case "$CLOUD_LLM_PROVIDER" in
+    deepseek)
+      llm_host=$DEEPSEEK_HOST
+      llm_path=/chat/completions
+      llm_model=$DEEPSEEK_MODEL
+      llm_key=$DEEPSEEK_API
+      llm_key_name=DEEPSEEK_API
+      [[ $llm_host =~ ^[A-Za-z0-9.-]+$ ]] || die "DEEPSEEK_HOST が不正です。"
+      ;;
+    openai)
+      llm_host=api.openai.com
+      llm_path=/v1/chat/completions
+      llm_model=$OPENAI_MODEL
+      llm_key=$OPENAI_API_KEY
+      llm_key_name=OPENAI_API_KEY
+      [[ $llm_model == gpt-6.1-terra || $llm_model == gpt-4o-mini ]] ||
+        die "OPENAI_MODEL は gpt-6.1-terra / gpt-4o-mini から選んでください。"
+      ;;
+    *) die "CLOUD_LLM_PROVIDER は deepseek / openai から選んでください。" ;;
+  esac
   if [[ $PREFER_LOCAL != 1 ]]; then
-    (((plugin_mask & 16) == 0)) || [[ -n $DEEPSEEK_API ]] || die "AI会話にはDEEPSEEK_APIが必要です（仮値のままです）。task setup:stackchan で設定してください。"
-    (((plugin_mask & 1) == 0)) || [[ -n $STT_API_KEY ]] || die "本体の音声入力にはSTT_API_KEYが必要です。"
+    (((plugin_mask & 16) == 0)) || [[ -n $llm_key ]] || die "AI会話には $llm_key_name が必要です。task setup:stackchan で設定してください。"
+    (((plugin_mask & 1) == 0)) || [[ -n $STT_API_KEY ]] || die "本体の音声入力には音声認識用のAPIキーが必要です。task setup:stackchan で設定してください。"
   fi
-  [[ $DEEPSEEK_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "DEEPSEEK_HOST が不正です。"
   [[ $STT_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "STT_HOST が不正です。"
   [[ -z $LOCAL_HOST || $LOCAL_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "LOCAL_HOST が不正です。"
   [[ $PREFER_LOCAL == 0 || $PREFER_LOCAL == 1 ]] || die "PREFER_LOCAL は0か1です。"
@@ -139,11 +167,11 @@ else
     printf '#define SCV_REMOTE_TOKEN "%s"\n' "$remote_token"
     printf '#define SCV_WIFI_SSID "%s"\n' "$(escape_c "$WIFI_SSID")"
     printf '#define SCV_WIFI_PASSWORD "%s"\n' "$(escape_c "$WIFI_PASSWORD")"
-    printf '#define SCV_CLOUD_LLM_HOST "%s"\n' "$(escape_c "$DEEPSEEK_HOST")"
+    printf '#define SCV_CLOUD_LLM_HOST "%s"\n' "$(escape_c "$llm_host")"
     printf '#define SCV_CLOUD_LLM_PORT 443\n'
-    printf '#define SCV_CLOUD_LLM_PATH "/chat/completions"\n'
-    printf '#define SCV_CLOUD_LLM_KEY "%s"\n' "$(escape_c "$DEEPSEEK_API")"
-    printf '#define SCV_CLOUD_LLM_MODEL "%s"\n' "$(escape_c "$DEEPSEEK_MODEL")"
+    printf '#define SCV_CLOUD_LLM_PATH "%s"\n' "$llm_path"
+    printf '#define SCV_CLOUD_LLM_KEY "%s"\n' "$(escape_c "$llm_key")"
+    printf '#define SCV_CLOUD_LLM_MODEL "%s"\n' "$(escape_c "$llm_model")"
     printf '#define SCV_CLOUD_STT_HOST "%s"\n' "$(escape_c "$STT_HOST")"
     printf '#define SCV_CLOUD_STT_PORT 443\n'
     printf '#define SCV_CLOUD_STT_PATH "/v1/audio/transcriptions"\n'

@@ -1,0 +1,36 @@
+"""Show the running firmware and voice settings through the local control app."""
+import json
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+client = build_opener(ProxyHandler({}))
+
+
+def read(path):
+    with client.open('http://127.0.0.1:8781/api/' + path, timeout=8) as response:
+        return json.load(response)
+
+
+def main():
+    board = read('status')
+    print(f"本体 {board['version']} / {board['build_id']} / 機能構成 {board['plugins_mask']}")
+    receipt = ROOT / '.local/packages/stackchan-voice.json'
+    if receipt.is_file():
+        saved = json.loads(receipt.read_text())
+        if (board['build_id'], board['version']) != (saved['source_id'], saved['version']):
+            raise SystemExit('本体とこのPCの導入記録が一致しません。')
+        print('導入記録との照合 OK')
+    settings = read('behavior')
+    modes = {0: 'オフ', 1: 'タップ', 2: '呼びかけ'}
+    print(f"音声入力 {modes[settings['voice_mode']]} / 保存状態 {settings['save_state']}")
+    if board.get('voice_agent'):
+        print('呼び名', read('assistant')['name'])
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (URLError, OSError, KeyError, ValueError) as error:
+        raise SystemExit(f'本体状態を取得できません。管理アプリと本体の接続を確認してください（{type(error).__name__}）。') from None

@@ -47,6 +47,29 @@ String remoteClipText(const String &text, size_t limit) {
 void remoteChatTick() {
   if (inMenu)
     return;
+  String completed, action;
+  bool remoteResult = false, expired = false;
+  {
+    std::lock_guard<std::mutex> lock(agentMutex);
+    expired = agentPhase != AgentPhase::Idle && millis() - agentStarted > 105000;
+    if (agentPhase == AgentPhase::Answered || expired) {
+      completed = expired ? "PCの管理アプリが応答しなかったよ。" : agentAnswer;
+      action = expired ? "" : agentAction;
+      remoteResult = agentFromRemote;
+      agentQuestion = agentAnswer = agentAction = "";
+      agentPhase = AgentPhase::Idle;
+    }
+  }
+  if (completed.length()) {
+    say(completed, 30000);
+    if (action == "sleep") { autonomyPaused = true; sleepRequested = true; }
+    if (action == "wake") noteActivity();
+    if (remoteResult) {
+      std::lock_guard<std::mutex> guard(remoteMutex);
+      remoteChatAnswer = completed;
+      remoteChatState = expired ? ChatState::Error : ChatState::Done;
+    }
+  }
   String question;
   {
     std::lock_guard<std::mutex> guard(remoteMutex);
@@ -60,7 +83,7 @@ void remoteChatTick() {
     remoteChatState = ChatState::Working;
   }
   bool success =
-      processText(question); // Arduino loop owns the face, memory and audio.
+      processText(question, speakerNow(), true); // Arduino loop owns the face, memory and audio.
   {
     std::lock_guard<std::mutex> guard(remoteMutex);
     remoteChatAnswer = remoteClipText(speechBacking, 300);
@@ -68,7 +91,9 @@ void remoteChatTick() {
     remoteInputTokens = lastInputTokens;
     remoteCachedTokens = lastCachedTokens;
     remoteOutputTokens = lastOutputTokens;
-    remoteChatState = success ? ChatState::Done : ChatState::Error;
+    std::lock_guard<std::mutex> lock(agentMutex);
+    if (agentPhase == AgentPhase::Idle || !agentFromRemote)
+      remoteChatState = success ? ChatState::Done : ChatState::Error;
   }
 }
 
@@ -101,7 +126,20 @@ String remoteRequest(const char *body, size_t size) {
     bool behaviorOperation =
         op == "behavior_settings" || op == "behavior_config" || op == "sleep" ||
         op == "wake" || op == "autonomy_resume" || op == "autonomy_pause";
-    if (op == "memory" || op == "memory_delete" || op == "memory_organize") {
+    if (op == "agent_take" || op == "agent_reply") {
+      if (!agentCommand(op, input.as<JsonObject>(), output.as<JsonObject>())) error = "invalid_job";
+    } else if (op == "speaker" || op == "assistant_config") {
+      const char* raw = input["name"].as<const char*>();
+      String name = raw ? raw : "";
+      if (!raw || (!(op == "speaker" && name.isEmpty()) && !validLabel(name))) error = "invalid_name";
+      else {
+        std::lock_guard<std::mutex> lock(assistantMutex);
+        if (op == "speaker") { recognizedSpeaker = name; speakerSeen = millis(); }
+        else { assistantName = name; assistantDirty = true; }
+      }
+    } else if (op == "assistant_settings") {
+      // Read only.
+    } else if (op == "memory" || op == "memory_delete" || op == "memory_organize") {
       if (!scv_features::has(scv_features::Memory))
         error = "feature_not_installed";
       else if (op == "memory" &&
@@ -272,7 +310,10 @@ String remoteRequest(const char *body, size_t size) {
       error = "unknown_operation";
     if (!error) {
       output["firmware"] = "stackchan-voice-remote-1";
-      if (op == "hardware")
+      if (op == "agent_take" || op == "agent_reply") { /* reply filled above */ }
+      else if (op == "speaker" || op == "assistant_settings" || op == "assistant_config")
+        assistantJson(output.as<JsonObject>());
+      else if (op == "hardware")
         hardwareJson(output.as<JsonObject>());
       else if (op == "usage") {
         if (!usageJson(output.as<JsonObject>(), input["from"] | 0u,
@@ -309,6 +350,7 @@ String remoteRequest(const char *body, size_t size) {
         output["reason"] = remoteState.reason;
         output["wifi_connected"] = WiFi.status() == WL_CONNECTED;
         output["wifi_ip"] = WiFi.localIP().toString();
+        output["voice_agent"] = true;
         output["version"] = SCV_FIRMWARE_VERSION;
         output["build_id"] = SCV_BUILD_ID;
         output["plugins_mask"] = scv_features::Mask;

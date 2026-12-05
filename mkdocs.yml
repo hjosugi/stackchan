@@ -1,7 +1,8 @@
-site_name: StackChanAKFM 説明書
-site_description: StackChanAKFMのファームウェア、管理画面、安全な書き込み、復旧方法
+site_name: AKFW 説明書
+site_description: AKFWのファームウェア、管理画面、安全な書き込み、復旧方法
 repo_url: https://github.com/hjosugi/stackchan
 repo_name: hjosugi/stackchan
+edit_uri: edit/main/docs/
 
 docs_dir: docs
 site_dir: .local/site
@@ -9,6 +10,7 @@ site_dir: .local/site
 theme:
   name: mkdocs
   locale: ja
+  favicon: img/stackchan-face.png
   navigation_depth: 3
   # highlight.jsはCDNから読み込まれる。説明書は管理画面と同じオリジンで配るため使わない。
   highlightjs: false

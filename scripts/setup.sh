@@ -49,3 +49,4 @@ arduino_cli core list | awk 'NR == 1 || $1 == "m5stack:esp32"'
 log "導入済みM5ライブラリ:"
 arduino_cli lib list | awk 'NR == 1 || $1 ~ /^(M5|ArduinoJson|NimBLE|StackChan-BSP)/'
 log "Arduino環境の固定版セットアップが完了しました。実機は操作していません。"
+log "Wi-Fi と会話用 API キー（OpenAI GPT / DeepSeek）は task setup:stackchan で設定します。"

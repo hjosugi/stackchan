@@ -1,8 +1,99 @@
 // All device APIs are mocked: this suite never moves or flashes hardware.
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
 require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
+
+async function checkTabLayout(page) {
+  for (const width of [320, 800, 1200]) {
+    await page.setViewportSize({width, height: 1000});
+    for (const scale of [1, 2]) {
+      await page.evaluate(s => { document.documentElement.style.fontSize = s * 100 + '%'; }, scale);
+      let first;
+      for (const pane of ['conversation', 'control', 'settings-panel', 'info', 'launcher']) {
+        await page.click(`[data-panel=${pane}]`);
+        const layout = await page.evaluate(() => {
+          const nav = document.querySelector('.page-switch');
+          const panel = document.querySelector('[data-pane]:not([hidden])');
+          const bounds = element => {
+            const {x, width} = element.getBoundingClientRect();
+            return [x, width];
+          };
+          const buttons = [...nav.querySelectorAll('button')];
+          return {
+            frame: [document.querySelector('.monitor'), nav, panel, ...buttons].map(bounds),
+            fits: document.documentElement.scrollWidth <= innerWidth &&
+              buttons.every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height >= 36),
+            widths: buttons.map(el => el.getBoundingClientRect().width),
+          };
+        });
+        const context = `${width}px / ${scale * 100}% / ${pane}`;
+        assert.ok(layout.fits, 'Content or tab label clipped at ' + context);
+        if (first) assert.deepEqual(layout.frame, first, 'Tab switch shifted the layout at ' + context);
+        first = layout.frame;
+        assert.ok(Math.max(...layout.widths) - Math.min(...layout.widths) < 1, 'Unequal tab widths at ' + context);
+        if (width !== 800) await page.screenshot({path: `.local/stackchan-control/qa/layout-${width}-${scale}-${pane}.png`, fullPage: true});
+      }
+    }
+  }
+}
+async function checkAppearanceAndVideo(browser, mockApi) {
+  const page = await browser.newPage();
+  const url = process.env.STACKCHAN_UI_URL || 'http://127.0.0.1:8781';
+  const icon = require('node:fs').readFileSync('pc/stackchan-control/static/stackchan-face.png');
+  let receive = true;
+  try {
+    await page.route('**/api/**', route => {
+      if (!new URL(route.request().url()).pathname.startsWith('/api/video/')) return mockApi(route);
+      return receive ? route.fulfill({contentType:'image/png', body:icon})
+        : route.fulfill({status:503,json:{error:'映像の応答待ち'}});
+    });
+    await page.goto(url + '/#settings-panel');
+    const size = page.locator('#site-text-size');
+    assert.equal(await size.evaluate(el => getComputedStyle(el).fontSize), '16px');
+    await size.selectOption('large');
+    await page.reload();
+    assert.equal(await size.inputValue(), 'large');
+    assert.equal(await size.evaluate(el => getComputedStyle(el).fontSize), '18px');
+    await size.selectOption('small');
+    assert.equal(await size.evaluate(el => getComputedStyle(el).fontSize), '15px');
+    await size.selectOption('normal');
+    const response = await page.request.get(await page.locator('link[rel=icon]').getAttribute('href')
+      .then(path => new URL(path, url).href));
+    assert.ok(response.ok() && (await response.body()).equals(icon), 'Face icon is served');
+
+    const geometry = () => page.evaluate(() => {
+      const top = document.querySelector('.monitor').getBoundingClientRect().top;
+      return ['.video-frame','.monitor-footer','#face-home','.monitor'].map(selector => {
+        const {x, y, width, height} = document.querySelector(selector).getBoundingClientRect();
+        return [x, y - top, width, height];
+      });
+    });
+    for (const width of [320, 800, 1200]) {
+      await page.setViewportSize({width, height:950});
+      for (const percent of [100, 200]) {
+        await page.evaluate(p => { document.documentElement.style.fontSize = p + '%'; }, percent);
+        await page.locator('#video-image').waitFor({state:'visible'});
+        const baseline = await geometry();
+        receive = false;
+        await page.locator('[data-video=camera]').click();
+        await page.locator('#video-placeholder').waitFor({state:'visible'});
+        assert.deepEqual(await geometry(), baseline, 'Switching shrank the video panel');
+        await page.waitForFunction(() => document.querySelector('#video-state').textContent==='未受信');
+        assert.deepEqual(await geometry(), baseline, 'Video error shifted controls');
+        await page.click('#video-toggle');
+        assert.deepEqual(await geometry(), baseline, 'Pausing shifted controls');
+        receive = true;
+        await page.locator('[data-video=face]').click();
+        await page.click('#video-toggle');
+        await page.locator('#video-image').waitFor({state:'visible'});
+        assert.deepEqual(await geometry(), baseline, 'Resuming shifted controls');
+      }
+    }
+  } finally { await page.close(); }
+}
+
 (async () => {
- const browser = await chromium.launch({headless:true, executablePath:process.env.PLAYWRIGHT_CHROMIUM});
+ const browser = await chromium.launch({headless:true, ignoreDefaultArgs:['--hide-scrollbars'], executablePath:process.env.PLAYWRIGHT_CHROMIUM});
  try {
  const page = await browser.newPage({viewport:{width:1200,height:950}});
  const errors=[]; page.on('pageerror',error=>errors.push(error.message));
@@ -25,6 +116,8 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
  const mockApi=async route=>{
    const request=route.request(), path=new URL(request.url()).pathname;
    let body;
+   if(path==='/api/assistant'){await route.fulfill({json:{name:'スタックちゃん',save_state:'saved'}});return;}
+   if(path==='/api/people'){await route.fulfill({json:{local:true,enabled:false,names:[]}});return;}
    if(path==='/api/memory'){if(request.method()==='POST'){memoryPosts++;if(request.postDataJSON().action==='delete')memories=[];await route.fulfill({json:{removed:0}});}else await route.fulfill({json:{entries:memories,capacity:8,save_state:'saved'}});return;}
    if(path==='/api/history') {await route.fulfill({json:{entries:[]}});return;}
    if(path==='/api/behavior') {if(request.method()==='POST')behavior={...behavior,...request.postDataJSON()};await route.fulfill({json:behavior});return;}
@@ -37,7 +130,19 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
      if(request.method()==='POST'){microphonePosts++;microphone={...microphone,...request.postDataJSON()};}
      await route.fulfill({json:microphone});return;
    }
-   if(path==='/api/packages') { if(request.method()==='POST') { packagePosts++; packageAction=request.postDataJSON(); } await route.fulfill({json:{plugins,packages:[{id:'stackchan-voice',name:'StackChanAKFM ファームウェア',description:'本体を更新します。',version:'0.2.0',installed:'0.2.0',actions:[{id:'build',label:'ビルドする'}]},{id:'stackchan-docs',name:'使い方・ファームの説明',description:'説明書を更新します。',version:'ローカル文書',installed:'生成済み',url:'/docs/',actions:[{id:'build',label:'説明書を更新する'}]},{id:'local-stt-model',name:'PC用の音声認識モデル（任意）',description:'選択した場合だけ取得します。',version:'任意の追加データ',installed:'未取得',optional:true,actions:[{id:'download',label:'音声認識モデルを取得する'}]}],job:packageAction?{state:'done',log:'確認完了'}:null}}); return; }
+   if(path==='/api/packages') {
+     if(request.method()==='POST') {
+       packagePosts++;
+       packageAction=request.postDataJSON();
+       if(packageAction.package==='stackchan-voice' && packageAction.action==='install') plugins.installed=packageAction.plugins;
+     }
+     const packages=[
+       {id:'stackchan-voice',name:'AKFW ファームウェア',version:'0.4.0',device_version:'0.4.0',program_matches:true,actions:[{id:'build',label:'PCでビルドのみ'},{id:'install',label:'USBで本体に書き込む'}]},
+       {id:'stackchan-docs',name:'説明書',installed:'生成済み',url:'/docs/',actions:[{id:'build',label:'説明書を更新する'}]}
+     ];
+     await route.fulfill({json:{plugins,packages,local_operator:true,job:packageAction?{...packageAction,state:'done',log:'確認完了'}:null}});
+     return;
+   }
    if(path==='/api/status' && holdStatus){holdStatus=false;heldStatus={route,body:{...status}};return;}
    if(path==='/api/status' && failStatus){await route.fulfill({status:502,json:{error:'接続断テスト'}});return;}
    if(path.startsWith('/api/video/') && holdVideo){heldVideo=route;return;}
@@ -100,7 +205,7 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
  if(microphone.gain!==100||microphone.sensitivity!==3||microphone.silence_ms!==1000)throw Error('Microphone defaults');
  await page.waitForFunction(()=>!document.querySelector('#display-fields').disabled);
  await page.selectOption('#display-font','24');await page.selectOption('#display-width','280');await page.selectOption('#display-speed','20');
- await page.click('#display-save');await page.waitForFunction(()=>document.querySelector('#display-state').textContent==='本体に保存されています。');
+ await page.click('#display-save');await page.waitForFunction(()=>document.querySelector('#display-state').textContent==='本体に保存済み。');
  if(display.font_size!==24||display.bubble_width!==280||display.scroll_speed!==20)throw Error('Display settings');
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
  await page.selectOption('#history-mode','0');await page.selectOption('#sleep-after','60');await page.selectOption('#sleep-dim','5');
@@ -120,6 +225,7 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
  const beforeInfo=commands.length;
  await page.click('[data-panel=info]');
  await page.waitForFunction(()=>document.querySelector('#device-battery').textContent.includes('85%'));
+ assert.equal(await page.locator('#device-version').textContent(), 'AKFW 0.3.0');
  if(!await page.locator('#device-storage').textContent().then(t=>t.includes('未認識')))throw Error('Unknown SD shown as empty');
  await page.selectOption('#usage-period','week');await page.waitForFunction(()=>document.querySelector('#usage-input').textContent==='100');
  if(commands.slice(beforeInfo).some(c=>['stop','wake','heartbeat'].includes(c.op)))throw Error('Info view wakes robot');
@@ -139,7 +245,7 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
  if(chatText!=='音声でこんにちは') throw Error('Voice review and submission');
  await page.waitForFunction(()=>!document.querySelector('#chat-send').disabled);
  await page.click('[data-video=camera]');
- if(await page.locator('#monitor-title').textContent()!=='Stackchanのカメラ') throw Error('Camera switch');
+ assert.equal(await page.locator('#video-image').getAttribute('alt'),'本体のカメラ映像');
  await page.click('[data-video=face]');
 
  // A slow pre-home status response must not stop this page's home heartbeat.
@@ -177,16 +283,15 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
  await page.locator('#plugin-list input[value=microphone]').uncheck();
  if(await page.locator('#plugin-list input[value=live_voice]').isChecked())throw Error('Live voice dependency remained');
  await page.selectOption('#plugin-preset','text');
- await page.getByRole('button',{name:'ビルドする',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='更新が完了しました。');
+ const beforeBuild = [...plugins.installed];
+ assert.equal(packagePosts, 0, 'Choosing features must not write to the device');
+ await page.getByRole('button',{name:'PCでビルドのみ',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='PCでのビルドが完了しました。');
+ assert.deepEqual(plugins.installed, beforeBuild);
  if(packageAction.plugins.includes('microphone')||packageAction.plugins.includes('live_voice')||packageAction.plugins.includes('autonomy'))throw Error('Audio enabled in text build');
- const downloadButton=page.getByRole('button',{name:'音声認識モデルを取得する',exact:true});
- if(!await downloadButton.isDisabled())throw Error('Optional model download enabled before selection');
- await page.getByLabel('この追加データを取得する',{exact:true}).check();await downloadButton.click();
- await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='更新が完了しました。');
- if(packageAction.package!=='local-stt-model' || packageAction.enabled!==true)throw Error('Model opt-in missing');
- await page.getByLabel('この追加データを取得する',{exact:true}).uncheck();
- if(!await downloadButton.isDisabled())throw Error('Optional model remained enabled');
+ await page.getByRole('button',{name:'USBで本体に書き込む',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='本体への書き込みが完了しました。');
+ assert.match(await page.locator('#firmware-status').textContent(), /反映済み/);
  const beforePackagePosts=packagePosts;
  holdStop=true; heldStop=null;
  const updateButton=page.getByRole('button',{name:'説明書を更新する',exact:true});
@@ -199,18 +304,8 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
  await heldStop.fulfill({json:{...status,active:false}});
  await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='更新が完了しました。');
  if(packageAction?.action!=='build'||packagePosts!==beforePackagePosts+1) throw Error('Launcher duplicate update');
- for(const width of [320,1200]){
-   await page.setViewportSize({width,height:1000});
-   for(const scale of [1,2]){
-     await page.evaluate(s=>document.documentElement.style.fontSize=`${s*100}%`,scale);
-     for(const pane of ['conversation','control','settings-panel','info','launcher']){
-     await page.click(`[data-panel=${pane}]`);
-     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
-     if(overflow) throw Error(`Horizontal overflow ${width} / ${scale}`);
-     await page.screenshot({path:`.local/stackchan-control/qa/layout-${width}-${scale}-${pane}.png`,fullPage:true});
-     }
-   }
- }
+ await checkTabLayout(page);
+ await checkAppearanceAndVideo(browser, mockApi);
  if(errors.length) throw Error(errors.join('\n'));
  status={...status,menu_open:true};
  await page.click('[data-panel=conversation]');
@@ -228,6 +323,7 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
  await phone.route('**/api/**',mockApi);
  await phone.goto(process.env.STACKCHAN_UI_URL || 'http://127.0.0.1:8781');
  await phone.waitForFunction(()=>!document.querySelector('#controls').disabled);
+ assert.ok((await phone.locator('[data-panel=control]').boundingBox()).height >= 44, 'Touch tab is too small');
  await phone.locator('[data-panel=control]').tap();
  const button=phone.locator('[data-yaw="1"]'); await button.scrollIntoViewIfNeeded();
  const rect=await button.boundingBox(), cdp=await mobile.newCDPSession(phone), touchStart=commands.length;
@@ -237,6 +333,6 @@ require('node:fs').mkdirSync('.local/stackchan-control/qa', {recursive:true});
  await phone.waitForTimeout(250);
  if(!commands.slice(touchStart).some(c=>c.op==='move')||commands.at(-1).op!=='stop')throw Error('Touch release must stop');
  await mobile.close();
- console.log(JSON.stringify({browser:'passed',transport_switches:2,pointer_and_keyboard_stop:true,late_status_and_video:true,observer:true,speech_lock:true,duplicate_submit:true,launcher:true,widths:[320,1200],text_scale:[1,2],page_errors:errors}));
+ console.log(JSON.stringify({browser:'passed',transport_switches:2,pointer_and_keyboard_stop:true,late_status_and_video:true,observer:true,speech_lock:true,duplicate_submit:true,launcher:true,stable_tab_widths:[320,800,1200],text_scale:[1,2],page_errors:errors}));
  } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exit(1)});

@@ -7,9 +7,7 @@ constexpr uint32_t kSampleRate = 16000;
 constexpr size_t kMaxSamples = kSampleRate * 20;
 constexpr size_t kChunkSamples = 1600;  // 100ms
 
-// 概算単価（USD/1M tokens, STTは USD/分）。改定があれば更新すること。
-constexpr float kPriceInPerM = 0.27f;
-constexpr float kPriceOutPerM = 1.10f;
+// 音声認識の概算単価（USD/分）。
 constexpr float kPriceSttPerMin = 0.006f;
 
 struct Endpoint {
@@ -20,6 +18,10 @@ struct Endpoint {
   const char* key;
   const char* model;
 };
+
+bool isOpenAiChat(const Endpoint& ep) {
+  return ep.tls && strcmp(ep.host, "api.openai.com") == 0;
+}
 
 const Endpoint kCloudLlm = {true, SCV_CLOUD_LLM_HOST, SCV_CLOUD_LLM_PORT, SCV_CLOUD_LLM_PATH,
                             SCV_CLOUD_LLM_KEY, SCV_CLOUD_LLM_MODEL};

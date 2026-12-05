@@ -252,7 +252,7 @@ function addMessage(speaker, text) {
   label.textContent = speaker; body.textContent = text;
   entry.append(label, body);
   if (speaker === 'Stackchan' && hasPlugin(0) && window.speechSynthesis) {
-    const button = document.createElement('button'); button.type = 'button'; button.textContent = 'この返事を読み上げる';
+    const button = document.createElement('button'); button.className = 'pure-button'; button.type = 'button'; button.textContent = 'この返事を読み上げる';
     button.addEventListener('click', () => readAnswer(text, true)); entry.append(button);
   }
   $('conversation').append(entry);
@@ -374,8 +374,8 @@ function showMic(values) {
 }
 function micSaveState(result) {
   if (result.save_state === 'error') micState('本体への保存に失敗しました。もう一度保存してください。', true);
-  else if (result.save_state === 'pending') micState('本体への保存待ちです。録音や会話が終わると保存します。');
-  else micState('本体に保存されています。次の録音から使います。');
+  else if (result.save_state === 'pending') micState('保存待ち。録音・会話の終了後に保存します。');
+  else micState('本体に保存済み。次の録音から反映します。');
 }
 async function refreshMic(force = false) {
   if (!hasPlugin(0) || !connected || switching || micSaving || micPolling) return;
@@ -397,7 +397,7 @@ for (const [id, minimum, maximum, step, initial] of [['mic-silence',500,5000,250
 }
 for (const id of ['mic-gain', 'mic-sensitivity', 'mic-silence', 'mic-wait', 'mic-maximum']) $(id).addEventListener('input', () => {
   micEditing = true; $('mic-gain-value').textContent = `${$('mic-gain').value}%`;
-  micState('変更はまだ保存されていません。');
+  micState('変更は未保存です。');
 });
 $('mic-defaults').addEventListener('click', () => {
   showMic({gain:100,sensitivity:3,silence_ms:1000,wait_start_ms:4000,max_record_ms:8000}); micEditing = true;
@@ -423,7 +423,7 @@ function updateScreenControls() { $('display-fields').disabled = !connected || s
 function screenState(text, error = false) { $('display-state').textContent = text; $('display-state').classList.toggle('error', error); }
 function showScreen(result) {
   for (const [key,id] of Object.entries(screenFields)) $(id).value = result[key];
-  screenState(result.save_state === 'pending' ? '本体への保存待ちです。' : result.save_state === 'error' ? '保存に失敗しました。もう一度保存してください。' : '本体に保存されています。', result.save_state === 'error');
+  screenState(result.save_state === 'pending' ? '本体への保存待ちです。' : result.save_state === 'error' ? '保存に失敗しました。もう一度保存してください。' : '本体に保存済み。', result.save_state === 'error');
 }
 async function refreshScreen() {
   if (!connected || switching || screenSaving || screenPolling) return;
@@ -437,7 +437,7 @@ async function refreshScreen() {
   } catch (error) { screenState(error.message, true); }
   finally { screenPolling = false; updateScreenControls(); }
 }
-for (const id of Object.values(screenFields)) $(id).addEventListener('input',()=>{ screenEditing = true; screenState('変更はまだ保存されていません。'); });
+for (const id of Object.values(screenFields)) $(id).addEventListener('input',()=>{ screenEditing = true; screenState('変更は未保存です。'); });
 $('display-defaults').addEventListener('click',()=>{
   showScreen({font_size:12,bubble_width:160,scroll_speed:38}); screenEditing = true;
   screenState('標準値を選びました。「表示設定を保存する」で反映します。');
@@ -454,20 +454,20 @@ $('display-form').addEventListener('submit', async event=>{
 
 let videoSource = 'face', videoPaused = false, videoVersion = 0, videoUrl = null, videoRequest = null;
 function clearVideo(text) {
-  $('video-image').hidden = true; $('video-placeholder').hidden = false; $('video-placeholder').textContent = text;
+  $('video-image').hidden = true; $('video-placeholder').hidden = false; $('video-message').textContent = text; $('video-error').textContent = '';
 }
 for (const button of document.querySelectorAll('[data-video]')) button.addEventListener('click', () => {
   videoSource = button.dataset.video; videoVersion++; videoRequest?.abort();
-  $('monitor-title').textContent = videoSource === 'face' ? 'Stackchanの顔' : 'Stackchanのカメラ';
-  $('video-source').textContent = videoSource === 'face' ? '本体の顔を表示' : '本体から見える映像';
-  $('video-image').alt = videoSource === 'face' ? 'Stackchan本体に表示されている顔' : 'Stackchanのカメラで撮影した映像';
+  $('video-image').alt = videoSource === 'face' ? '本体の顔' : '本体のカメラ映像';
   for (const tab of document.querySelectorAll('[data-video]')) tab.setAttribute('aria-pressed', String(tab === button));
-  clearVideo(videoPaused ? '映像を停止しています' : '映像を切り替えています');
+  clearVideo(videoPaused ? '映像は停止中です' : '映像を切り替え中…');
+  $('video-state').textContent = videoPaused ? '停止中' : '切替中';
 });
 $('video-toggle').addEventListener('click', () => {
   videoPaused = !videoPaused; videoVersion++; videoRequest?.abort();
-  $('video-toggle').textContent = videoPaused ? '映像を再開する' : '映像を止める';
-  if (videoPaused) { clearVideo('映像を停止しています'); $('video-state').textContent = '停止中'; }
+  $('video-toggle').textContent = videoPaused ? '映像を再開' : '映像を停止';
+  clearVideo(videoPaused ? '映像は停止中です' : '映像の接続待ち');
+  $('video-state').textContent = videoPaused ? '停止中' : '接続待ち';
 });
 async function refreshVideo() {
   const version = videoVersion;
@@ -484,7 +484,7 @@ async function refreshVideo() {
     const previous = videoUrl; videoUrl = URL.createObjectURL(blob); $('video-image').src = videoUrl;
     if (previous) URL.revokeObjectURL(previous);
     $('video-image').hidden = false; $('video-placeholder').hidden = true;
-    $('video-state').textContent = '映像を受信中'; $('video-error').textContent = '';
+    $('video-state').textContent = '受信中'; $('video-error').textContent = '';
   } catch (error) {
     if (version === videoVersion && !videoPaused) {
       clearVideo('映像を受信できません'); $('video-state').textContent = '未受信';
@@ -495,15 +495,24 @@ async function refreshVideo() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) { videoVersion++; videoRequest?.abort(); } });
 refreshVideo();
 
-const optionalEnabled = new Set();
 let packageBusy = false, packageStarting = false, packagePolling = false, packageSignature = '', restartJob = null;
 let pluginCatalog = [], pluginSelected = null, pluginSignature = '';
-function renderPlugins(state) {
+function renderPlugins(state, firmware, localOperator) {
   if (!state) return;
   pluginCatalog = state.catalog.filter(item=>item.available !== false);
   if (pluginSelected === null) pluginSelected = new Set(state.selected);
-  $('plugin-fields').disabled = packageBusy || packageStarting;
-  const signature = JSON.stringify([state.installed,[...pluginSelected]]);
+  $('plugin-fields').disabled = packageBusy || packageStarting || !localOperator;
+  $('write-help').textContent = localOperator ? '「USBで本体に書き込む」で選択を反映します。' : '書き込みはUSBをつないだ管理用PCで行います。';
+  let summary = '本体の反映状況は未確認です。';
+  if (Array.isArray(state.installed)) {
+    const differs = pluginCatalog.some(item => pluginSelected.has(item.id) !== state.installed.includes(item.id));
+    if (differs) summary = '本体に反映されていない機能の変更があります。';
+    else if (firmware?.program_matches === false) summary = '機能は本体と一致。プログラムの変更は未反映です。';
+    else if (firmware?.program_matches === true) summary = '選んだ機能とプログラムは本体に反映済みです。';
+    else summary = '機能は本体と一致。プログラムの反映状況は未確認です。';
+  }
+  if ($('firmware-status').textContent !== summary) $('firmware-status').textContent = summary;
+  const signature = JSON.stringify([state.installed,firmware?.program_matches,localOperator,[...pluginSelected]]);
   if (signature === pluginSignature) return;
   pluginSignature = signature; $('plugin-list').replaceChildren();
   for (const item of pluginCatalog) {
@@ -511,8 +520,15 @@ function renderPlugins(state) {
     box.type = 'checkbox'; box.value = item.id; box.checked = pluginSelected.has(item.id);
     label.className = 'check-label'; label.append(box,document.createTextNode(item.name));
     const info = document.createElement('p'); info.className = 'hint';
-    const installed = state.installed ? (state.installed.includes(item.id)?'導入済み':'未導入') : '本体の構成は未確認';
-    info.textContent = `${item.description} ${installed}`;
+    let effect = '本体の状態は未確認';
+    if (state.installed) {
+      const installed = state.installed.includes(item.id);
+      if (installed === box.checked) effect = installed ? '本体にあり' : '本体になし';
+      else effect = box.checked ? '書き込みで追加' : '書き込みで削除';
+    }
+    info.textContent = item.description;
+    const status = document.createElement('span');
+    status.className = 'plugin-effect'; status.textContent = effect;
     box.addEventListener('change',()=>{
       if (box.checked) {
         const add = id=>{pluginSelected.add(id); for(const dependency of pluginCatalog.find(p=>p.id===id).requires) add(dependency);};
@@ -522,9 +538,9 @@ function renderPlugins(state) {
         let removed;
         do { removed=false; for(const entry of pluginCatalog) if(pluginSelected.has(entry.id)&&entry.requires.some(id=>!pluginSelected.has(id))) {pluginSelected.delete(entry.id);removed=true;} } while(removed);
       }
-      $('plugin-preset').value='custom'; renderPlugins(state);
+      $('plugin-preset').value='custom'; renderPlugins(state, firmware, localOperator);
     });
-    row.append(label,info); $('plugin-list').append(row);
+    row.append(label, status, info); $('plugin-list').append(row);
   }
 }
 $('plugin-preset').addEventListener('change',()=>{
@@ -539,17 +555,22 @@ async function refreshPackages() {
   try {
     const result = await api('/api/packages');
     packageBusy = packageStarting || ['running', 'restarting'].includes(result.job?.state);
-    renderPlugins(result.plugins);
-    const signature = JSON.stringify([result.packages, packageBusy]);
+    const localOperator = result.local_operator === true;
+    renderPlugins(result.plugins, result.packages.find(item => item.id === 'stackchan-voice'), localOperator);
+    const signature = JSON.stringify([result.packages, packageBusy, localOperator]);
     if (signature !== packageSignature) {
-      packageSignature = signature; $('package-list').replaceChildren();
+      packageSignature = signature;
+      $('firmware-package').replaceChildren();
+      $('pc-packages').replaceChildren();
       for (const item of result.packages) {
         const section = document.createElement('section'); section.className = 'package';
         const title = document.createElement('h3'); title.textContent = item.name;
         const description = document.createElement('p'); description.textContent = item.description;
         const version = document.createElement('p'); version.className = 'hint';
-        version.textContent = `このPC: ${item.version} / ${item.installed}`;
-        if (item.source_id) version.textContent += ` / 本体: ${item.device_version} / ${item.current ? '現在のソースを書き込み済み' : '現在のソースは未書き込み'}`;
+        const firmware = item.id === 'stackchan-voice';
+        if (firmware) version.textContent = `PCの更新用 ${item.version} ／ 本体 ${item.device_version}`;
+        else if (item.id === 'stackchan-control') version.textContent = `バージョン ${item.version}（${item.installed}）`;
+        else version.textContent = item.installed;
         const actions = document.createElement('div'); actions.className = 'package-actions';
         if (item.url) {
           const link = document.createElement('a'); link.href = item.url;
@@ -561,27 +582,24 @@ async function refreshPackages() {
         }
         for (const action of item.actions) {
           const button = document.createElement('button'); button.type = 'button';
-          button.textContent = action.label; button.disabled = packageBusy || (item.optional && !optionalEnabled.has(item.id));
+          button.className = 'pure-button';
+          button.textContent = action.label; button.disabled = packageBusy || !localOperator;
           button.addEventListener('click', () => runPackage(item.id, action.id)); actions.append(button);
         }
         section.append(title, description, version);
-        if(item.optional) {
-          const label=document.createElement('label'), box=document.createElement('input');
-          label.className='check-label';box.type='checkbox';box.checked=optionalEnabled.has(item.id);box.disabled=packageBusy;
-          label.append(box,document.createTextNode('この追加データを取得する'));
-          box.addEventListener('change',()=>{if(box.checked)optionalEnabled.add(item.id);else optionalEnabled.delete(item.id);for(const button of actions.querySelectorAll('button'))button.disabled=packageBusy || packageStarting || !box.checked;});
-          section.append(label);
-        }
-        section.append(actions);$('package-list').append(section);
+        section.append(actions);
+        $(firmware ? 'firmware-package' : 'pc-packages').append(section);
       }
     }
     const job = result.job;
     if (job?.state === 'restarting') restartJob = job.id;
     if (job?.state === 'done' && restartJob === job.id) { location.reload(); return; }
-    $('package-state').textContent = packageStarting ? '更新を準備しています…' : !job ? '更新するパッケージを選んでください。' :
+    const firmwareJob = job?.package === 'stackchan-voice';
+    const finished = firmwareJob ? (job.action === 'build' ? 'PCでのビルドが完了しました。' : '本体への書き込みが完了しました。') : '更新が完了しました。';
+    $('package-state').textContent = packageStarting ? '更新を準備しています…' : !job ? '' :
       job.state === 'restarting' ? '管理画面を再起動しています。接続が戻るまで待ってください。' :
       job.state === 'running' ? '更新中です。完了まで数分かかる場合があります。' :
-      job.state === 'done' ? '更新が完了しました。' : '更新できませんでした。ログを確認してください。';
+      job.state === 'done' ? finished : '更新できませんでした。ログを確認してください。';
     $('package-state').classList.toggle('error', job?.state === 'error');
     $('package-details').hidden = !job;
     $('package-log').textContent = job?.log || '処理を開始しています…';
@@ -592,13 +610,13 @@ async function refreshPackages() {
 async function runPackage(packageId, action) {
   if (packageBusy || packageStarting) return;
   packageStarting = true;
-  const enabled=optionalEnabled.has(packageId), chosen=pluginSelected?[...pluginSelected]:null;
+  const chosen = pluginSelected ? [...pluginSelected] : null;
   $('package-state').textContent='更新を準備しています…';$('package-state').classList.remove('error');
   $('plugin-fields').disabled = true;
   for (const button of $('package-list').querySelectorAll('button,input')) button.disabled = true;
   try {
     stop(); await chain;
-    const job = await api('/api/packages', {package:packageId, action, enabled,
+    const job = await api('/api/packages', {package:packageId, action,
       ...(packageId === 'stackchan-voice' && chosen ? {plugins:chosen} : {})});
     if (packageId === 'stackchan-control' && action === 'restart') restartJob = job.id;
     packageStarting = false;
@@ -621,7 +639,7 @@ async function refreshMemory() {
   memoryPolling=true;
   try {
     const data=await api('/api/memory');
-    $('memory-state').textContent=data.save_state==='error'?'本体への保存に失敗しました。「整理する」で再試行できます。':data.save_state==='pending'?'本体へ保存しています…':`${data.entries.length} / ${data.capacity}件を覚えています。`;
+    $('memory-state').textContent=data.save_state==='error'?'本体への保存に失敗しました。「整理する」で再試行できます。':data.save_state==='pending'?'本体へ保存しています…':`${data.entries.length} / ${data.capacity}件`;
     $('memory-state').classList.toggle('error',data.save_state==='error');
     const signature=JSON.stringify(data.entries);
     if(signature!==memorySignature){
@@ -630,7 +648,7 @@ async function refreshMemory() {
         const row=document.createElement('li'), text=document.createElement('p'), note=document.createElement('p'), remove=document.createElement('button');
         text.textContent=entry.text;note.className='hint';
         note.textContent=`${entry.manual?'「覚えて」と依頼した内容':'会話から自分で学んだ内容'}${entry.updated?'・最後の更新 '+new Date(entry.updated*1000).toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo'}):''}`;
-        remove.type='button';remove.textContent='削除を選ぶ';
+        remove.className='pure-button';remove.type='button';remove.textContent='削除を選ぶ';
         let confirming=false;
         remove.addEventListener('click',()=>{if(!confirming){confirming=true;remove.textContent='この記憶を削除する';return;}changeMemory({action:'delete',entry_id:entry.entry_id});});
         row.append(text,note,remove);$('memory-list').append(row);
@@ -662,7 +680,7 @@ function showBehavior(value) {
   if(!behaviorEditing) {
     for(const [key,id] of Object.entries(behaviorFields)) $(id).value=value[key];
     $('sleep-enabled').checked=value.sleep_enabled;
-    behaviorState(value.save_state==='error'?'本体への保存に失敗しました。もう一度保存してください。':value.save_state==='pending'?'本体に保存しています…':`${value.asleep?'眠っています。':'起きています。'} 設定は本体に保存されています。${value.autonomy_mode?(value.autonomy_paused?' 自律動作は一時停止中です。':' 自律動作を再開しています。'):''}`,value.save_state==='error');
+    behaviorState(value.save_state==='error'?'本体への保存に失敗しました。もう一度保存してください。':value.save_state==='pending'?'本体に保存しています…':`本体に保存済み。${value.autonomy_mode?(value.autonomy_paused?' 自律動作は一時停止中。':' 自律動作中。'):''}`,value.save_state==='error');
   }
   updateBehaviorControls();
 }
@@ -672,7 +690,7 @@ async function refreshBehavior() {
   try {const value=await api('/api/behavior');if(version===generation && !behaviorSaving)showBehavior(value);}
   catch(error){behaviorState(error.message,true);} finally{behaviorPolling=false;}
 }
-$('behavior-form').addEventListener('input',()=>{behaviorEditing=true;behaviorState('変更はまだ保存されていません。');});
+$('behavior-form').addEventListener('input',()=>{behaviorEditing=true;behaviorState('変更は未保存です。');});
 $('behavior-form').addEventListener('submit',async event=>{
   event.preventDefault();if(!connected || behaviorSaving || !behaviorLoaded)return;
   const values={sleep_enabled:$('sleep-enabled').checked};
@@ -696,7 +714,7 @@ async function refreshInfo() {
   infoPolling=true;
   try {
     const data=await api('/api/hardware');
-    $('device-version').textContent=`StackChanAKFM ${data.version}`;
+    $('device-version').textContent=`AKFW ${data.version}`;
     const charges={charging:'充電中',discharging:'電池を使用中',idle:'充電・放電は少量',unknown:'確認できません'};
     $('device-battery').textContent=data.battery_percent>=0?`約${data.battery_percent}%・${charges[data.charge_state] || '状態不明'}（${(data.battery_mv/1000).toFixed(2)} V）`:'確認できません';
     $('device-storage').textContent=data.sd_mounted?`空き ${bytesLabel(data.sd_free)} / 合計 ${bytesLabel(data.sd_total)}（使用 ${bytesLabel(data.sd_used)}）`:'未認識・カードを確認してください';

@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, ClientTimeout, TCPConnector, web
 from bleak import BleakClient, BleakScanner
 from bleak.exc import BleakError
+from voice_agent import watch_agent
+from faces import Faces
 from packages import Packages
 from protocol import DEFAULT_CONFIG, validate_config, validate_command
 
@@ -240,6 +242,8 @@ def create_app(controller, public_hosts=()):
     allowed_hosts = {"localhost", "127.0.0.1", "::1", *public_hosts}
     packages = Packages(controller, state_path=controller.config_path.parent / 'update-job.json')
 
+    faces = Faces(controller)
+
     @web.middleware
     async def protect(request, handler):
         hostname = urlsplit("http://" + request.host).hostname
@@ -308,6 +312,24 @@ def create_app(controller, public_hosts=()):
     async def chat_reset(request):
         return web.json_response(await controller.command({'op': 'chat_reset'}))
 
+    async def assistant(request):
+        if request.method == 'GET':
+            return web.json_response(await controller.command({'op': 'assistant_settings'}))
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise ValueError('本体の呼び名を入力してください。')
+        return web.json_response(await controller.command({'op': 'assistant_config', 'name': data.get('name')}))
+
+    async def people(request):
+        if not is_local_operator(request):
+            return web.json_response({'local': False}, status=403 if request.method == 'POST' else 200)
+        if request.method == 'POST':
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError('顔の登録設定を確認してください。')
+            await faces.change(data.get('action'), data.get('value'))
+        return web.json_response({'local': True, **faces.state()})
+
     async def microphone(request):
         if request.method == 'GET':
             command = {'op': 'mic_settings'}
@@ -372,16 +394,16 @@ def create_app(controller, public_hosts=()):
         return web.json_response({'entries': [{'question': e.get('question', ''), 'answer': e.get('answer', '')} for e in entries]})
 
     async def package_list(request):
-        return web.json_response(packages.inventory())
+        return web.json_response(packages.inventory() | {'local_operator': is_local_operator(request)})
 
     async def package_action(request):
         if not is_local_operator(request):
-            # Builds, USB flashing and downloads run on this PC; only its own browser may start them.
-            return web.json_response({"error": "ファームの更新とデータの取得は、このPCで開いた管理画面から行ってください。"}, status=403)
+            # Only this PC may start maintenance jobs.
+            return web.json_response({"error": "更新は管理用PCで行ってください。"}, status=403)
         data = await request.json()
         if not isinstance(data, dict) or not isinstance(data.get('package'), str) or not isinstance(data.get('action'), str):
             raise ValueError('更新するパッケージと操作を選んでください。')
-        return web.json_response(await packages.start(data['package'], data['action'], data.get('plugins'), data.get('enabled', False)))
+        return web.json_response(await packages.start(data['package'], data['action'], data.get('plugins')))
 
     async def docs(request):
         root = ROOT / '.local/site'
@@ -405,6 +427,12 @@ def create_app(controller, public_hosts=()):
                                               if SERVICE in [uuid.lower() for uuid in advertisement.service_uuids]]})
 
     async def cleanup(app):
+        agent_watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await agent_watcher
+        face_watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await face_watcher
         watcher.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await watcher
@@ -427,10 +455,12 @@ def create_app(controller, public_hosts=()):
                 # Keep the local server usable while the device is unplugged.
                 await asyncio.sleep(10)
 
-    watcher = None
+    watcher = face_watcher = agent_watcher = None
 
     async def startup(app):
-        nonlocal watcher
+        nonlocal watcher, face_watcher, agent_watcher
+        agent_watcher = asyncio.create_task(watch_agent(controller))
+        face_watcher = asyncio.create_task(faces.watch())
         watcher = asyncio.create_task(watch_device_updates())
 
     app.router.add_get("/", index)
@@ -441,6 +471,10 @@ def create_app(controller, public_hosts=()):
     app.router.add_post("/api/chat", chat)
     app.router.add_get("/api/chat", chat_status)
     app.router.add_post('/api/chat/reset', chat_reset)
+    app.router.add_get('/api/people', people)
+    app.router.add_post('/api/people', people)
+    app.router.add_get('/api/assistant', assistant)
+    app.router.add_post('/api/assistant', assistant)
     app.router.add_get('/api/microphone', microphone)
     app.router.add_post('/api/microphone', microphone)
     app.router.add_get('/api/display', display_settings)

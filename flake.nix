@@ -34,7 +34,6 @@
               go-task
               jq
               nodejs_24
-              ollama
               (python3.withPackages (ps: [
                 ps.markdown
                 ps.mkdocs

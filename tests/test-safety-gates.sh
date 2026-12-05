@@ -14,7 +14,7 @@ expect_rejected() {
 
 # いずれも引数検査で終了し、環境読込み、ポート操作、リセットへ到達しない。
 expect_rejected "Flashバックアップ" "$REPO_ROOT/scripts/backup-flash.sh"
-expect_rejected "StackChanAKFM書込み" "$REPO_ROOT/stackchan/voice/flash.sh"
+expect_rejected "AKFW書込み" "$REPO_ROOT/stackchan/voice/flash.sh"
 expect_rejected "コミュニティ版書込み" "$REPO_ROOT/scripts/install-community-stackchan.sh"
 expect_rejected "シリアルモニター" "$REPO_ROOT/scripts/monitor.sh"
 expect_rejected "Flash復旧" "$REPO_ROOT/scripts/restore-flash.sh"

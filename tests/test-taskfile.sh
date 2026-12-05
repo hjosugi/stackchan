@@ -29,7 +29,6 @@ expected_tasks=(
   stackchan:flash:run
   stackchan:control
   stackchan:control:test
-  stackchan:local:up
   stackchan:factory:setup
   stackchan:factory:build
   stackchan:community:install

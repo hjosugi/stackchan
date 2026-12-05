@@ -1,4 +1,4 @@
-# StackChanAKFM ファームウェア
+# AKFW ファームウェア
 
 M5StackChan K151 (CoreS3) 用。顔（M5Stack-Avatar）を表示し、回答は大きさを調整できる吹き出しに出します。
 0.3.0の標準構成は音声OFFです。PC・スマートフォンからテキストで会話し、必要になってから音声入力を追加します。
@@ -46,8 +46,8 @@ task stackchan:control
 
 | モード | 音声導入時のSTT | LLM |
 | --- | --- | --- |
-| cloud | 設定済みのOpenAI互換STT API | 設定済みのDeepSeek等 |
-| local | PC上のOpenAI互換STT | PC上のOllama等 |
+| cloud | 設定済みのOpenAI互換STT API | セットアップで選んだ DeepSeek または OpenAI (GPT) |
+| local（既存の接続先用） | 指定した音声認識サーバー | 指定したOpenAI互換サーバー |
 
 - 使用量: cloud利用分のtoken/STT秒をNVSに積算。`usage教えて`と話すと今月の概算コストを表示。
 - 回答キャッシュ: 接続先と要求JSON全体を照合し、同じ設定・会話文脈の回答だけをSDから再利用します。最大64スロット、有効期限1時間です。
@@ -57,12 +57,8 @@ task stackchan:control
 ## 使い方
 
 ```sh
-# 1) 設定（実キーはこのファイルのみ。Git管理されない）
-cp stackchan/voice/.env.example stackchan/voice/.env
-#   AI会話用のDEEPSEEK_APIを設定。STT_API_KEYは音声を導入するときに設定
-#   Wi-Fiは task wifi でPCの現在の接続から取り込める（確認あり）:
-task wifi
-#   完全ローカルも使うなら PREFER_LOCAL / LOCAL_HOST 等も設定
+# 1) Wi-Fi、会話先とキーを設定。GPT を使う場合は会話先で 2 を選ぶ
+task setup:stackchan
 
 # 2) ビルド（書込みなし）
 task stackchan:build
@@ -74,26 +70,12 @@ task device:grant
 ./stackchan/voice/flash.sh --allow-flash --replace-factory-firmware
 ```
 
-## 完全ローカル（任意）
-
-この構成は自分で選んだ場合だけ起動します。音声OFFの標準インストールでは音声モデルをダウンロードしません。
-既存の次のコマンドはLLMとSTTの両方を起動するため、ローカル音声も使う場合の手順です。
-プラグイン選択に連動したモデルの取得・削除は後続対応です。
-
-```sh
-task stackchan:local:up       # Ollama + faster-whisper系サーバを起動
-task stackchan:local:status   # 稼働状態を確認（OK/NG）
-```
-
-起動後、StackChanの `.env` に `LOCAL_HOST=<PCのIP>` を設定して再ビルド・再書込みし、
-**画面長押し→設定メニューの「モード」** で local に切り替える（`PREFER_LOCAL=1` なら起動時からLOCAL）。
-
 ## 注意
 
 - 書込みは `stackchan/voice/flash.sh` の安全ゲート（対象1台固定・全Flashバックアップmarker・
   StackChan置換フラグ）を通過した場合のみ実行される。
 - cloudのTLSはCA証明書バンドルで検証します。起動後のNTP時刻同期が必要です。
-- 単価は概算。改定時は `.ino` の `kPrice*` を更新すること。
+- 会話の概算単価は `scv_usage_policy.h`、音声認識の概算単価は `scv_globals.h` で設定します。
 
 0.3.0ではスリープ、期間別使用量、電池・SD情報、履歴保存モード、会話からの自動記憶と整理を追加しました。
 0.3.1では、PCが自動で送る停止指令でスリープが解除される問題、顔画像の取得中に顔の描画が止まる問題、内容のない「おぼえて」に「記憶がいっぱい」と返す問題を修正しました。

@@ -62,18 +62,15 @@ class PackageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(manager.task)
         runner.assert_not_awaited()
 
-    async def test_optional_models_require_explicit_selection(self):
-        runner = AsyncMock(return_value=0)
-        manager = packages.Packages(self.controller, runner, self.root / 'job.json')
-        self.assertTrue(next(p for p in manager.inventory()['packages'] if p['id'] == 'local-stt-model')['optional'])
-        runner.assert_not_awaited()
-        for enabled in [False, None, 1, 'true']:
+    async def test_removed_models_are_not_listed_or_downloadable(self):
+        runner = AsyncMock()
+        manager = packages.Packages(self.controller, runner)
+        listed = {item['id'] for item in manager.inventory()['packages']}
+        for package in ('local-stt-model', 'local-llm-model'):
+            self.assertNotIn(package, listed)
             with self.assertRaises(ValueError):
-                await manager.start('local-stt-model', 'download', optional_enabled=enabled)
+                await manager.start(package, 'download')
         runner.assert_not_awaited()
-        await manager.start('local-stt-model', 'download', optional_enabled=True)
-        await manager.task
-        runner.assert_awaited_once_with(['python3', 'pc/local-ai/download-model.py', 'stt'])
 
     async def test_native_install_requires_queued_request_and_does_not_replay(self):
         runner = AsyncMock(return_value=0)
@@ -168,37 +165,6 @@ class PackageTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BuildSafetyTests(unittest.TestCase):
-    def test_local_start_never_downloads_models(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for relative in ('pc/local-ai/up.sh', 'scripts/lib/common.sh', 'versions.env'):
-                destination = root / relative
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes((packages.ROOT / relative).read_bytes())
-            commands = root / 'commands'
-            commands.mkdir()
-            calls = root / 'calls.txt'
-            (commands / 'curl').write_text('#!/usr/bin/env bash\nexit 0\n')
-            (commands / 'ollama').write_text(
-                '#!/usr/bin/env bash\n'
-                'printf "%s\\n" "$*" >> "$STACKCHAN_TEST_CALLS"\n'
-                'if [[ $1 == show ]]; then exit "$STACKCHAN_TEST_MODEL_MISSING"; fi\n'
-                'exit 99\n')
-            for command in commands.iterdir():
-                command.chmod(0o700)
-            for missing in ('0', '1'):
-                with self.subTest(model_missing=missing):
-                    calls.write_text('')
-                    env = os.environ | {'PATH': str(commands) + os.pathsep + os.environ['PATH'],
-                                        'LOCAL_LLM_MODEL': 'qwen2.5:3b',
-                                        'OLLAMA_MODELS': str(root / '.local/models'),
-                                        'STACKCHAN_TEST_CALLS': str(calls),
-                                        'STACKCHAN_TEST_MODEL_MISSING': missing}
-                    result = subprocess.run(['bash', str(root / 'pc/local-ai/up.sh')], env=env,
-                                            capture_output=True, text=True, timeout=10)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(calls.read_text().splitlines(), ['show qwen2.5:3b'])
-
     def test_plugins_are_opt_in_validated_and_change_the_build_identity(self):
         catalog = packages.voice.plugin_catalog()
         defaults = [item['id'] for item in catalog if item.get('default', True)]
