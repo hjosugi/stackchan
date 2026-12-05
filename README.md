@@ -36,6 +36,8 @@ USB でつなぐ StackChan は1台だけにし、首の周りを空けておき�
 
 公開用の例ヘッダだけでコンパイルを確かめる場合は `task stackchan:build:ci` を使います。実機には触れません。
 
+`task setup:completion` は task のシェル補完（bash・zsh・fish）を `.local/` に生成し、有効にする1行を表示します。
+
 ## ほかのファームウェア
 
 | ファームウェア | 用途 | 手順 |

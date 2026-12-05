@@ -16,6 +16,7 @@ task_list_json=$(task --dir "$REPO_ROOT" --list-all --json)
 expected_tasks=(
   check
   setup:stackchan
+  setup:completion
   device:detect
   device:init
   device:select

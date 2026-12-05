@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# StackChanAKFMの設定を対話で stackchan/voice/.env に入れるウィザード。
-# Wi-Fi/IPの取り込みは既存スクリプトを再利用する。実キーはこの.envのみ。
+# StackChanAKFMの設定（Wi-Fi・APIキー・予算）を対話で stackchan/voice/.env に入れるウィザード。
+# Wi-Fiの取り込みは既存スクリプトを再利用する。実キーはこの.envのみ。
+# PC上のAI（PREFER_LOCAL等）はここでは尋ねない。使う場合は.envを直接編集する。
 #
 # 関数(ask/get_key/set_key)は tests/test-setup-wizard.sh から source して
 # 単体テストする。対話フローは main() にまとめ、直接実行時のみ動かす。
@@ -78,20 +79,6 @@ ask() {
   done
 }
 
-install_completion() {
-  local shell_name out
-  shell_name=$(basename -- "${SHELL:-bash}")
-  case "$shell_name" in bash | zsh | fish) ;; *) shell_name=bash ;; esac
-  out="$M5_REPO_ROOT/.local/task-completion.$shell_name"
-  mkdir -p "$M5_REPO_ROOT/.local"
-  if task --completion "$shell_name" > "$out" 2> /dev/null; then
-    log "シェル補完を生成: $out"
-    log "有効化: '$shell_name' の設定に  source $out  を追記してください。"
-  else
-    warn "task --completion が使えませんでした。手動導入はgo-taskのdocsを参照してください。"
-  fi
-}
-
 main() {
   local firm_example answer
   (($# == 0)) || [[ $# == 1 && $1 == stackchan ]] || die "使用方法: $0"
@@ -123,20 +110,6 @@ main() {
   ask DEEPSEEK_API "DeepSeek APIキー" '^[A-Za-z0-9._-]+$' secret
   ask STT_API_KEY "STT(OpenAI Whisper) APIキー（音声入力を入れる時だけ。不要ならEnter）" '^[A-Za-z0-9._-]+$' secret
   ask MONTHLY_BUDGET_USD "1か月の予算USD" '^[0-9]+(\.[0-9]+)?$'
-  read -r -p "完全ローカル(PC上のAI)を使う? [y/N] " answer
-  if [[ $answer == y || $answer == Y ]]; then
-    set_key PREFER_LOCAL 1
-    bash "$SCRIPT_DIR/set-local-host.sh" --yes --env="$firm_env" ||
-      warn "LOCAL_HOST自動設定失敗。手動で。"
-    ask LOCAL_LLM_MODEL "ローカルLLMモデル"
-  else
-    set_key PREFER_LOCAL 0
-  fi
-
-  read -r -p "task のシェル補完を導入する? [y/N] " answer
-  if [[ $answer == y || $answer == Y ]]; then
-    install_completion
-  fi
 
   log "設定完了: $firm_env"
   log "次: task stackchan:build （書込みは task stackchan:flash:run）"

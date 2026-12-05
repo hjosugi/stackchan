@@ -18,10 +18,15 @@ tasks:
       - ./scripts/scan-secrets.sh
 
   setup:stackchan:
-    desc: StackChanAKFMの設定（Wi-Fi・APIキー・予算・local）を対話で入力する
+    desc: StackChanAKFMの設定（Wi-Fi・APIキー・予算）を対話で入力する
     aliases: [setup:wizard]
     cmds:
       - ./scripts/setup-wizard.sh
+
+  setup:completion:
+    desc: taskのシェル補完を生成する（bash / zsh / fish。例 task setup:completion -- fish）
+    cmds:
+      - ./scripts/install-completion.sh {{.CLI_ARGS}}
 
   wifi:capture:
     desc: いまPCが使用中のWi-Fiを stackchan/voice/.env へ取り込む（実行前に確認）
