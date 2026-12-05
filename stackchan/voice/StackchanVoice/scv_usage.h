@@ -1,6 +1,61 @@
 #pragma once
+#include <mutex>
+#include "scv_usage_policy.h"
 
 namespace {
+std::mutex usageMutex;
+scv_usage::Ledger usageLedger;
+uint32_t usageToday = 0, usageStarted = 0;
+bool usageSaveFailed = false;
+uint32_t currentUsageDay() {
+  time_t now = time(nullptr);
+  return now >= 1704067200 ? static_cast<uint32_t>((now + 9 * 3600) / 86400) : 0;
+}
+void loadUsageLedger() {
+  for (uint32_t i = 0; i < scv_usage::RetainedDays; ++i) {
+    char key[12];
+    snprintf(key, sizeof(key), "usage%02lu", static_cast<unsigned long>(i));
+    auto& day = usageLedger.days[i];
+    if (prefs.getBytesLength(key) == sizeof(day)) prefs.getBytes(key, &day, sizeof(day));
+    if (day.day % scv_usage::RetainedDays != i) day = {};
+  }
+  usageStarted = prefs.getUInt("usage_start", 0);
+}
+void usageClockTick() {
+  const uint32_t day = currentUsageDay();
+  std::lock_guard<std::mutex> guard(usageMutex);
+  usageToday = day;
+  if (day && !usageStarted) {
+    usageStarted = day;
+    prefs.putUInt("usage_start", day);
+  }
+}
+scv_usage::Totals usageFor(uint32_t first, uint32_t last) {
+  std::lock_guard<std::mutex> guard(usageMutex);
+  return usageLedger.between(first, last);
+}
+bool usageJson(JsonObject out, uint32_t from, uint32_t to) {
+  std::lock_guard<std::mutex> guard(usageMutex);
+  uint32_t today = usageToday, first = from ? scv_usage::toDay(from) : 0,
+           last = to ? scv_usage::toDay(to) : today;
+  if (!from && today) first = scv_usage::toDay(scv_usage::fromDay(today) / 100 * 100 + 1);
+  if ((from && !first) || (to && !last) || (today && (first > last || last > today))) return false;
+  const auto total = usageLedger.between(first, last);
+  out["from"] = scv_usage::fromDay(first);
+  out["to"] = scv_usage::fromDay(last);
+  out["today"] = scv_usage::fromDay(today);
+  out["retained_from"] = today ? scv_usage::fromDay(today - scv_usage::RetainedDays + 1) : 0;
+  out["recorded_from"] = scv_usage::fromDay(usageStarted);
+  out["time_ready"] = today != 0;
+  out["partial"] = today && first < max(usageStarted, today - scv_usage::RetainedDays + 1);
+  out["input_tokens"] = total.input;
+  out["cached_input_tokens"] = total.cached;
+  out["output_tokens"] = total.output;
+  out["stt_ms"] = total.sttMs;
+  out["calls"] = total.calls;
+  out["save_error"] = usageSaveFailed;
+  return true;
+}
 
 // ---- usage / 予算 -----------------------------------------------------------
 
@@ -20,51 +75,71 @@ void rolloverIfNeeded() {
     prefs.putUInt("month", cur);
     prefs.putULong("in_tok", 0);
     prefs.putULong("out_tok", 0);
+    prefs.putULong("cached_tok", 0);
     prefs.putUInt("stt_ms", 0);
-    prefs.putDouble("llm_usd", 0);
-    prefs.putUInt("hits", 0);
-    prefs.putUInt("web_calls", 0);
   }
 }
 
-double llmCostUsd() {
-  // 旧ファームの当月分は、当時の単価で引き継ぐ。
-  return prefs.getDouble("llm_usd", (prefs.getULong("in_tok", 0) * 0.27 +
-                                    prefs.getULong("out_tok", 0) * 1.10) / 1e6);
+float estimatedCostUsd() {
+  double in_tok = prefs.getULong("in_tok", 0);
+  double out_tok = prefs.getULong("out_tok", 0);
+  double stt_min = prefs.getUInt("stt_ms", 0) / 60000.0;
+  return in_tok / 1e6 * kPriceInPerM + out_tok / 1e6 * kPriceOutPerM + stt_min * kPriceSttPerMin;
 }
 
-double estimatedCostUsd() {
-  return llmCostUsd() + prefs.getUInt("web_calls", 0) * 0.01 + prefs.getUInt("stt_ms", 0) / 60000.0 * kPriceSttPerMin;
-}
-
-void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms) {
+void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cached_tok = 0) {
+  usageClockTick();
+  {
+    std::lock_guard<std::mutex> guard(usageMutex);
+    if (usageToday) {
+      auto& day = usageLedger.record(usageToday,
+                                     {in_tok, min(cached_tok, in_tok), out_tok, stt_ms, stt_ms ? 0u : 1u});
+      char key[12];
+      snprintf(key, sizeof(key), "usage%02lu",
+               static_cast<unsigned long>(usageToday % scv_usage::RetainedDays));
+      usageSaveFailed = prefs.putBytes(key, &day, sizeof(day)) != sizeof(day);
+    }
+  }
   rolloverIfNeeded();
-  if (in_tok || out_tok) {
-    double cost = (in_tok * (kTerra ? 1.0 : 0.15) + out_tok * (kTerra ? 5.0 : 0.60)) / 1e6;
-    prefs.putDouble("llm_usd", llmCostUsd() + cost);
-  }
   prefs.putULong("in_tok", prefs.getULong("in_tok", 0) + in_tok);
   prefs.putULong("out_tok", prefs.getULong("out_tok", 0) + out_tok);
+  prefs.putULong("cached_tok", prefs.getULong("cached_tok", 0) + cached_tok);
   prefs.putUInt("stt_ms", prefs.getUInt("stt_ms", 0) + stt_ms);
 }
 
-void showUsage() {
-  rolloverIfNeeded();
-  float cost = estimatedCostUsd();
-  float budget = SCV_MONTHLY_BUDGET_USD;
-  char buf[256];
-  snprintf(buf, sizeof(buf),
-           "今月の使用量\n入力: %lu tok\n出力: %lu tok\nSTT: %.1f 分  キャッシュ: %lu 回\nWeb検索: %lu 回\n概算: $%.4f / $%.2f",
-           prefs.getULong("in_tok", 0), prefs.getULong("out_tok", 0),
-           prefs.getUInt("stt_ms", 0) / 60000.0f, prefs.getUInt("hits", 0), prefs.getUInt("web_calls", 0), cost, budget);
-  showStatus(buf, cost > budget ? TFT_RED : TFT_GREEN);
+void showUsage(const String& question) {
+  const uint32_t today = currentUsageDay();
+  if (!today) {
+    say("時刻を同期してから使用量を確認してね。");
+    return;
+  }
+  uint32_t first = scv_usage::toDay(scv_usage::fromDay(today) / 100 * 100 + 1);
+  const char* period = "今月";
+  if (question.indexOf("今日") >= 0 || question.indexOf("きょう") >= 0) {
+    first = today;
+    period = "今日";
+  } else if (question.indexOf("7日") >= 0 || question.indexOf("一週間") >= 0 ||
+             question.indexOf("1週間") >= 0) {
+    first = today - 6;
+    period = "7日間";
+  } else if (question.indexOf("30日") >= 0) {
+    first = today - 29;
+    period = "30日間";
+  }
+  const auto total = usageFor(first, today);
+  char text[240];
+  snprintf(text, sizeof(text), "%sの使用量。入力%llu、うちキャッシュ%llu、出力%lluトークン。%s", period,
+           static_cast<unsigned long long>(total.input), static_cast<unsigned long long>(total.cached),
+           static_cast<unsigned long long>(total.output),
+           first < usageStarted ? "日別記録を始めた後の分です。" : "");
+  say(text);
 }
 
 bool isUsageQuery(const String& q) {
   String s = q;
   s.toLowerCase();
-  return s.indexOf("usage") >= 0 || q.indexOf("使用量") >= 0 || q.indexOf("いくら") >= 0 ||
-         q.indexOf("残高") >= 0;
+  return s.indexOf("usage") >= 0 || q.indexOf("使用量") >= 0 || q.indexOf("トークン") >= 0 ||
+         q.indexOf("いくら") >= 0 || q.indexOf("残高") >= 0;
 }
 
 }  // namespace

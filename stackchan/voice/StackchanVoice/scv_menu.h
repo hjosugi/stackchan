@@ -1,190 +1,345 @@
 #pragma once
-#include "scv_idle.h"
+#include <atomic>
 
 namespace {
-
-// ---- 会話モード / 自発モード / メニュー -------------------------------------
-
-idle::Style idleStyle = idle::Style::Off;
-const char* const idleStyleNames[] = {"オフ", "のんびり", "探検好き", "甘えんぼ"};
-bool handsFree = false;
-uint32_t proactiveIntervalMs = 5UL * 60 * 1000;
+std::atomic<bool> inMenu{false};
+int menuPage = 0, menuIndex = 0, usagePeriod = 0, memoryIndex = 0;
+bool menuResumeAutonomy = false;
 uint32_t lastProactiveMs = 0;
-
-void loadSettings() {
-  talkMode = static_cast<TalkMode>(prefs.getUChar("talk_mode", 0) % 4);
-  uint8_t oldStyle = prefs.getBool("pro_on", false) ? 2 : 0;
-  idleStyle = static_cast<idle::Style>(prefs.getUChar("idle_style", oldStyle) % 4);
-  subtitlePx = prefs.getUChar("subtitle_px", 16);
-  if (subtitlePx != 8 && subtitlePx != 20) subtitlePx = 16;
-  readingFamily = prefs.getUChar("txt_family", 0) % kFontFamilies;
-  speechBubble = prefs.getBool("txt_bubble", false);
-  spokenReplies = prefs.getBool("speak_reply", false);
-  handsFree = prefs.getBool("hf_on", false);
-  uint32_t minutes = prefs.getUInt("pro_min", 5);
-  minutes = std::clamp<uint32_t>(minutes, 1, 60);
-  proactiveIntervalMs = minutes * 60UL * 1000;
-  lastProactiveMs = millis();
-}
-
+void loadSettings() { lastProactiveMs = millis(); }
 void resetProactiveTimer() { lastProactiveMs = millis(); }
-
-void returnToFace(const String& message) {
-  appPage = AppPage::Face;
-  M5.Display.fillScreen(TFT_BLACK);
-  resetProactiveTimer();
-  poseReset();
-  say(message);
+void autonomyTick();  // defined with the single servo owner in scv_remote.h
+constexpr int kMenuCount = 5, kMenuRowsY0 = 30, kMenuRowH = 40;
+const char* kVoiceLabels[] = {"OFF", "タップ", "呼びかけ"};
+const char* kHistoryLabels[] = {"保存しない", "履歴のみ", "履歴と記憶"};
+const char* kAutonomyLabels[] = {"OFF", "表情のみ", "表情と首"};
+uint32_t usagePeriodStart(uint32_t today) {
+  if (!today) return 0;
+  return usagePeriod == 0   ? today
+         : usagePeriod == 1 ? today - 6
+         : usagePeriod == 2 ? scv_usage::toDay(scv_usage::fromDay(today) / 100 * 100 + 1)
+                            : today - 29;
 }
-
-// 設定はパネルで表示する。描画中は顔タスクを止めておく。
-// 項目をタッチすると切り替わり、「とじる」で保存して終了する。
-constexpr int kMenuCount = 10;
-constexpr int kMenuRowsY0 = 27;
-constexpr int kMenuRowH = 34;
-bool secondMenuPage = false;
-
-int menuRowAt(int x, int y) {
-  if (y >= 201) return x < 160 ? 10 : 11;
-  if (y < kMenuRowsY0 || y >= kMenuRowsY0 + 5 * kMenuRowH) return -1;
-  return (secondMenuPage ? 5 : 0) + (y - kMenuRowsY0) / kMenuRowH;
+String tokenCount(uint64_t value) {
+  char text[24];
+  snprintf(text, sizeof(text), "%llu", static_cast<unsigned long long>(value));
+  return text;
 }
-
 void drawMenuPanel() {
   auto& d = M5.Display;
-  uint32_t minutes = proactiveIntervalMs / 60000;
+  const auto behavior = behaviorSnapshot();
   String rows[kMenuCount];
-  rows[0] = "今月の使用量";
-  rows[1] = String("かいわ: ") + (handsFree ? "よびかけ" : "タッチ");
-  rows[2] = String("自発行動　") + idleStyleNames[static_cast<uint8_t>(idleStyle)];
-  rows[3] = String("かんかく: ") + minutes + "ふん";
-  rows[4] = "Wi-Fi せってい";
-  rows[5] = String("用途: ") + modeNames[static_cast<uint8_t>(talkMode)];
-  rows[6] = "見て答える（撮影＋GPTへ送信）";
-  rows[7] = "検索の出典";
-  rows[8] = "文字と吹き出し";
-  rows[9] = String("回答の読み上げ　") + (spokenReplies ? "オン" : "オフ");
-
+  rows[0] = String("会話先: ") + (backendLocal ? "local" : "cloud");
+  rows[1] = String("音声: ") +
+            (!scv_features::has(scv_features::Microphone) ? "未導入" : kVoiceLabels[behavior.voiceMode]);
+  rows[2] = String("履歴: ") + kHistoryLabels[behavior.historyMode];
+  rows[3] = "自律動作の設定へ";
+  rows[4] = "とじる";
+  if (menuPage == 1 || menuPage == 3) {
+    const auto mic = micSnapshot();
+    const char* sensitivities[] = {"ひくい", "ややひくい", "ふつう", "ややたかい", "たかい"};
+    rows[0] = String("録音音量: ") + mic.gain + "%";
+    rows[1] = String("検出感度: ") + sensitivities[mic.sensitivity - 1];
+    rows[2] = "録音時間の設定へ";
+    rows[3] = "マイクを標準に戻す";
+    if (menuPage == 3) {
+      rows[0] = String("無音終了: ") + String(mic.silenceMs / 1000.0f, 2) + "秒";
+      rows[1] = String("話し始め: ") + mic.waitStartMs / 1000 + "秒待つ";
+      rows[2] = String("話す時間: 最大") + mic.maxRecordMs / 1000 + "秒";
+      rows[3] = "音量・感度の設定へ";
+    }
+    if (!scv_features::has(scv_features::Microphone)) {
+      rows[0] = "音声プラグインは未導入";
+      rows[1] = "情報 → プラグインで選択";
+      rows[2] = "追加後に音声モードを選択";
+      rows[3] = "今はマイクOFFです";
+    }
+    if (micSaveError()) rows[4] = "保存失敗: とじると再試行";
+  } else if (menuPage == 2) {
+    const auto screen = screenSnapshot();
+    rows[0] = String("文字サイズ: ") + screen.fontSize + "px";
+    rows[1] = String("吹き出し幅: ") + screen.width + "px";
+    rows[2] = String("文字の速さ: ") + (screen.speed == 20   ? "ゆっくり"
+                                        : screen.speed == 38 ? "標準"
+                                                             : "速い");
+    rows[3] = "スリープ設定へ";
+    if (screenSaveError()) rows[4] = "保存失敗: とじると再試行";
+  } else if (menuPage == 4) {
+    const auto h = hardwareSnapshot();
+    rows[0] = h.batteryReady
+                  ? String("電池: 約") + h.batteryPercent + "% " + (h.currentMa < -20 ? "充電中" : "")
+                  : "電池: 確認できません";
+    rows[1] = h.sdMounted ? String("SD空き: ") + formatBytes(h.sdTotal - h.sdUsed) : "SD: 未認識";
+    rows[2] = "期間別の使用量へ";
+    rows[3] = "プラグインの選択・導入へ";
+  } else if (menuPage == 10) {
+    const auto h = hardwareSnapshot();
+    rows[0] = h.sdMounted ? String("SD合計: ") + formatBytes(h.sdTotal) : "SD: 未認識";
+    rows[1] = h.sdMounted ? String("SD使用: ") + formatBytes(h.sdUsed) : "SDを確認してください";
+    rows[2] = h.sdMounted ? String("SD空き: ") + formatBytes(h.sdTotal - h.sdUsed) : "フォーマットはしません";
+    rows[3] = String("バージョン: ") + SCV_FIRMWARE_VERSION;
+  } else if (menuPage == 5) {
+    uint32_t today = currentUsageDay();
+    const auto total = usageFor(usagePeriodStart(today), today);
+    const char* periods[] = {"今日", "7日間", "今月", "30日間"};
+    rows[0] = String("期間: ") + periods[usagePeriod];
+    rows[1] = String("入力: ") + tokenCount(total.input);
+    rows[2] = String("キャッシュ: ") + tokenCount(total.cached);
+    rows[3] = String("出力: ") + tokenCount(total.output);
+    if (!today) rows[1] = "時刻を同期しています";
+    if (today && usagePeriodStart(today) < usageStarted) rows[4] = "記録開始後のみ / とじる";
+  } else if (menuPage == 6) {
+    rows[0] = String("自動スリープ: ") + (behavior.sleepEnabled ? "ON" : "OFF");
+    rows[1] = String("待ち時間: ") + behavior.sleepAfter + "秒";
+    rows[2] = String("眠るときの明るさ: ") + behavior.dimPercent + "%";
+    rows[3] = "今すぐ眠る";
+  } else if (menuPage == 7) {
+    rows[0] =
+        String("自律: ") +
+        (!scv_features::has(scv_features::Autonomy) ? "未導入" : kAutonomyLabels[behavior.autonomyMode]);
+    rows[1] = String("間隔: ") + behavior.autonomyInterval + "秒";
+    rows[2] = autonomyPaused && !menuResumeAutonomy ? "自律動作を再開する" : "自律動作を一時停止する";
+    rows[3] = "首は正面付近で小さく動く";
+  } else if (menuPage == 8) {
+    rows[0] = String(pluginIndex + 1) + "/11 " + kPluginNames[pluginIndex];
+    rows[1] = String("選択: ") + ((pluginSelection & (1 << pluginIndex)) ? "ON" : "OFF");
+    rows[2] = "次のプラグインへ";
+    rows[3] = "選んだ構成で導入する →";
+  } else if (menuPage == 9) {
+    uint8_t state;
+    {
+      std::lock_guard<std::mutex> guard(pluginMutex);
+      state = pluginRequestState;
+    }
+    rows[0] = "PCの管理サーバーを起動";
+    rows[1] = "本体を同じPCにUSB接続";
+    rows[2] = "必要な物を取得して再起動";
+    rows[3] = state == 1   ? "PCの受付を待っています"
+              : state == 2 ? "PCで更新中です"
+              : state == 3 ? "失敗: PCを確認して再試行"
+                           : "この構成をPCで導入する";
+  }
+  if (menuPage >= 11) {
+    scv_memory::Fact fact;
+    size_t count;
+    {
+      std::lock_guard<std::mutex> guard(memoryMutex);
+      count = memoryStore.count;
+      if (memoryIndex >= int(count)) memoryIndex = 0;
+      if (count) fact = memoryStore.facts[memoryIndex];
+    }
+    if (menuPage == 11) {
+      rows[0] = String("履歴と記憶: ") + (behavior.historyMode == 2 ? "ON" : "OFF");
+      rows[1] = String("覚えている内容を見る（") + count + "件）";
+      rows[2] = "今すぐ記憶を整理する";
+      rows[3] = "自動の記憶は60日で整理";
+    } else if (menuPage == 12) {
+      rows[0] = count ? String(memoryIndex + 1) + "/" + count +
+                            (fact.manual ? " 覚えてと頼まれた内容" : " 会話から学んだ内容")
+                      : "まだ記憶はありません";
+      rows[1] = count ? String(fact.text.c_str()) : "会話で少しずつ覚えます";
+      rows[2] = "次の記憶を見る";
+      rows[3] = "この記憶を削除する →";
+    } else {
+      rows[0] = fact.text.c_str();
+      rows[1] = "この記憶だけを削除します";
+      rows[2] = "削除する";
+      rows[3] = "削除せず戻る";
+    }
+    if (!scv_features::has(scv_features::Memory)) {
+      rows[0] = "記憶プラグインは未導入";
+      rows[1] = "情報 → プラグインで追加";
+      rows[2] = "";
+      rows[3] = "";
+    }
+  }
   d.startWrite();
   d.fillScreen(TFT_BLACK);
-  d.fillRect(0, 0, d.width(), 24, TFT_DARKGREY);
+  d.fillRect(0, 0, d.width(), 28, TFT_DARKGREY);
   d.setFont(&fonts::lgfxJapanGothic_16);
-  d.setTextDatum(ML_DATUM);
-  d.setTextColor(TFT_WHITE, TFT_DARKGREY);
-  d.drawString(secondMenuPage ? "会話の設定　2 / 2" : "会話の設定　1 / 2", 10, 12);
-
+  d.setTextDatum(MC_DATUM);
+  const char* tabs[] = {"会話", "マイク", "表示", "情報", "記憶"};
+  int tab = menuPage >= 11                   ? 4
+            : menuPage == 3                  ? 1
+            : menuPage == 6                  ? 2
+            : menuPage >= 4 && menuPage != 7 ? 3
+            : menuPage == 7                  ? 0
+                                             : menuPage;
   for (int i = 0; i < 5; ++i) {
-    int y = kMenuRowsY0 + i * kMenuRowH;
-    d.fillRoundRect(5, y, d.width() - 10, kMenuRowH - 3, 5, TFT_NAVY);
-    d.setTextColor(TFT_WHITE, TFT_NAVY);
-    d.drawString(rows[(secondMenuPage ? 5 : 0) + i], 14, y + 15);
+    if (i == tab) d.fillRect(i * 64, 0, 64, 28, TFT_DARKGREEN);
+    d.setTextColor(TFT_WHITE, i == tab ? TFT_DARKGREEN : TFT_DARKGREY);
+    d.drawString(tabs[i], i * 64 + 32, 14);
   }
-  for (int i = 0; i < 2; ++i) {
-    d.fillRoundRect(5 + i * 157, 201, 152, 37, 5, TFT_DARKGREEN);
-    d.setTextColor(TFT_WHITE, TFT_DARKGREEN);
-    d.drawString(i ? "とじる" : secondMenuPage ? "前のページ" : "次のページ", 18 + i * 157, 219);
+  for (int i = 0; i < kMenuCount; ++i) {
+    int y = kMenuRowsY0 + i * kMenuRowH;
+    bool readOnly = (menuPage == 4 && i == 0) || (menuPage == 10 && i < 4) ||
+                    (menuPage == 5 && i > 0 && i < 4) || (menuPage == 7 && i == 3) ||
+                    (menuPage == 8 && i == 0) || (menuPage == 9 && i < 3) || (menuPage == 11 && i == 3) ||
+                    (menuPage >= 12 && i < 2);
+    uint16_t bg = i == 4 ? TFT_DARKGREEN : readOnly ? TFT_BLACK : TFT_NAVY;
+    d.fillRoundRect(8, y, d.width() - 16, kMenuRowH - 6, 6, bg);
+    d.setTextColor(TFT_WHITE, bg);
+    bool clipped = false;
+    while (d.textWidth(rows[i].c_str()) > 278 && rows[i].length()) {
+      rows[i] = memoryClip(rows[i], rows[i].length() - 1);
+      clipped = true;
+    }
+    if (clipped) rows[i] += "…";
+    d.setTextDatum(ML_DATUM);
+    d.drawString(rows[i].c_str(), 18, y + (kMenuRowH - 6) / 2);
   }
   d.endWrite();
 }
-
-// 選択中の項目を決定（トグル/変更/閉じる）。
-void menuApply(int row) {
-  uint32_t minutes = proactiveIntervalMs / 60000;
-  switch (row) {
-    case 0:
-      appPage = AppPage::Face;
-      M5.Display.fillScreen(TFT_BLACK);
-      poseReset();
-      showUsage();
-      return;
-    case 1:
-      handsFree = !handsFree;
-      prefs.putBool("hf_on", handsFree);
-      break;
-    case 2:
-      idleStyle = static_cast<idle::Style>((static_cast<uint8_t>(idleStyle) + 1) % 4);
-      prefs.putUChar("idle_style", static_cast<uint8_t>(idleStyle));
-      resetProactiveTimer();
-      break;
-    case 3:
-      minutes = minutes >= 60 ? 1 : minutes + 1;
-      proactiveIntervalMs = minutes * 60UL * 1000;
-      prefs.putUInt("pro_min", minutes);
-      break;
-    case 4:
-      appPage = AppPage::Face;
-      setupWifiOnDevice();
-      M5.Display.fillRect(0, 0, M5.Display.width(), M5.Display.height() - subtitleHeight(), TFT_BLACK);
-      poseReset();
-      return;
-    case 5:
-      talkMode = static_cast<TalkMode>((static_cast<uint8_t>(talkMode) + 1) % 4);
-      prefs.putUChar("talk_mode", static_cast<uint8_t>(talkMode));
-      lastReply = "";
-      sourceCount = 0;
-      break;
-    case 6:
-    case 7:
-      appPage = AppPage::Face;
-      M5.Display.fillScreen(TFT_BLACK);
-      poseReset();
-      if (row == 7) openSources();
-      else if (!recBuffer || !openAiKey.length() || WiFi.status() != WL_CONNECTED)
-        say("Wi-Fi と OpenAI の設定を確認してね");
-      else handleInteraction(true);
-      return;
-    case 8:
-      openTypography(AppPage::Settings);
-      return;
-    case 9:
-      spokenReplies = !spokenReplies;
-      prefs.putBool("speak_reply", spokenReplies);
-      break;
-    case 10:
-      secondMenuPage = !secondMenuPage;
-      break;
-    default:
-      returnToFace(handsFree ? "せってい ほぞんした。『スタックちゃん』とよんでね" : "せってい ほぞんした");
-      return;
+void menuClose(bool sleeping = false) {
+  if (micSaveError()) updateMicSettings(micSnapshot());
+  if (screenSaveError()) updateScreenSettings(screenSnapshot());
+  micSettingsTick();
+  screenSettingsTick();
+  behaviorTick(true);
+  inMenu = false;
+  resetProactiveTimer();
+  avatarFrameGate.resume();
+  poseReset();
+  if (sleeping) {
+    sleepRequested = true;
+    behaviorTick(false);
+  } else {
+    if (menuResumeAutonomy && behaviorSnapshot().autonomyMode) autonomyPaused = false;
+    menuResumeAutonomy = false;
+    say((micSaveError() || screenSaveError() || behaviorSaveFailed) ? "設定を保存できませんでした"
+                                                                    : "せっていを ほぞんしたよ");
   }
+}
+uint16_t nextChoice(uint16_t value, const uint16_t* choices, size_t count) {
+  for (size_t i = 0; i < count; ++i)
+    if (value == choices[i]) return choices[(i + 1) % count];
+  return choices[0];
+}
+void menuApply() {
+  if (menuIndex == 4) {
+    menuClose();
+    return;
+  }
+  auto behavior = behaviorSnapshot();
+  if (menuPage == 0) {
+    if (menuIndex == 0) backendLocal = !backendLocal;
+    if (menuIndex == 1 && scv_features::has(scv_features::Microphone))
+      behavior.voiceMode = (behavior.voiceMode + 1) % (scv_features::has(scv_features::LiveVoice) ? 3 : 2);
+    if (menuIndex == 2) behavior.historyMode = (behavior.historyMode + 1) % 3;
+    if (menuIndex == 3) menuPage = 7;
+    updateBehavior(behavior);
+  } else if (menuPage == 1 || menuPage == 3) {
+    if (!scv_features::has(scv_features::Microphone)) return;
+    auto mic = micSnapshot();
+    if (menuPage == 3) {
+      if (menuIndex == 0) mic.silenceMs = mic.silenceMs >= 5000 ? 500 : mic.silenceMs + 250;
+      if (menuIndex == 1) mic.waitStartMs = mic.waitStartMs >= 10000 ? 1000 : mic.waitStartMs + 1000;
+      if (menuIndex == 2) mic.maxRecordMs = mic.maxRecordMs >= 20000 ? 4000 : mic.maxRecordMs + 1000;
+      if (menuIndex == 3) menuPage = 1;
+    } else {
+      if (menuIndex == 0) mic.gain = mic.gain >= 300 ? 50 : mic.gain + 25;
+      if (menuIndex == 1) mic.sensitivity = mic.sensitivity >= 5 ? 1 : mic.sensitivity + 1;
+      if (menuIndex == 2) menuPage = 3;
+      if (menuIndex == 3) mic = {};
+    }
+    updateMicSettings(mic);
+    micSettingsTick();
+  } else if (menuPage == 2) {
+    auto screen = screenSnapshot();
+    if (menuIndex == 0) screen.fontSize = screen.fontSize >= 24 ? 12 : screen.fontSize + 4;
+    if (menuIndex == 1) screen.width = screen.width >= 280 ? 160 : screen.width + 60;
+    if (menuIndex == 2) screen.speed = screen.speed == 20 ? 38 : screen.speed == 38 ? 60 : 20;
+    if (menuIndex == 3) menuPage = 6;
+    updateScreenSettings(screen);
+    screenSettingsTick();
+  } else if (menuPage == 4) {
+    if (menuIndex == 1) menuPage = 10;
+    if (menuIndex == 2) menuPage = 5;
+    if (menuIndex == 3) menuPage = 8;
+  } else if (menuPage == 5) {
+    if (menuIndex == 0) usagePeriod = (usagePeriod + 1) % 4;
+  } else if (menuPage == 6) {
+    const uint16_t times[] = {30, 60, 180, 300, 600}, dims[] = {5, 10, 20, 30};
+    if (menuIndex == 0) behavior.sleepEnabled = !behavior.sleepEnabled;
+    if (menuIndex == 1) behavior.sleepAfter = nextChoice(behavior.sleepAfter, times, 5);
+    if (menuIndex == 2) behavior.dimPercent = nextChoice(behavior.dimPercent, dims, 4);
+    updateBehavior(behavior);
+    if (menuIndex == 3) {
+      menuClose(true);
+      return;
+    }
+  } else if (menuPage == 7) {
+    const uint16_t times[] = {15, 30, 60, 180, 300};
+    if (menuIndex == 0)
+      behavior.autonomyMode = (behavior.autonomyMode + 1) % (scv_features::has(scv_features::Motion) ? 3 : 2);
+    if (menuIndex == 1) behavior.autonomyInterval = nextChoice(behavior.autonomyInterval, times, 5);
+    if (menuIndex < 2) updateBehavior(behavior);
+    if (menuIndex == 2 && behavior.autonomyMode) {
+      menuResumeAutonomy = !menuResumeAutonomy;
+      resetProactiveTimer();
+    }
+  } else if (menuPage == 8) {
+    if (menuIndex == 1) togglePlugin();
+    if (menuIndex == 2) pluginIndex = (pluginIndex + 1) % 11;
+    if (menuIndex == 3) menuPage = 9;
+  } else if (menuPage == 9 && menuIndex == 3)
+    queuePluginInstall();
+  else if (menuPage >= 11 && scv_features::has(scv_features::Memory)) {
+    if (menuPage == 11) {
+      if (menuIndex == 0) {
+        behavior.historyMode = behavior.historyMode == 2 ? 1 : 2;
+        updateBehavior(behavior);
+      }
+      if (menuIndex == 1) {
+        menuPage = 12;
+        memoryIndex = 0;
+      }
+      if (menuIndex == 2) organizeMemory();
+    } else if (menuPage == 12) {
+      if (menuIndex == 2) ++memoryIndex;
+      if (menuIndex == 3) {
+        std::lock_guard<std::mutex> guard(memoryMutex);
+        if (memoryStore.count) menuPage = 13;
+      }
+    } else {
+      if (menuIndex == 2) {
+        uint32_t id = 0;
+        {
+          std::lock_guard<std::mutex> guard(memoryMutex);
+          if (memoryIndex < int(memoryStore.count)) id = memoryStore.facts[memoryIndex].id;
+        }
+        if (id) forgetFact(id);
+        menuPage = 12;
+      }
+      if (menuIndex == 3) menuPage = 12;
+    }
+    memoryTick();
+  }
+  behaviorTick(true);
   drawMenuPanel();
 }
-
-// タイマーとタッチだけで動く。録音、撮影、クラウドへの要求は発生しない。
-void proactiveTick() {
-  static unsigned seenTouches = 0;
-  bool petted = seenTouches != headTouches && millis() - lastHeadTouchAt < 1500;
-  seenTouches = headTouches;
-  if (idleStyle == idle::Style::Off || M5.Touch.getCount() || recentConversation()) return;
-  const uint32_t interval = petted ? 3500 : proactiveIntervalMs;
-  if (!idle::due(millis(), lastProactiveMs, interval)) return;
-  resetProactiveTimer();
-  struct tm local;
-  int hour = getLocalTime(&local, 0) ? local.tm_hour : -1;
-  auto action = idle::choose(idleStyle, hour, petted, persCuriosity, persEnergy, random(100));
-  switch (action) {
-    case idle::Action::Nuzzle:
-      moodHappy(); nod(1); say("なでてくれたの？ もう少しここにいるね。"); break;
-    case idle::Action::Hello:
-      moodHappy(); say("おはよう。今日はなにから始めようか。"); break;
-    case idle::Action::Rest:
-      emote(Expression::Sleepy, -4, 0.4f, 0.0f); say(hour >= 22 || (hour >= 0 && hour < 6) ? "夜だね。ここで一緒にひと休み。" : "机のすみで、ひとやすみ。"); break;
-    case idle::Action::Smile:
-      moodHappy(); nod(1); say(persMood > 0.3f ? "なんだか鼻歌を歌いたい気分。" : "いっしょにいると落ち着くね。"); break;
-    case idle::Action::Wonder:
-      moodThinking(); say("ふしぎなことを一つ、考え中。"); break;
-    default: {
-      int direction = action == idle::Action::LookLeft ? -1 : 1;
-      emote(Expression::Neutral, direction * 4, -0.2f, direction * 0.5f);
-      if (hasBody) {
-        int yaw = M5StackChan.Motion.getCurrentYawAngle() / 10;
-        int pitch = M5StackChan.Motion.getCurrentPitchAngle() / 10;
-        if (yaw >= -75 && yaw <= 75 && pitch >= 5 && pitch <= 85) moveHead(yaw + direction * 6, pitch);
-      }
-      say(direction < 0 ? "ちょっと左を向いてみたよ。" : "右を向くと、どんな景色かな。");
-      break;
-    }
+void menuTouch(int x, int y) {
+  if (x >= 0 && x < 320 && y >= 0 && y < 28) {
+    const int tabs[] = {0, 1, 2, 4, 11};
+    menuPage = tabs[x / 64];
+    drawMenuPanel();
+    return;
   }
+  menuIndex = scv_mic::menuRow(x, y);
+  if (menuIndex >= 0) menuApply();
 }
-
+void menuMicTick() {
+  if (!inMenu) return;
+  static uint32_t last = 0;
+  if (millis() - last < 1000) return;
+  last = millis();
+  drawMenuPanel();
+}
+bool configUsable() {
+#ifdef SCV_EXAMPLE_CONFIG
+  return false;
+#else
+  return strlen(SCV_WIFI_SSID) > 0;
+#endif
+}
 }  // namespace

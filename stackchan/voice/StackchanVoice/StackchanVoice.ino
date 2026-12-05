@@ -1,24 +1,27 @@
-// StackChan (CoreS3) 音声質問 → OpenAI → 画面下の字幕。
+// StackChanAKFM: K151の顔・テキスト会話・遠隔操作ファームウェア。
+// 標準は音声OFF。プラグイン構成はscv_features.h、使い方はMkDocsを参照。
+// 長押しで会話・マイク・表示の設定を開く。回答は吹き出しに表示する。
+
 #include <ArduinoJson.h>
-#include <SD.h>  // M5GFX の FS/SD アダプタを有効にする
+#include <memory>
 #include <Avatar.h>
 #include <HTTPClient.h>
 #include <M5Unified.h>
-#include <M5StackChan.h>
-#include <WebServer.h>
 #include <Preferences.h>
-#include <SPI.h>
-#include <string_view>
+#include <SD.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_system.h>  // esp_random()
 #include <mbedtls/sha256.h>
+#include <mbedtls/platform.h>
 
+#if __has_include("stackchan_voice_secrets.h")
 #include "stackchan_voice_secrets.h"
-
-#include <M5CoreS3.h>
-#include <base64.h>
-#include <img_converters.h>
+#else
+#include "stackchan_voice_secrets.example.h"
+#endif
+#include "scv_features.h"
+#include "scv_json.h"
 
 using namespace m5avatar;
 
@@ -26,101 +29,139 @@ using namespace m5avatar;
 // 各ヘッダは #pragma once の後、自身を無名namespaceで包む（同一TU内の
 // 複数の無名namespaceは同じ名前空間を共有するのでグローバルは相互に見える）。
 // 依存順（定義は使用より前）に include すること。
-#include "scv_globals.h"       // 録音・モデルの定数
-#include "scv_ui.h"
-#include "scv_display.h"       // 字幕と表情・モーション
+#include "scv_globals.h"       // 定数・Endpoint表・小さなグローバル
+#include "scv_mic.h"           // 本体・管理画面で共有するマイク設定
+#include "scv_screen.h"        // 吹き出し・文字サイズ
+#include "scv_display.h"       // say/showStatus/showAnswer と表情・モーション
+#include "scv_behavior.h"      // 待機・履歴・音声・自律モード
 #include "scv_usage.h"         // usage/予算(NVS)
+#include "scv_device_info.h"   // 電池・SDの実測値と本体情報への質問
 #include "scv_cache.h"         // SDキャッシュ + SHA
-#include "scv_http.h"          // OpenAI HTTPS
+#include "scv_http.h"          // buildUrl/httpPost
 #include "scv_memory.h"        // 自己学習メモリ
 #include "scv_personality.h"   // 個性・感性（学習）
-#include "scv_assistant.h"
-#include "scv_camera.h"
-#include "scv_speech.h"
+#include "scv_chat.h"          // 会話の文脈とキャッシュ利用量
+#include "scv_chat_request.h"   // 会話データを組み立て、送信前に一時領域を解放
 #include "scv_audio.h"         // 録音・STT・LLM・processSamples
-#include "scv_wifi.h"
-#include "scv_body.h"
-#include "scv_reader.h"
+#include "scv_plugin.h"        // 本体で選んだ構成をPCへ渡す
 #include "scv_menu.h"          // 設定/自発/メニュー
-#include "scv_remote.h"
-#include "scv_apps.h"
+#include "scv_remote.h"        // Wi-Fi / BLE遠隔操作（音声処理とは別タスク）
+#include "scv_video.h"         // 本体の顔とカメラを認証付きHTTPで配信
 
 
 void setup() {
   auto cfg = M5.config();
-  cfg.internal_mic = true;
-  cfg.internal_spk = true;
+  cfg.internal_mic = scv_features::has(scv_features::Microphone);
+  cfg.internal_spk = false;  // 音声出力は使わない
   M5.begin(cfg);
-  initBody();
+  // BLE + camera use internal RAM; TLS buffers can safely use K151's PSRAM.
+  if (psramFound()) mbedtls_platform_set_calloc_free(
+      [](size_t count, size_t size) -> void* {
+        return heap_caps_calloc(count, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      }, heap_caps_free);
   M5.Display.setRotation(1);
   Serial.begin(115200);
+  if (scv_features::has(scv_features::Camera) && strlen(SCV_REMOTE_TOKEN) == 64) videoCameraReady = videoCameraBegin();
 
-  recBuffer = static_cast<int16_t*>(ps_malloc(kMaxSamples * sizeof(int16_t)));
-  prefs.begin("dsv", false);
-  loadSettings();
-  sizeFaceForSubtitles();
+  // StackChanの顔を起動（別タスクで常時描画）。テキストは小さな吹き出しに出す。
+  avatar.init();
+  avatar.setSpeechFont(&fonts::lgfxJapanGothic_12);  // 少し大きめ（吹き出しはBalloon側で小さく）
   poseReset();
-  weatherArea = prefs.getString("weather_area", "");
+
+  if (scv_features::has(scv_features::Microphone)) recBuffer = static_cast<int16_t*>(ps_malloc(kMaxSamples * sizeof(int16_t)));
+  prefs.begin("dsv", false);
+  loadMicSettings();
+  loadScreenSettings();
+  loadBehavior();
+  loadUsageLedger();
+  loadSettings();
   loadPersonality();
+  loadConversation();
+  sdReady = SD.begin();
+  hardwareBegin(); hardwareTick(true);
+  loadMemory(); memoryTick();
   randomSeed(esp_random());  // 気まぐれ用の乱数を実機ごとにばらす
 
-  SPI.begin(36, 35, 37, 4);
-  sdReady = SD.begin(4, SPI, 25000000);
-  loadApiKeyFromCard();
-  memTrim();
-  WiFi.mode(WIFI_STA);
-  WiFi.persistent(false);
-  WiFi.setAutoReconnect(true);
-  WiFi.setSleep(false);
-  configTime(9 * 3600, 0, "ntp.nict.jp", "pool.ntp.org");
-  bool connected = joinWifi(prefs.getString("wifi_ssid", SCV_WIFI_SSID),
-                            prefs.getString("wifi_pass", SCV_WIFI_PASSWORD));
-  if (!openAiKey.length()) {
-    say("長押しでアプリ。AI会話には OpenAI キーを設定してね");
-  } else if (!recBuffer) {
-    say("ろくおんメモリがたりないよ");
-  } else if (connected) {
-    say("こんにちは！ タッチして話してね。長押しでアプリ。");
-  } else {
-    say("長押し → 会話の設定 → Wi-Fi せってい");
+  if (!configUsable()) {
+    showStatus("設定が必要です。build.shで生成してください。", TFT_RED);
+    return;
   }
+
+  showStatus("Wi-Fi接続中…");
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  WiFi.begin(SCV_WIFI_SSID, SCV_WIFI_PASSWORD);
+  remoteBegin();  // Wi-Fi接続に失敗した場合もBLEで操作・状態確認できる
+  videoBegin();
+  uint32_t deadline = millis() + 20000;
+  while (WiFi.status() != WL_CONNECTED && static_cast<int32_t>(deadline - millis()) > 0) delay(100);
+  if (WiFi.status() != WL_CONNECTED) {
+    showStatus("Wi-Fi接続に失敗", TFT_RED);
+    return;
+  }
+  // Core 3.3.8 can clear DNS callbacks outside the lwIP lock during HTTPS lookup
+  // (arduino-esp32 #13055). Give SNTP a resolved address so it has no pending DNS.
+  static String ntpAddress;
+  IPAddress ntp;
+  if (WiFi.hostByName("ntp.nict.jp", ntp) || WiFi.hostByName("pool.ntp.org", ntp)) {
+    ntpAddress = ntp.toString();
+    configTime(9 * 3600, 0, ntpAddress.c_str());  // JST。月次リセット判定用
+  }
+  Serial.printf("SCV_REMOTE_READY wifi=%s mdns=stackchan-voice.local\n", WiFi.localIP().toString().c_str());
+
+  if (scv_features::has(scv_features::Memory)) memTrim();
+  backendLocal = SCV_PREFER_LOCAL;  // 既定モード。実行中は上部タップで切替可。
+  say(behaviorSnapshot().voiceMode ?
+      (backendLocal ? "こんにちは（local）。タッチして はなしてね。ながおしで せってい。" :
+                      "こんにちは（cloud）。タッチして はなしてね。ながおしで せってい。") :
+      "こんにちは。ながおしで せっていを ひらくよ。");
 }
 
 void loop() {
   M5.update();
-  updateHeadTouch();
-  tickFocusTimer();
-  if (appPage != AppPage::Face) {
-    tickAppPage();
-    delay(5);
-    return;
-  }
-  displayTick();
-  proactiveTick();
-  bool canTalk = recBuffer && openAiKey.length() && WiFi.status() == WL_CONNECTED;
+  usageClockTick(); hardwareTick(); memoryTick();
+  behaviorTick(inMenu);
+  speechTick(inMenu || asleep);
+  micSettingsTick();
+  screenSettingsTick();
+  menuMicTick();
+  remoteChatTick();
+  autonomyTick();
 
   // 呼びかけ会話: 待機中は常時listen。声＋『スタックちゃん』で会話開始。
-  if (canTalk && handsFree && M5.Touch.getCount() == 0) {
+  if (scv_features::has(scv_features::LiveVoice) && behaviorSnapshot().voiceMode==2 && !inMenu && M5.Touch.getCount() == 0) {
     size_t s = recordUtterance(false);
-    if (s >= kSampleRate / 3) { processSamples(s, true); resetProactiveTimer(); }
+    if (s >= kSampleRate / 3) processSamples(s, true);
   }
 
   if (M5.Touch.getCount() > 0) {
+    const bool wasAsleep=asleep;
+    noteActivity(); behaviorTick(inMenu);
     auto detail = M5.Touch.getDetail();
 
-    // 画面を短タップ=話しかける / 長押し(700ms)=設定メニュー。
-    uint32_t pressStart = millis();
-    while (M5.Touch.getCount() > 0 && millis() - pressStart < 700) {
-      M5.update();
-      delay(10);
-    }
-    if (M5.Touch.getCount() > 0) {
-      openApps();
+    if (inMenu) {
+      // メニュー中: 触った項目を切替。「とじる」で保存して終了。
+      menuTouch(detail.x, detail.y);
     } else {
-      // 触った側へ顔を向けて話しかける。
-      g_listenGazeH = (160.0f - detail.x) / 160.0f * 0.6f;
-      if (canTalk) handleInteraction();
-      else say("OpenAI キー・Wi-Fi・ろくおんメモリを 確認してね");
+      // 画面を短タップ=話しかける / 長押し(700ms)=設定メニュー。
+      uint32_t pressStart = millis();
+      while (M5.Touch.getCount() > 0 && millis() - pressStart < 700) {
+        M5.update();
+        delay(10);
+      }
+      if (M5.Touch.getCount() > 0) {
+        inMenu = true;
+        menuPage = 0;
+        menuIndex = 0;
+        avatarFrameGate.pause();  // LCDや設定ロックを保持したままタスクを止めない
+        drawMenuPanel();
+      } else {
+        // 触った側へ顔を向けて話しかける。
+        g_listenGazeH = (160.0f - detail.x) / 160.0f * 0.6f;
+        if (wasAsleep) { poseReset(); say(""); }
+        else if (scv_features::has(scv_features::Microphone) && behaviorSnapshot().voiceMode) handleInteraction();
+        else { moodHappy(); say("ながおしで せっていを ひらけるよ。"); }
+      }
     }
 
     // 誤連打防止: 指を離すまで待つ
@@ -128,7 +169,6 @@ void loop() {
       M5.update();
       delay(10);
     }
-    resetProactiveTimer();
     delay(150);
   }
   delay(10);

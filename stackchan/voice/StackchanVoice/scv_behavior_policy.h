@@ -1,0 +1,38 @@
+#pragma once
+#include <cstdint>
+
+namespace scv_behavior {
+struct Settings {
+  uint16_t sleepEnabled = 1, sleepAfter = 180, dimPercent = 10;
+  uint16_t historyMode = 2;  // 0: this conversation only, 1: saved history, 2: history and memory
+  uint16_t voiceMode = 0;    // 0: off, 1: tap, 2: wake phrase
+  uint16_t autonomyMode = 0, autonomyInterval = 60;  // off, face, face and small neck motion
+};
+inline bool valid(const Settings& s) {
+  return s.sleepEnabled <= 1 &&
+         (s.sleepAfter == 30 || s.sleepAfter == 60 || s.sleepAfter == 180 || s.sleepAfter == 300 ||
+          s.sleepAfter == 600) &&
+         (s.dimPercent == 5 || s.dimPercent == 10 || s.dimPercent == 20 || s.dimPercent == 30) &&
+         s.historyMode <= 2 && s.voiceMode <= 2 && s.autonomyMode <= 2 &&
+         (s.autonomyInterval == 15 || s.autonomyInterval == 30 || s.autonomyInterval == 60 ||
+          s.autonomyInterval == 180 || s.autonomyInterval == 300);
+}
+inline bool idleExpired(uint32_t now, uint32_t activity, uint32_t seconds) {
+  return now - activity >= seconds * 1000;
+}
+inline bool stopAutonomy(uint32_t now, uint32_t started, bool paused, bool sleeping) {
+  return paused || sleeping || now - started >= 2500;
+}
+inline bool nearHome(float yaw, float pitch) { return yaw >= -12 && yaw <= 12 && pitch >= -3 && pitch <= 10; }
+inline int batteryEstimate(int millivolts) {
+  if (millivolts < 2500 || millivolts > 4500) return -1;
+  const int voltage[] = {3300, 3500, 3600, 3700, 3750, 3800, 3900, 4000, 4100, 4200};
+  const int percent[] = {0, 5, 10, 20, 35, 50, 65, 80, 90, 100};
+  if (millivolts <= voltage[0]) return 0;
+  for (int i = 1; i < 10; ++i)
+    if (millivolts <= voltage[i])
+      return percent[i - 1] +
+             (millivolts - voltage[i - 1]) * (percent[i] - percent[i - 1]) / (voltage[i] - voltage[i - 1]);
+  return 100;
+}
+}  // namespace scv_behavior

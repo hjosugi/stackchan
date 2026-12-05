@@ -2,58 +2,180 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)
 # shellcheck source=../../scripts/lib/common.sh
-source "$SCRIPT_DIR/../../scripts/lib/common.sh"
+source "$REPO_ROOT/scripts/lib/common.sh"
 
 require_command arduino-cli
+# shellcheck source=lock.sh
+source "$SCRIPT_DIR/lock.sh"
 configure_arduino_env
-umask 077
-
-source_sketch="$SCRIPT_DIR/StackchanVoice"
-sketch="$M5_REPO_ROOT/.local/generated/voice/StackchanVoice"
-build_dir="$M5_REPO_ROOT/.local/build/voice"
-
-case "${1:-}" in
-  --ci)
-    # CI は実機用ヘッダやビルドキャッシュを共有しない。
-    sketch="$M5_REPO_ROOT/.local/generated/voice-ci/StackchanVoice"
-    build_dir="$M5_REPO_ROOT/.local/build/voice-ci"
-    ;;
-  '') ;;
-  *) die "使用方法: $0 [--ci]" ;;
-esac
-mkdir -p "$sketch"
-cp "$source_sketch"/*.ino "$source_sketch"/scv_*.h "$sketch/"
-if [[ ${1:-} == --ci ]]; then
-  cp "$source_sketch/stackchan_voice_secrets.example.h" "$sketch/stackchan_voice_secrets.h"
+ci=false
+plugin_mask=''
+for argument in "$@"; do
+  case "$argument" in
+    --ci) ci=true ;;
+    --plugins=*) plugin_mask=${argument#--plugins=} ;;
+    *) die "使用方法: $0 [--ci] [--plugins=数値]" ;;
+  esac
+done
+if [[ -n $plugin_mask ]]; then
+  [[ $plugin_mask =~ ^[0-9]+$ ]] || die "プラグインの指定が不正です。"
+  plugin_mask=$(python3 "$SCRIPT_DIR/package-info.py" plugin-mask "$plugin_mask")
 else
-  # .env は実行せず、必要な値だけを読む。Wi-Fi は本体からも入力できる。
-  voice_env="$SCRIPT_DIR/.env"
-  api_key=$(env_get OPENAI_API_KEY "$M5_REPO_ROOT/.env")
-  [[ -z $api_key || $api_key =~ ^[A-Za-z0-9._-]+$ ]] || die "ルート .env の OPENAI_API_KEY を確認してください。"
-  ssid=$(env_get WIFI_SSID "$voice_env")
-  password=$(env_get WIFI_PASSWORD "$voice_env")
-  model=$(env_get OPENAI_MODEL "$voice_env")
-  budget=$(env_get MONTHLY_BUDGET_USD "$voice_env")
-  model=${model:-gpt-6.1-terra}
-  budget=${budget:-5}
-  [[ $model == gpt-6.1-terra || $model == gpt-4o-mini ]] || die "OPENAI_MODEL は gpt-6.1-terra / gpt-4o-mini から選択してください。"
-  [[ $budget =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "MONTHLY_BUDGET_USD が不正です。"
-  [[ $budget == *.* ]] || budget+=.0
-  escape_c() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
-
-  header=$(mktemp "$sketch/.secrets.XXXXXX")
-  trap 'rm -f -- "$header"' EXIT
-  {
-    printf '#pragma once\n'
-    printf '#define SCV_WIFI_SSID "%s"\n' "$(escape_c "$ssid")"
-    printf '#define SCV_WIFI_PASSWORD "%s"\n' "$(escape_c "$password")"
-    printf '#define SCV_OPENAI_KEY "%s"\n' "$api_key"
-    printf '#define SCV_OPENAI_MODEL "%s"\n' "$model"
-    printf '#define SCV_MONTHLY_BUDGET_USD %sf\n' "$budget"
-  } > "$header"
-  mv -- "$header" "$sketch/stackchan_voice_secrets.h"
+  plugin_mask=$(python3 "$SCRIPT_DIR/package-info.py" plugin-mask)
 fi
 
-arduino_cli compile --fqbn m5stack:esp32:m5stack_cores3 --build-path "$build_dir" --warnings all "$sketch"
+# 吹き出しを小さく/狭くする自前パッチをライブラリへ再適用する。
+# arduino-cli lib install（setup時）で純正へ戻るため、毎ビルドで上書きする。
+balloon_src="$SCRIPT_DIR/StackchanVoice/vendor/Balloon.h"
+balloon_dst="$REPO_ROOT/.local/arduino/user/libraries/M5Stack_Avatar/src/Balloon.h"
+if [[ -f $balloon_src && -f $balloon_dst ]] && ! cmp -s "$balloon_src" "$balloon_dst"; then
+  cp "$balloon_src" "$balloon_dst"
+  log "吹き出しパッチを適用しました: Balloon.h"
+fi
+
+python3 "$SCRIPT_DIR/patch-avatar.py" "$REPO_ROOT/.local/arduino/user/libraries/M5Stack_Avatar/src/Face.cpp"
+
+source_sketch="$SCRIPT_DIR/StackchanVoice"
+build_source="$REPO_ROOT/.local/generated/voice/StackchanVoice"
+build_dir="$REPO_ROOT/.local/build/voice"
+fqbn="m5stack:esp32:m5stack_cores3"
+
+if [[ $ci == true ]]; then
+  # CIは公開用の例ヘッダだけでコンパイル可否を確認する（実キー不要）。
+  sketch=$source_sketch
+  build_dir="$REPO_ROOT/.local/build/voice-ci"
+else
+  env_file="$SCRIPT_DIR/.env"
+  [[ -f $env_file ]] || die "$env_file がありません。.env.exampleをコピーし実値を設定してください。"
+
+  WIFI_SSID=''
+  WIFI_PASSWORD=''
+  DEEPSEEK_API=''
+  DEEPSEEK_HOST=api.deepseek.com
+  DEEPSEEK_MODEL=deepseek-chat
+  STT_API_KEY=''
+  STT_HOST=api.openai.com
+  STT_MODEL=whisper-1
+  MONTHLY_BUDGET_USD=5
+  PREFER_LOCAL=0
+  LOCAL_HOST=''
+  LOCAL_LLM_PORT=11434
+  LOCAL_LLM_MODEL=qwen2.5:3b
+  LOCAL_LLM_KEY=ollama
+  LOCAL_STT_PORT=8000
+  LOCAL_STT_MODEL=Systran/faster-whisper-small
+
+  line_number=0
+  while IFS= read -r line || [[ -n $line ]]; do
+    ((line_number += 1))
+    line=${line%$'\r'}
+    [[ -z $line || $line == \#* ]] && continue
+    [[ $line == *=* ]] || die "$env_file:$line_number はKEY=VALUE形式ではありません。"
+    key=${line%%=*}
+    value=${line#*=}
+    case "$key" in
+      WIFI_SSID | WIFI_PASSWORD | DEEPSEEK_API | DEEPSEEK_HOST | DEEPSEEK_MODEL | \
+        STT_API_KEY | STT_HOST | STT_MODEL | MONTHLY_BUDGET_USD | PREFER_LOCAL | \
+        LOCAL_HOST | LOCAL_LLM_PORT | LOCAL_LLM_MODEL | LOCAL_LLM_KEY | LOCAL_STT_PORT | \
+        LOCAL_STT_MODEL)
+        printf -v "$key" '%s' "$value"
+        ;;
+      *) die "$env_file:$line_number の未対応キー $key を拒否しました。" ;;
+    esac
+  done < "$env_file"
+
+  # .env.exampleの仮値は未設定として扱い、実機へ書き込まない。
+  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API STT_API_KEY; do
+    if [[ ${!key} == change-me || ${!key} =~ ^sk-x+$ ]]; then
+      printf -v "$key" '%s' ''
+    fi
+  done
+  [[ -n $WIFI_SSID && -n $WIFI_PASSWORD ]] ||
+    die "WIFI_SSID / WIFI_PASSWORD が空か仮値のままです。task setup:stackchan で設定してください。"
+  if [[ $PREFER_LOCAL != 1 ]]; then
+    (((plugin_mask & 16) == 0)) || [[ -n $DEEPSEEK_API ]] || die "AI会話にはDEEPSEEK_APIが必要です（仮値のままです）。task setup:stackchan で設定してください。"
+    (((plugin_mask & 1) == 0)) || [[ -n $STT_API_KEY ]] || die "本体の音声入力にはSTT_API_KEYが必要です。"
+  fi
+  [[ $DEEPSEEK_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "DEEPSEEK_HOST が不正です。"
+  [[ $STT_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "STT_HOST が不正です。"
+  [[ -z $LOCAL_HOST || $LOCAL_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "LOCAL_HOST が不正です。"
+  [[ $PREFER_LOCAL == 0 || $PREFER_LOCAL == 1 ]] || die "PREFER_LOCAL は0か1です。"
+  for p in "$LOCAL_LLM_PORT" "$LOCAL_STT_PORT"; do
+    if [[ ! $p =~ ^[0-9]+$ ]] || ((10#$p < 1 || 10#$p > 65535)); then
+      die "ポート番号が不正です: $p"
+    fi
+  done
+  [[ $MONTHLY_BUDGET_USD =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "MONTHLY_BUDGET_USD が不正です。"
+  # 整数なら小数点を補い、常に有効なfloatリテラルにする（5 -> 5.0, 5.5 -> 5.5）。
+  if [[ $MONTHLY_BUDGET_USD == *.* ]]; then
+    budget_literal=$MONTHLY_BUDGET_USD
+  else
+    budget_literal=$MONTHLY_BUDGET_USD.0
+  fi
+
+  escape_c() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+
+  mkdir -p "$build_source"
+  # スケッチ直下の .ino / .h（分割したモジュールヘッダを含む）を全部コピーする。
+  # vendor/ はライブラリへ別途あてるパッチなのでコピーしない（重複定義を避ける）。
+  cp "$source_sketch"/*.ino "$source_sketch"/*.h "$build_source/"
+  umask 077
+  # 本体とPCの通信専用鍵。再ビルドで変更せず、ブラウザーへも渡さない。
+  remote_token_file="$REPO_ROOT/.local/stackchan-remote-token"
+  if [[ ! -s $remote_token_file ]]; then
+    python3 -c 'import secrets; print(secrets.token_hex(32))' > "$remote_token_file"
+  fi
+  chmod 600 "$remote_token_file"
+  remote_token=$(< "$remote_token_file")
+  [[ $remote_token =~ ^[0-9a-f]{64}$ ]] || die "遠隔操作用tokenの形式が不正です。"
+  source_id=$(python3 "$SCRIPT_DIR/package-info.py" id "$plugin_mask")
+  firmware_version=$(< "$SCRIPT_DIR/VERSION")
+  {
+    printf '#pragma once\n'
+    printf '#define SCV_BUILD_ID "%s"\n' "$source_id"
+    printf '#define SCV_FIRMWARE_VERSION "%s"\n' "$firmware_version"
+    printf '#define SCV_REMOTE_TOKEN "%s"\n' "$remote_token"
+    printf '#define SCV_WIFI_SSID "%s"\n' "$(escape_c "$WIFI_SSID")"
+    printf '#define SCV_WIFI_PASSWORD "%s"\n' "$(escape_c "$WIFI_PASSWORD")"
+    printf '#define SCV_CLOUD_LLM_HOST "%s"\n' "$(escape_c "$DEEPSEEK_HOST")"
+    printf '#define SCV_CLOUD_LLM_PORT 443\n'
+    printf '#define SCV_CLOUD_LLM_PATH "/chat/completions"\n'
+    printf '#define SCV_CLOUD_LLM_KEY "%s"\n' "$(escape_c "$DEEPSEEK_API")"
+    printf '#define SCV_CLOUD_LLM_MODEL "%s"\n' "$(escape_c "$DEEPSEEK_MODEL")"
+    printf '#define SCV_CLOUD_STT_HOST "%s"\n' "$(escape_c "$STT_HOST")"
+    printf '#define SCV_CLOUD_STT_PORT 443\n'
+    printf '#define SCV_CLOUD_STT_PATH "/v1/audio/transcriptions"\n'
+    printf '#define SCV_CLOUD_STT_KEY "%s"\n' "$(escape_c "$STT_API_KEY")"
+    printf '#define SCV_CLOUD_STT_MODEL "%s"\n' "$(escape_c "$STT_MODEL")"
+    printf '#define SCV_LOCAL_HOST "%s"\n' "$(escape_c "$LOCAL_HOST")"
+    printf '#define SCV_LOCAL_LLM_PORT %s\n' "$((10#$LOCAL_LLM_PORT))"
+    printf '#define SCV_LOCAL_LLM_PATH "/v1/chat/completions"\n'
+    printf '#define SCV_LOCAL_LLM_KEY "%s"\n' "$(escape_c "$LOCAL_LLM_KEY")"
+    printf '#define SCV_LOCAL_LLM_MODEL "%s"\n' "$(escape_c "$LOCAL_LLM_MODEL")"
+    printf '#define SCV_LOCAL_STT_PORT %s\n' "$((10#$LOCAL_STT_PORT))"
+    printf '#define SCV_LOCAL_STT_PATH "/v1/audio/transcriptions"\n'
+    printf '#define SCV_LOCAL_STT_KEY ""\n'
+    printf '#define SCV_LOCAL_STT_MODEL "%s"\n' "$(escape_c "$LOCAL_STT_MODEL")"
+    printf '#define SCV_PREFER_LOCAL %s\n' "$PREFER_LOCAL"
+    printf '#define SCV_MONTHLY_BUDGET_USD %s\n' "$budget_literal"
+  } > "$build_source/stackchan_voice_secrets.h"
+  sketch=$build_source
+fi
+
+log "StackChan音声版をビルドします（実機への書込みなし）。"
+# K151 has PSRAM. Keep the BLE host's buffers off the small internal heap shared
+# by Wi-Fi, camera DMA and task stacks. Apply to both NimBLE C and C++ sources.
+ble_flags="-include \"$source_sketch/scv_build_config.h\""
+arduino_cli compile \
+  --fqbn "$fqbn" \
+  --build-path "$build_dir" \
+  --build-property "compiler.c.extra_flags=$ble_flags" \
+  --build-property "compiler.cpp.extra_flags=-DSCV_PLUGIN_MASK=$plugin_mask $ble_flags" \
+  --warnings all \
+  "$sketch"
 log "ビルド完了: $build_dir"
+if [[ $ci != true ]]; then
+  python3 "$SCRIPT_DIR/package-info.py" built "$source_id" "$plugin_mask"
+fi

@@ -1,0 +1,106 @@
+#pragma once
+#include <atomic>
+#include <mutex>
+#include "scv_behavior_policy.h"
+
+namespace {
+std::mutex behaviorMutex;
+scv_behavior::Settings behaviorSettings;
+bool behaviorDirty = false, behaviorSaveFailed = false;
+uint32_t behaviorRevision = 0;
+std::atomic<uint32_t> humanActivity{0};
+std::atomic<bool> asleep{false}, sleepRequested{false}, autonomyPaused{true};
+uint8_t awakeBrightness = 128;
+uint32_t wakeConversationUntil = 0;
+scv_behavior::Settings behaviorSnapshot() {
+  std::lock_guard<std::mutex> guard(behaviorMutex);
+  return behaviorSettings;
+}
+void noteActivity() {
+  humanActivity = millis();
+  sleepRequested = false;
+  autonomyPaused = true;
+}
+void loadBehavior() {
+  scv_behavior::Settings value;
+  if (prefs.getBytesLength("behavior_v1") == sizeof(value))
+    prefs.getBytes("behavior_v1", &value, sizeof(value));
+  if (!scv_behavior::valid(value)) value = {};
+  if (!scv_features::has(scv_features::Microphone)) value.voiceMode = 0;
+  if (!scv_features::has(scv_features::LiveVoice) && value.voiceMode == 2) value.voiceMode = 0;
+  if (!scv_features::has(scv_features::Autonomy)) value.autonomyMode = 0;
+  if (!scv_features::has(scv_features::Motion) && value.autonomyMode == 2) value.autonomyMode = 1;
+  if (!scv_features::has(scv_features::Memory) && value.historyMode == 2)
+    value.historyMode = scv_features::has(scv_features::History) ? 1 : 0;
+  if (!scv_features::has(scv_features::History) && value.historyMode == 1) value.historyMode = 0;
+  behaviorSettings = value;
+  awakeBrightness = M5.Display.getBrightness();
+  noteActivity();
+  // A saved autonomous mode never starts movement on reboot without an explicit resume.
+  autonomyPaused = true;
+}
+bool updateBehavior(const scv_behavior::Settings& value) {
+  if (!scv_behavior::valid(value) || (value.voiceMode && !scv_features::has(scv_features::Microphone)) ||
+      (value.voiceMode == 2 && !scv_features::has(scv_features::LiveVoice)) ||
+      (value.autonomyMode && !scv_features::has(scv_features::Autonomy)) ||
+      (value.autonomyMode == 2 && !scv_features::has(scv_features::Motion)))
+    return false;
+  std::lock_guard<std::mutex> guard(behaviorMutex);
+  behaviorSettings = value;
+  behaviorDirty = true;
+  behaviorSaveFailed = false;
+  ++behaviorRevision;
+  noteActivity();
+  return true;
+}
+void behaviorJson(JsonObject out) {
+  std::lock_guard<std::mutex> guard(behaviorMutex);
+  const auto& s = behaviorSettings;
+  out["sleep_enabled"] = bool(s.sleepEnabled);
+  out["sleep_after_s"] = s.sleepAfter;
+  out["dim_percent"] = s.dimPercent;
+  out["history_mode"] = s.historyMode;
+  out["voice_mode"] = s.voiceMode;
+  out["autonomy_mode"] = s.autonomyMode;
+  out["autonomy_interval_s"] = s.autonomyInterval;
+  out["autonomy_paused"] = autonomyPaused.load();
+  out["asleep"] = asleep.load();
+  out["revision"] = behaviorRevision;
+  out["save_state"] = behaviorSaveFailed ? "error" : behaviorDirty ? "pending" : "saved";
+  out["brightness"] = M5.Display.getBrightness();
+}
+void behaviorTick(bool menuOpen) {
+  {
+    std::lock_guard<std::mutex> guard(behaviorMutex);
+    if (behaviorDirty) {
+      behaviorSaveFailed = prefs.putBytes("behavior_v1", &behaviorSettings, sizeof(behaviorSettings)) !=
+                           sizeof(behaviorSettings);
+      behaviorDirty = false;
+    }
+  }
+  const auto s = behaviorSnapshot();
+  if (!s.voiceMode && M5.Mic.isRunning()) M5.Mic.end();
+  bool shouldSleep =
+      !menuOpen && (sleepRequested ||
+                    (s.sleepEnabled && scv_behavior::idleExpired(millis(), humanActivity, s.sleepAfter)));
+  if (shouldSleep == asleep) return;
+  asleep = shouldSleep;
+  if (shouldSleep) {
+    autonomyPaused = true;
+    avatar.setExpression(Expression::Sleepy);
+    avatar.setIsAutoBlink(false);
+    avatar.setEyeOpenRatio(.15f);
+    avatarFrameGate.betweenFrames([&] {
+      avatar.setSpeechText("");
+      speechExpires = 0;
+    });
+    M5.Display.setBrightness(s.dimPercent * 255 / 100);
+  } else {
+    avatar.setIsAutoBlink(true);
+    avatar.setEyeOpenRatio(1);
+    avatar.setExpression(Expression::Neutral);
+    M5.Display.setBrightness(awakeBrightness);
+    poseReset();
+  }
+}
+}  // namespace

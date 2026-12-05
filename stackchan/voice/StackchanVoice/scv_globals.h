@@ -2,38 +2,38 @@
 
 namespace {
 
-// 録音設定。16kHz mono int16。最長約8秒。
+// 録音設定。16kHz mono int16。設定可能な最長20秒分を確保する。
 constexpr uint32_t kSampleRate = 16000;
-constexpr size_t kMaxSamples = kSampleRate * 8;
+constexpr size_t kMaxSamples = kSampleRate * 20;
 constexpr size_t kChunkSamples = 1600;  // 100ms
 
-constexpr float kPriceSttPerMin = 0.006f;  // whisper-1
-constexpr bool kTerra = std::string_view(SCV_OPENAI_MODEL) == "gpt-6.1-terra";
-constexpr int kResponseTokenLimit = 192;
+// 概算単価（USD/1M tokens, STTは USD/分）。改定があれば更新すること。
+constexpr float kPriceInPerM = 0.27f;
+constexpr float kPriceOutPerM = 1.10f;
+constexpr float kPriceSttPerMin = 0.006f;
+
+struct Endpoint {
+  bool tls;
+  const char* host;
+  uint16_t port;
+  const char* path;
+  const char* key;
+  const char* model;
+};
+
+const Endpoint kCloudLlm = {true, SCV_CLOUD_LLM_HOST, SCV_CLOUD_LLM_PORT, SCV_CLOUD_LLM_PATH,
+                            SCV_CLOUD_LLM_KEY, SCV_CLOUD_LLM_MODEL};
+const Endpoint kCloudStt = {true, SCV_CLOUD_STT_HOST, SCV_CLOUD_STT_PORT, SCV_CLOUD_STT_PATH,
+                            SCV_CLOUD_STT_KEY, SCV_CLOUD_STT_MODEL};
+const Endpoint kLocalLlm = {false, SCV_LOCAL_HOST, SCV_LOCAL_LLM_PORT, SCV_LOCAL_LLM_PATH,
+                            SCV_LOCAL_LLM_KEY, SCV_LOCAL_LLM_MODEL};
+const Endpoint kLocalStt = {false, SCV_LOCAL_HOST, SCV_LOCAL_STT_PORT, SCV_LOCAL_STT_PATH,
+                            SCV_LOCAL_STT_KEY, SCV_LOCAL_STT_MODEL};
 
 Preferences prefs;
+Avatar avatar;
+String speechBacking;  // Balloonはポインタ参照のため実体を保持する
 bool sdReady = false;
-String openAiKey = SCV_OPENAI_KEY;
-
-// 公開ビルドも自分のカードで利用できる。秘密は RAM だけに読み込む。
-void loadApiKeyFromCard() {
-  if (openAiKey.length() || !sdReady || !SD.exists("/openai.key")) return;
-  File file = SD.open("/openai.key", FILE_READ);
-  if (!file || file.isDirectory() || file.size() > 514) return;
-  String value;
-  const size_t bytes = file.size();
-  for (size_t i = 0; i < bytes; ++i) {
-    int ch = file.read();
-    if (ch < 0 || ch == 0 || !value.concat(static_cast<char>(ch))) return;
-  }
-  value.trim();
-  if (!value.length() || value.length() > 512) return;
-  for (size_t i = 0; i < value.length(); ++i) {
-    char ch = value[i];
-    if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
-          (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-')) return;
-  }
-  openAiKey = value;
-}
+bool backendLocal = false;  // 選択中のバックエンド（true=local, false=cloud）
 
 }  // namespace

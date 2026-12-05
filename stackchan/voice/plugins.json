@@ -1,0 +1,13 @@
+[
+  {"id":"microphone","bit":0,"name":"タップして音声入力","description":"本体をタップして録音し、音声認識で会話する。","requires":["ai_chat"],"default":false},
+  {"id":"camera","bit":1,"name":"カメラ","description":"本体から見える映像を管理画面へ送る。","requires":[]},
+  {"id":"bluetooth","bit":2,"name":"Bluetooth接続","description":"PCからBLEで操作・設定する。映像にはWi-Fiを使う。","requires":[]},
+  {"id":"motion","bit":3,"name":"首の操作","description":"サーボ、ジョイスティック、正面復帰、通信断での停止。","requires":[]},
+  {"id":"ai_chat","bit":4,"name":"AI会話","description":"入力した文章をLLMへ送り、本体と管理画面に返事を表示する。","requires":[]},
+  {"id":"memory","bit":5,"name":"記憶","description":"会話から選んだ情報を本体に記憶し、重複や古い自動記憶を整理する。","requires":["ai_chat"]},
+  {"id":"answer_cache","bit":6,"name":"回答キャッシュ","description":"同じモデル・設定・会話文脈の回答をSDから再利用する。","requires":["ai_chat"]},
+  {"id":"history","bit":7,"name":"会話履歴","description":"直近4往復を会話に使う。保存するかどうかは設定で選べる。","requires":["ai_chat"]},
+  {"id":"prompt_cache","bit":8,"name":"プロンプトキャッシュ最適化","description":"共通の指示を先頭に固定し、API側のキャッシュ利用量を確認する。","requires":["ai_chat"]},
+  {"id":"autonomy","bit":9,"name":"自律動作","description":"待機中の顔の反応や、小さな首の動作。導入後に設定で有効にします。","requires":[],"default":false},
+  {"id":"live_voice","bit":10,"name":"ライブ音声会話","description":"本体で呼びかけを待ち、続けて音声で会話する。導入後に設定で有効にします。","requires":["microphone","ai_chat"],"default":false}
+]
