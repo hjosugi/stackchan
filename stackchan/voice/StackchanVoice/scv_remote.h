@@ -228,7 +228,12 @@ String remoteRequest(const char *body, size_t size) {
     } else if (op == "chat_status") {
       // Query only: never renews the servo deadman.
     } else if (op == "stop") {
-      noteActivity();
+      // The PC also sends stop by itself (page hidden, transport switch,
+      // update), so it is not human activity and must not wake a sleeping
+      // device. Interrupting a movement still pauses autonomy, so the neck
+      // cannot start moving again without an explicit resume.
+      if (remoteState.active)
+        autonomyPaused = true;
       remoteState.active = false;
       remoteState.stop = true;
       if (remoteState.ready)

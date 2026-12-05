@@ -5,7 +5,8 @@
 namespace {
 std::mutex videoMutex;
 uint8_t* videoFace = nullptr;
-enum class FrameState { Idle, Requested, Capturing, Ready };
+// Encoding: the HTTP task owns videoFace and the drawing task leaves it alone.
+enum class FrameState { Idle, Requested, Capturing, Ready, Encoding };
 FrameState videoFrameState = FrameState::Idle;
 int videoRows = 0;
 bool videoCameraReady = false;
@@ -64,10 +65,19 @@ esp_err_t videoRequest(httpd_req_t* request) {
       std::lock_guard<std::mutex> guard(videoMutex);
       if (videoFrameState == FrameState::Ready) break;
     }
-    std::lock_guard<std::mutex> guard(videoMutex);
-    if (videoFrameState == FrameState::Ready)
+    bool ready;
+    {
+      std::lock_guard<std::mutex> guard(videoMutex);
+      ready = videoFrameState == FrameState::Ready;
+      videoFrameState = ready ? FrameState::Encoding : FrameState::Idle;
+    }
+    if (ready) {
+      // Encode without the mutex: the drawing task takes it for every strip, so
+      // holding it here froze the face (and say()) for the whole JPEG encode.
       fmt2jpg(videoFace, 320 * 240 * 3, 320, 240, PIXFORMAT_RGB888, 80, &jpeg, &length);
-    videoFrameState = FrameState::Idle;
+      std::lock_guard<std::mutex> guard(videoMutex);
+      videoFrameState = FrameState::Idle;
+    }
   }
   if (!jpeg || !length) {
     free(jpeg);

@@ -97,16 +97,16 @@ void memoryTick() {
   memorySaveFailed = prefs.putString("memory_v2", serialized) != serialized.length();
   memoryDirty = false;
 }
-bool rememberFact(const String& key, const String& text, bool manual) {
-  if (!memoryLearning()) return false;
+// Returns why nothing was stored (Invalid, Full, Protected) so the caller can say so.
+scv_memory::Result rememberFact(const String& key, const String& text, bool manual) {
+  if (!memoryLearning()) return scv_memory::Result::Invalid;
   std::lock_guard<std::mutex> guard(memoryMutex);
   if (memoryStore.organize(memoryNow())) markMemoryChanged();
   const auto result = memoryStore.remember(key.c_str(), memoryClip(text).c_str(), manual, memoryNow());
-  if (result == scv_memory::Result::Invalid || result == scv_memory::Result::Full ||
-      result == scv_memory::Result::Protected)
-    return false;
-  markMemoryChanged();
-  return true;
+  if (result != scv_memory::Result::Invalid && result != scv_memory::Result::Full &&
+      result != scv_memory::Result::Protected)
+    markMemoryChanged();
+  return result;
 }
 bool forgetFact(uint32_t id) {
   std::lock_guard<std::mutex> guard(memoryMutex);
@@ -186,11 +186,13 @@ bool tryRemember(const String& question) {
   String fact = question;
   for (const char* word : {"おぼえて", "覚えて", "メモして", "めもして"}) fact.replace(word, "");
   fact.trim();
-  const bool remembered = rememberFact("manual:" + cacheDigest(fact).substring(0, 16), fact, true);
+  const auto result = rememberFact("manual:" + cacheDigest(fact).substring(0, 16), fact, true);
   memoryTick();
-  say(!remembered        ? "記憶がいっぱいです。設定の記憶から整理してね。"
-      : memorySaveFailed ? "覚えようとしたけれど、本体に保存できませんでした。"
-                         : "おぼえたよ！");
+  // Only a full store is "full": an empty request ("おぼえて" alone) has nothing to keep.
+  say(result == scv_memory::Result::Full      ? "記憶がいっぱいです。設定の記憶から整理してね。"
+      : result == scv_memory::Result::Invalid ? "おぼえる内容をいっしょに言ってね。"
+      : memorySaveFailed                      ? "覚えようとしたけれど、本体に保存できませんでした。"
+                                              : "おぼえたよ！");
   return true;
 }
 }  // namespace

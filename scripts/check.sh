@@ -100,6 +100,11 @@ python3 -m unittest discover -s "$M5_REPO_ROOT/pc/stackchan-sim/tests" -v
 uv run --project "$M5_REPO_ROOT/pc/stackchan-control" --frozen \
   python -m unittest discover -s "$M5_REPO_ROOT/pc/stackchan-control/tests" -v
 python3 "$M5_REPO_ROOT/stackchan/voice/package-info.py" plugin-mask > /dev/null
+# CI用の例ヘッダが古い版を名乗ると、CIビルドだけ版判定の結果が変わる。
+voice_version=$(< "$M5_REPO_ROOT/stackchan/voice/VERSION")
+grep -Fqx "#define SCV_FIRMWARE_VERSION \"$voice_version\"" \
+  "$M5_REPO_ROOT/stackchan/voice/StackchanVoice/stackchan_voice_secrets.example.h" ||
+  die "stackchan_voice_secrets.example.h の版が stackchan/voice/VERSION（$voice_version）と一致しません。"
 "$M5_REPO_ROOT/scripts/audit-public-tree.sh"
 mkdocs build --strict --config-file "$M5_REPO_ROOT/mkdocs.yml"
 git -C "$M5_REPO_ROOT" diff --check
