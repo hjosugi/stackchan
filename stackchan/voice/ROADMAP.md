@@ -36,4 +36,4 @@ issue代わりに残す。`gh issue create` で個別issue化してもよい。
   - 学習ログ（host `.local/memory/dsv-memory.jsonl`）を要約して個性へ反映
 
 - **自己学習データの活用**
-  host側に貯めた会話（`/memory`）を要約して端末へ還元、正規化質問のベクトル検索キャッシュ化。
+  host側に貯めた会話（`.local/memory/dsv-memory.jsonl`）を要約して端末へ還元、正規化質問のベクトル検索キャッシュ化。

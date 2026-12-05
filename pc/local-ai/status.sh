@@ -25,7 +25,8 @@ lan_ip=${lan_ip:-127.0.0.1}
 ok=0
 ng=0
 
-# $1=ラベル $2=URL （200系で疎通OK）
+# $1=ラベル $2=URL （200系で疎通OK）。失敗時は非0を返すので、
+# 結果で分岐しない呼び出しは `|| true` を付ける（set -e で止めない）。
 probe() {
   local label=$1 url=$2
   if curl -fsS --max-time 5 "$url" > /dev/null 2>&1; then
@@ -35,7 +36,7 @@ probe() {
   fi
   warn "NG  $label  ($url)"
   ng=$((ng + 1))
-  return 0
+  return 1
 }
 
 log "== 完全ローカルAI 状態確認 (端末が繋ぐ LOCAL_HOST=$lan_ip) =="
@@ -56,7 +57,7 @@ elif curl -fsS --max-time 5 "http://127.0.0.1:$llm_port/api/tags" > /dev/null 2>
 fi
 
 # STT: faster-whisper OpenAI互換サーバの /health。
-probe "STT (faster-whisper)" "http://$lan_ip:$stt_port/health"
+probe "STT (faster-whisper)" "http://$lan_ip:$stt_port/health" || true
 
 log ""
 if ((ng == 0)); then
