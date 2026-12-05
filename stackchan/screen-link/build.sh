@@ -62,7 +62,8 @@ M5_STACKCHAN_BUILD_DIR=$build_dir \
   "$REPO_ROOT/scripts/build-stackchan-factory.sh"
 
 grep -Fqx "CONFIG_STACKCHAN_SERVER_URL=\"$SCREEN_LINK_SERVER_URL\"" "$build_dir/sdkconfig" || die "PC relay URLが生成sdkconfigへ反映されていません。"
-grep -q '^CONFIG_SCREEN_LINK_AUTH_TOKEN=' "$build_dir/sdkconfig" || die "画面リンクtoken設定が生成sdkconfigへ反映されていません。"
+# 値まで照合する。項目があるだけでは、以前のtokenや上流の仮値が残っていても通ってしまう。
+grep -Fqx "CONFIG_SCREEN_LINK_AUTH_TOKEN=\"$SCREEN_LINK_TOKEN\"" "$build_dir/sdkconfig" || die "画面リンクtokenが生成sdkconfigへ反映されていません。"
 nm_path=$(find "$REPO_ROOT/.local/espressif/tools/xtensa-esp-elf" -type f -name 'xtensa-esp32s3-elf-nm' -perm -u+x -print -quit)
 [[ -n $nm_path ]] || die "ESP32-S3 nmが見つかりません。"
 "$nm_path" -C "$build_dir/stack-chan.elf" | grep -E ' [Tt] secret_logic::generate_auth_token' > /dev/null ||

@@ -75,6 +75,10 @@ if [[ -n ${M5_STACKCHAN_EXTRA_COMPONENT_DIRS:-} ]]; then
   idf_extra_args+=("-D" "EXTRA_COMPONENT_DIRS=$M5_STACKCHAN_EXTRA_COMPONENT_DIRS")
 fi
 
+# ESP-IDFは既存のsdkconfigにない項目へだけdefaultsを適用する。defaults側の変更
+# （URLやtokenの差し替え）を確実に反映するため、毎回defaultsから作り直す。
+rm -f -- "$sdkconfig"
+
 log "StackChan公式ファームウェア $STACKCHAN_FIRMWARE_VERSION を日本語設定でビルドします。"
 (
   cd "$firmware_root"
