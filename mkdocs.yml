@@ -1,0 +1,36 @@
+site_name: StackChanAKFM 説明書
+site_description: StackChanAKFMのファームウェア、管理画面、安全な書き込み、復旧方法
+repo_url: https://github.com/hjosugi/stackchan
+repo_name: hjosugi/stackchan
+
+docs_dir: docs
+site_dir: .local/site
+
+theme:
+  name: mkdocs
+  locale: ja
+  navigation_depth: 3
+  highlightjs: true
+  hljs_languages:
+    - bash
+    - cpp
+    - yaml
+
+plugins:
+  - search:
+      lang: ja
+      indexing: full
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+
+extra_css:
+  - stylesheets/extra.css
+
+validation:
+  links:
+    not_found: info
+    anchors: warn
+    unrecognized_links: warn
