@@ -300,3 +300,13 @@ require_port_access() {
   [[ -r $resolved_port && -w $resolved_port ]] || die "$resolved_port を読み書きできません。./scripts/grant-port-access.sh を実行してください。"
   printf '%s\n' "$resolved_port"
 }
+
+assert_exact_git_checkout() {
+  local directory=$1
+  local expected_commit=$2
+  local actual_commit
+
+  [[ -d $directory/.git ]] || die "Git checkoutが見つかりません: $directory"
+  actual_commit=$(git -C "$directory" rev-parse HEAD)
+  [[ $actual_commit == "$expected_commit" ]] || die "$directory のHEADが固定値と一致しません: $actual_commit"
+}

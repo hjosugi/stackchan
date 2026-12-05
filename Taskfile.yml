@@ -7,10 +7,27 @@ tasks:
       - task --list
     silent: true
 
+  check:
+    desc: 静的検査、秘密情報監査、単体テストを実行する（実機操作なし）
+    cmds:
+      - ./scripts/check.sh
+
   security:secrets:
     desc: Git の公開対象と履歴を Gitleaks で検査する
     cmds:
       - ./scripts/scan-secrets.sh
+
+  setup:stackchan:
+    desc: StackChanAKFMの設定（Wi-Fi・APIキー・予算・local）を対話で入力する
+    aliases: [setup:wizard]
+    cmds:
+      - ./scripts/setup-wizard.sh
+
+  wifi:capture:
+    desc: いまPCが使用中のWi-Fiを stackchan/voice/.env へ取り込む（実行前に確認）
+    aliases: [wifi]
+    cmds:
+      - ./scripts/capture-wifi.sh
 
   device:detect:
     desc: USB属性だけを読み、対応デバイス候補を表示する
@@ -45,6 +62,16 @@ tasks:
     aliases: [grant, device:grant]
     cmds:
       - ./scripts/grant-port-access.sh
+
+  device:grant:persist:
+    desc: "安全案内のみ。永続ACL(udevルール)導入は device:grant:persist:run"
+    cmds:
+      - ./scripts/install-udev-rule.sh
+
+  device:grant:persist:run:
+    desc: "実行: udev永続ルールを配置し以後 task grant を不要にする（pkexec）"
+    cmds:
+      - ./scripts/install-udev-rule.sh --install
 
   device:backup:
     desc: "安全案内のみ。実行は scripts/backup-flash.sh --allow-reset"
@@ -83,7 +110,7 @@ tasks:
       - ./scripts/setup.sh
 
   stackchan:build:
-    desc: StackChan音声ファームを実キーでビルドする（Flashなし）
+    desc: StackChanAKFMを実キーでビルドする（Flashなし）
     cmds:
       - ./stackchan/voice/build.sh
 
@@ -98,49 +125,93 @@ tasks:
       - ./stackchan/voice/flash.sh
 
   stackchan:flash:run:
-    desc: "実行: StackChanへ書き込む（全Flashバックアップmarkerが必要）。"
+    desc: "実行: StackChanAKFMを書き込む（全Flashバックアップmarkerが必要）"
     cmds:
       - ./stackchan/voice/flash.sh --allow-flash --replace-factory-firmware
 
   stackchan:flash:i:
-    desc: "対話実行: 確認してから書き込む（バックアップ不可時。復旧はM5Burner前提）。"
+    desc: "対話実行: 確認してから書き込む（バックアップ不可時。復旧はM5Burner前提）"
     cmds:
       - ./stackchan/voice/flash.sh --interactive --allow-flash --replace-factory-firmware --official-recovery-ready
 
-  stackchan:chat:
-    desc: host側でStackChanとテキスト会話する（OpenAI API経由）
+  stackchan:control:
+    desc: PC管理画面を起動（会話、顔・カメラ、Wi-Fi / Bluetooth切替、首の操作）
+    aliases: [control]
     cmds:
-      - python pc/stackchan-sim/sim.py --chat
+      - ./pc/stackchan-control/run.sh --tailscale
+
+  stackchan:control:test:
+    desc: 遠隔操作の入力検証・通信切替・API保護を検証する（実機操作なし）
+    cmds:
+      - uv run --project pc/stackchan-control --frozen python -m unittest discover -s pc/stackchan-control/tests -v
+      - node --check pc/stackchan-control/static/app.js
+
+  stackchan:control:browser:test:
+    desc: 管理画面をブラウザーで検証（Playwrightが必要、実機への操作なし）
+    cmds:
+      - node pc/stackchan-control/tests/browser.cjs
+
+  stackchan:launcher:
+    desc: 管理画面のランチャーを開く（Linux）
+    cmds:
+      - ./pc/stackchan-control/launch.sh
+
+  stackchan:local:up:
+    desc: PC側のローカルAIを起動（音声認識は -- --voice で追加）
+    cmds:
+      - ./pc/local-ai/up.sh {{.CLI_ARGS}}
+
+  stackchan:local:status:
+    desc: 完全ローカルAI（Ollama/STT）の稼働状態を確認する
+    cmds:
+      - ./pc/local-ai/status.sh
+
+  stackchan:local:dev:
+    desc: 開発モード。ローカルAI(STT+Ollama)をフォアグラウンドで起動（Ctrl-Cで停止）
+    cmds:
+      - ./pc/local-ai/dev.sh
+
+  stackchan:local:host:
+    desc: このPCのLAN IPをLOCAL_HOSTとして取り込む（実行前に確認）
+    cmds:
+      - ./scripts/set-local-host.sh
+
+  stackchan:chat:
+    desc: host側でStackChanとテキスト会話する（ローカルLLM経由）
+    cmds:
+      - python3 pc/stackchan-sim/sim.py --chat
 
   stackchan:sim:
     desc: 実機なしでStackChanの顔ミニ窓を出してチャットする（シミュレータ・e2e用）
     cmds:
-      - python pc/stackchan-sim/sim.py --gui
+      - python3 pc/stackchan-sim/sim.py --gui
 
-  mcp:setup:
-    desc: PC ブリッジの依存をロックファイルから導入する
-    dir: pc/stackchan-mcp
-    method: timestamp
-    sources: [package.json, package-lock.json]
-    generates: [node_modules/.package-lock.json]
+  stackchan:fetch:
+    desc: StackChan公式ソースを固定commitで取得する
     cmds:
-      - npm ci --ignore-scripts --no-fund --no-audit
+      - ./scripts/fetch-stackchan.sh
 
-  mod:build:
-    desc: 集中・休憩 MOD を作成する（Moddable SDK 10.1.0 の xsc, xsl が必要）
+  stackchan:factory:setup:
+    desc: 固定版ESP-IDFとStackChan公式ソースを導入する
     cmds:
-      - node stackchan/mods/desk/build.mjs
+      - ./scripts/setup-stackchan-factory.sh
 
-  check:
-    deps: [mcp:setup]
-    desc: 字幕、実機設定、シミュレータ、秘密情報を検査する
+  stackchan:factory:build:
+    desc: StackChan公式ファームを日本語設定でビルドする（Flashなし）
     cmds:
-      - mkdir -p .local/tests
-      - c++ -std=c++17 -Wall -Wextra -pedantic tests/test-stackchan-subtitles.cpp -o .local/tests/subtitles
-      - .local/tests/subtitles
-      - ./tests/test-common.sh
-      - python3 -m unittest discover -s pc/stackchan-sim/tests
-      - npm --prefix pc/stackchan-mcp run check
-      - npm --prefix pc/stackchan-mcp test
-      - node --test stackchan/mods/desk/test.mjs
-      - ./scripts/scan-secrets.sh
+      - ./scripts/build-stackchan-factory.sh
+
+  stackchan:community:install:
+    desc: "安全案内のみ。実行は scripts/install-community-stackchan.sh --allow-flash --replace-factory-firmware"
+    cmds:
+      - ./scripts/install-community-stackchan.sh
+
+  stackchan:screen-link:build:
+    desc: 公式ファームにPC画面リンクを足してビルドする（Flashなし）
+    cmds:
+      - ./stackchan/screen-link/build.sh
+
+  stackchan:screen-link:ci:
+    desc: 公開用の仮値でPC画面リンク版を検証する（Flashなし）
+    cmds:
+      - ./stackchan/screen-link/build.sh --ci

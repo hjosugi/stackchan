@@ -22,24 +22,49 @@
           default = pkgs.mkShell {
             packages = with pkgs; [
               acl
+              actionlint
               arduino-cli.pureGoPkg
               coreutils
+              curl
               esptool
+              findutils
               git
               gitleaks
+              gnugrep
               go-task
+              jq
               nodejs_24
-              (python3.withPackages (ps: [ ps.markdown ]))
+              ollama
+              (python3.withPackages (ps: [
+                ps.markdown
+                ps.mkdocs
+                ps.pyyaml
+              ]))
               ripgrep
               rtk
               shellcheck
               shfmt
+              unzip
               usbutils
+              uv
+
+              # 公式ファーム（ESP-IDF）の再現ビルド用。
+              bison
+              ccache
+              cmake
+              dfu-util
+              flex
+              gperf
+              libffi
+              libusb1
+              ninja
+              openssl
+              pkg-config
             ];
 
             shellHook = ''
               export M5STACK_DEV_SHELL=1
-              echo "M5Stack開発環境: task device:detect / task arduino:setup / task stackchan:build"
+              echo "StackChan開発環境: task setup:stackchan / task stackchan:build / task stackchan:control"
             '';
           };
         }
