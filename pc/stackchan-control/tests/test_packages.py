@@ -14,11 +14,19 @@ import packages
 
 
 def running(pid):
-    path = Path(f'/proc/{pid}/stat')
-    return path.exists() and path.read_text().split()[2] != 'Z'
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().split()[2] != 'Z'
+    except (FileNotFoundError, ProcessLookupError):
+        return False
 
 
 class PackageTests(unittest.IsolatedAsyncioTestCase):
+    async def assert_process_stopped(self, pid):
+        # The group has received the signal, but the kernel may still be exiting the child.
+        async with asyncio.timeout(1):
+            while running(pid):
+                await asyncio.sleep(.01)
+
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
@@ -133,7 +141,7 @@ class PackageTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-        self.assertFalse(running(child))
+        await self.assert_process_stopped(child)
 
     async def test_oversized_output_stops_the_process_and_log_redacts_secrets(self):
         manager = packages.Packages(self.controller)
@@ -148,7 +156,7 @@ class PackageTests(unittest.IsolatedAsyncioTestCase):
             code = 'import os,sys,time; open(sys.argv[1],"w").write(str(os.getpid())); print("x"*2097152,flush=True); time.sleep(60)'
             with self.assertRaises(ValueError):
                 await asyncio.wait_for(manager.execute([sys.executable, '-c', code, str(pidfile)]), 5)
-            self.assertFalse(running(int(pidfile.read_text())))
+            await self.assert_process_stopped(int(pidfile.read_text()))
 
     async def test_connected_unversioned_device_does_not_use_stale_install_receipt(self):
         # The local receipt is history; a different connected firmware is authoritative.
