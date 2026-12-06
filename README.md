@@ -2,7 +2,7 @@
 
 M5StackChan K151（CoreS3）用の自作ファームウェア AKFW と、PC の管理画面、安全に書き込むための手順をまとめたリポジトリです。M5Stack 全般の開発環境と Cardputer は [hjosugi/m5stack](https://github.com/hjosugi/m5stack) に分けています。
 
-AKFW 0.6.0 は本体に顔を表示し、PC やスマートフォンから文字で会話します。返事は DeepSeek、OpenAI (GPT)、OpenCode Go の LLM から受け取り、本体の吹き出しと管理画面に表示します。標準構成では本体のマイクを使いません。音声入力、ライブ音声会話、自律動作は管理画面で選んでから追加します。本体マイクの音声認識先は会話先と別に選べます。たとえば、OpenCode Go で会話しながら、Deepgram や LAN の Whisper で文字起こしできます。
+AKFW 0.7.0 は本体に顔を表示し、PC やスマートフォンから文字で会話します。返事は DeepSeek、OpenAI (GPT)、OpenCode Go の LLM から受け取り、本体の吹き出しと管理画面に表示します。標準構成では本体のマイクを使いません。音声入力、ライブ音声会話、自律動作は管理画面で選んでから追加します。本体マイクの音声認識先は会話先と別に選べます。たとえば、OpenCode Go で会話しながら、Deepgram や LAN の Whisper で文字起こしできます。
 
 | やりたいこと | 読む場所 |
 | --- | --- |
