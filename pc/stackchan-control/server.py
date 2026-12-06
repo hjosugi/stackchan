@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 
@@ -374,19 +375,48 @@ def create_app(controller, public_hosts=()):
             command = data | {'op': 'behavior_config'}
         return web.json_response(await controller.command(command))
 
+    memory_page = {}
+
     async def memory(request):
         if request.method == 'POST':
+            memory_page.clear()
             data = await request.json()
-            if not isinstance(data, dict) or data.get('action') not in ('delete', 'organize'):
+            if not isinstance(data, dict) or data.get('action') not in ('delete', 'organize', 'config'):
                 raise ValueError('記憶の操作を選んでください。')
-            command = {'op': 'memory_delete', 'entry_id': data.get('entry_id')} if data['action'] == 'delete' else {'op': 'memory_organize'}
+            if data['action'] == 'delete':
+                command = {'op': 'memory_delete', 'entry_id': data.get('entry_id')}
+            elif data['action'] == 'organize':
+                command = {'op': 'memory_organize'}
+            else:
+                command = {'op': 'memory_config', 'organize_mode': data.get('organize_mode')}
             return web.json_response(await controller.command(command))
-        first = await controller.command({'op': 'memory', 'index': 0})
-        entries = [first] if first.get('count') else []
-        for index in range(1, min(first.get('count', 0), 8)):
-            entries.append(await controller.command({'op': 'memory', 'index': index}))
-        return web.json_response({'capacity': first.get('capacity', 8), 'save_state': first.get('save_state'),
-                                  'entries': [{key: entry.get(key) for key in ('entry_id', 'key', 'text', 'manual', 'updated', 'mentions')} for entry in entries]})
+        try:
+            offset = max(0, int(request.query.get('offset', '0')))
+        except ValueError:
+            raise ValueError('記憶の表示位置が不正です。') from None
+        try:
+            summary = await controller.command({'op': 'memory_summary'})
+            state = await controller.command({'op': 'brain'})
+        except DeviceRefused:
+            # Firmware before 0.6 keeps at most 8 memories and has no learned parameters.
+            first = await controller.command({'op': 'memory', 'index': 0})
+            summary = {key: first.get(key) for key in ('count', 'capacity', 'save_state')} | {'available': True}
+            state = None
+        count = summary.get('count') or 0
+        offset = min(offset, max(count - 1, 0)) // MEMORY_PAGE * MEMORY_PAGE
+        # The page polls every few seconds: read entries again only when the device's memory changed.
+        page_key = (controller.transport, summary.get('revision'), count, offset)
+        if memory_page.get('key') != page_key or time.monotonic() - memory_page.get('at', 0) > 60:
+            entries = []
+            for index in range(offset, min(count, offset + MEMORY_PAGE)):
+                entry = await controller.command({'op': 'memory', 'index': index})
+                if entry.get('entry_id'):
+                    entries.append({key: entry.get(key) for key in MEMORY_FIELDS})
+            memory_page.update(key=page_key, at=time.monotonic(), entries=entries)
+        entries = memory_page['entries']
+        return web.json_response({key: summary.get(key) for key in MEMORY_SUMMARY} | {
+            'offset': offset, 'page': MEMORY_PAGE, 'entries': entries,
+            'self': {key: state.get(key) for key in BRAIN_FIELDS} if state else None})
 
     async def history(request):
         first = await controller.command({'op': 'history', 'index': 0})
@@ -497,6 +527,13 @@ def create_app(controller, public_hosts=()):
     app.on_cleanup.append(cleanup)
     app.on_startup.append(startup)
     return app
+
+
+MEMORY_PAGE = 20
+MEMORY_FIELDS = ('entry_id', 'key', 'text', 'kind', 'manual', 'updated', 'mentions', 'importance', 'strength',
+                 'valence', 'liking')
+MEMORY_SUMMARY = ('available', 'count', 'capacity', 'percent', 'organize_mode', 'organize_needed', 'save_state')
+BRAIN_FIELDS = ('mood', 'energy', 'curiosity', 'expected_reward', 'learning_rate', 'rewards', 'salience', 'kind_bias')
 
 
 def tailscale_self():

@@ -108,11 +108,10 @@ void setup() {
   loadBehavior();
   loadUsageLedger();
   loadSettings();
-  loadPersonality();
   loadConversation();
   sdReady = SD.begin();
   hardwareBegin(); hardwareTick(true);
-  loadMemory(); memoryTick();
+  loadMemory(); memoryTick();  // 長期記憶と、きぶんなど自分のパラメーター
   randomSeed(esp_random());  // 気まぐれ用の乱数を実機ごとにばらす
 
   if (!configUsable()) {
@@ -150,7 +149,7 @@ void setup() {
 
 void loop() {
   M5.update();
-  wifiTick(); usageClockTick(); hardwareTick(); memoryTick();
+  wifiTick(); usageClockTick(); hardwareTick(); memoryTick(); memoryNoticeTick(inMenu || asleep);
   behaviorTick(inMenu);
   speechTick(inMenu || asleep);
   micSettingsTick();

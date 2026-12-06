@@ -134,10 +134,22 @@
       </section>
       <section class="remote-info" aria-labelledby="memory-title">
         <h2 id="memory-title">覚えていること</h2>
-        <p class="hint">自動で覚えた内容は最終更新から60日間、「覚えて」と頼んだ内容は削除するまで残ります。</p>
-        <fieldset id="memory-fields" disabled><legend class="sr-only">記憶の確認と整理</legend><ul id="memory-list" class="memory-list"></ul><button class="pure-button" id="memory-organize" type="button">今すぐ記憶を整理する</button></fieldset>
+        <p class="hint">会話から覚えた記憶は、思い出すほど強くなり、思い出さないと少しずつ薄れます。うれしかったこと・驚いたこと・新しい話は強く残ります。「覚えて」と頼んだ内容は削除するまで残ります。</p>
+        <fieldset id="memory-fields" disabled><legend class="sr-only">記憶の確認と整理</legend>
+          <p id="memory-usage"></p>
+          <label for="memory-organize-mode">記憶が75%をこえたら</label>
+          <select id="memory-organize-mode"><option value="0">本体が自分で整理する（60%まで）</option><option value="1">整理するか確認する</option></select>
+          <ul id="memory-list" class="memory-list"></ul>
+          <div class="actions"><button class="pure-button" id="memory-newer" type="button">新しい記憶へ</button><button class="pure-button" id="memory-older" type="button">古い記憶へ</button></div>
+          <button class="pure-button" id="memory-organize" type="button">今すぐ記憶を整理する</button>
+        </fieldset>
         <p id="memory-state" class="hint" role="status">本体の接続待ち</p>
         <p class="hint">記憶を削除しても、会話履歴とSDのログは残ります。</p>
+      </section>
+      <section class="remote-info" aria-labelledby="self-title">
+        <h2 id="self-title">StackChan のいまの状態</h2>
+        <p class="hint">相手の反応から、本体が自分で少しずつ変えている値です。</p>
+        <dl id="self-state" class="device-info"></dl>
       </section>
       <section class="remote-info" aria-labelledby="microphone-title">
         <h2 id="microphone-title">本体のマイク</h2>

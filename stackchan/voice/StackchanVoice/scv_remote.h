@@ -139,9 +139,13 @@ String remoteRequest(const char *body, size_t size) {
       }
     } else if (op == "assistant_settings") {
       // Read only.
-    } else if (op == "memory" || op == "memory_delete" || op == "memory_organize") {
+    } else if (op == "memory" || op == "memory_delete" || op == "memory_organize" || op == "memory_summary" ||
+               op == "memory_config" || op == "brain") {
       if (!scv_features::has(scv_features::Memory))
         error = "feature_not_installed";
+      else if (op == "memory_config" &&
+               (!input["organize_mode"].is<unsigned>() || !setOrganizeMode(input["organize_mode"].as<unsigned>())))
+        error = "invalid_organize_mode";
       else if (op == "memory" &&
                (!input["index"].is<unsigned>() ||
                 input["index"].as<unsigned>() >= scv_memory::Capacity))
@@ -322,6 +326,10 @@ String remoteRequest(const char *body, size_t size) {
       } else if (op == "history")
         conversationJson(output.as<JsonObject>(),
                          input["index"].as<unsigned>());
+      else if (op == "memory_summary" || op == "memory_config")
+        memorySummaryJson(output.as<JsonObject>());
+      else if (op == "brain")
+        brainJson(output.as<JsonObject>());
       else if (op == "memory" || op == "memory_delete" ||
                op == "memory_organize")
         memoryJson(output.as<JsonObject>(), input["index"] | 0u);

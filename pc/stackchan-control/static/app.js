@@ -638,20 +638,41 @@ function updateMemoryControls() {
   $('memory-fields').disabled=!connected || switching || memoryBusy || !hasPlugin(5);
   if(connected && !hasPlugin(5))$('memory-state').textContent='記憶プラグインは未導入です。ランチャーで追加できます。';
 }
+const memoryKinds={fact:'本人のこと',habit:'習慣',preference:'好み',event:'できごと',feeling:'自分の気持ち'};
+let memoryOffset=0, memoryPage=20, memoryCount=0;
+function renderSelf(self) {
+  const rows=self?[
+    ['きぶん',`${self.mood>40?'ごきげん':self.mood<-40?'ちょっと ふきげん':'ふつう'}（${self.mood}）`],
+    ['テンション',`${self.energy} / 100`],['こうきしん',`${self.curiosity} / 100`],
+    ['期待している反応',`${self.expected_reward}（-100〜100）`],
+    ['学習の速さ',`${self.learning_rate} / 100（予想が外れるほど速く学ぶ）`],
+    ['強く覚える手がかり',`感情 ${self.salience[0]}・新しさ ${self.salience[1]}・驚き ${self.salience[2]}`],
+    ['記憶の種類ごとの残しやすさ',['本人のこと','習慣','好み','できごと','自分の気持ち'].map((name,i)=>`${name} ${self.kind_bias[i]}`).join('・')],
+    ['反応から学んだ回数',`${self.rewards}回`]]:[['状態','本体を0.6以降に更新すると表示します。']];
+  $('self-state').replaceChildren(...rows.map(([term,value])=>{const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=term;dd.textContent=value;row.append(dt,dd);return row;}));
+}
 async function refreshMemory() {
   if(!connected || switching || memoryPolling || memoryBusy || !hasPlugin(5))return;
   memoryPolling=true;
   try {
-    const data=await api('/api/memory');
-    $('memory-state').textContent=data.save_state==='error'?'本体への保存に失敗しました。「整理する」で再試行できます。':data.save_state==='pending'?'本体へ保存しています…':`${data.entries.length} / ${data.capacity}件`;
+    const data=await api('/api/memory?offset='+memoryOffset);
+    memoryOffset=data.offset||0;memoryPage=data.page||20;memoryCount=data.count||0;
+    $('memory-usage').textContent=data.available===false?'本体の記憶領域を使えません。':`${memoryCount} / ${data.capacity}件${data.percent!=null?`（${data.percent}%）`:''}`;
+    const ask=data.organize_mode==='ask';
+    $('memory-organize-mode').value=ask?'1':'0';$('memory-organize-mode').disabled=data.organize_mode==null;
+    $('memory-state').textContent=data.save_state==='error'?'本体への保存に失敗しました。「整理する」で再試行できます。':data.save_state==='pending'?'本体へ保存しています…':
+      data.organize_needed?(ask?'記憶が75%をこえました。「今すぐ記憶を整理する」で60%まで減らすか、このまま続けるか選んでください。':'記憶が75%をこえたので、本体が自分で整理します。'):'';
     $('memory-state').classList.toggle('error',data.save_state==='error');
+    $('memory-newer').disabled=memoryOffset===0;$('memory-older').disabled=memoryOffset+memoryPage>=memoryCount;
+    renderSelf(data.self);
     const signature=JSON.stringify(data.entries);
     if(signature!==memorySignature){
       memorySignature=signature;$('memory-list').replaceChildren();
       for(const entry of data.entries){
         const row=document.createElement('li'), text=document.createElement('p'), note=document.createElement('p'), remove=document.createElement('button');
         text.textContent=entry.text;note.className='hint';
-        note.textContent=`${entry.manual?'「覚えて」と依頼した内容':'会話から自分で学んだ内容'}${entry.updated?'・最後の更新 '+new Date(entry.updated*1000).toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo'}):''}`;
+        const strength=entry.strength!=null?`・思い出しやすさ ${entry.strength}%・思い出した回数 ${entry.mentions}回`:'';
+        note.textContent=`${entry.manual?'「覚えて」と依頼した内容':memoryKinds[entry.kind]||'会話から自分で学んだ内容'}${strength}${entry.updated?'・覚えた日 '+new Date(entry.updated*1000).toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo'}):''}`;
         remove.className='pure-button';remove.type='button';remove.textContent='削除を選ぶ';
         let confirming=false;
         remove.addEventListener('click',()=>{if(!confirming){confirming=true;remove.textContent='この記憶を削除する';return;}changeMemory({action:'delete',entry_id:entry.entry_id});});
@@ -664,11 +685,14 @@ async function refreshMemory() {
 async function changeMemory(action){
   if(memoryBusy || !connected)return;
   memoryBusy=true;updateMemoryControls();
-  try{const result=await api('/api/memory',action);$('memory-state').textContent=action.action==='organize'?`${result.removed || 0}件を整理しました。`:'記憶を削除しました。';memorySignature='';}
+  try{const result=await api('/api/memory',action);$('memory-state').textContent=action.action==='organize'?`${result.removed || 0}件を整理しました。`:action.action==='config'?'整理のしかたを本体に保存しました。':'記憶を削除しました。';memorySignature='';}
   catch(error){$('memory-state').textContent=error.message;$('memory-state').classList.add('error');}
   finally{memoryBusy=false;updateMemoryControls();setTimeout(refreshMemory,500);}
 }
 $('memory-organize').addEventListener('click',()=>changeMemory({action:'organize'}));
+$('memory-organize-mode').addEventListener('change',()=>changeMemory({action:'config',organize_mode:Number($('memory-organize-mode').value)}));
+$('memory-newer').addEventListener('click',()=>{memoryOffset=Math.max(0,memoryOffset-memoryPage);memorySignature='';refreshMemory();});
+$('memory-older').addEventListener('click',()=>{memoryOffset+=memoryPage;memorySignature='';refreshMemory();});
 const behaviorFields={sleep_after_s:'sleep-after',dim_percent:'sleep-dim',history_mode:'history-mode',voice_mode:'voice-mode',autonomy_mode:'autonomy-mode',autonomy_interval_s:'autonomy-interval'};
 function behaviorState(text,error=false) { $('behavior-state').textContent=text; $('behavior-state').classList.toggle('error',error); }
 function updateBehaviorControls() {

@@ -103,7 +103,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  let commands=[]; let chatId=0; let chatText=''; let packageAction=null; let packagePosts=0;
  let microphone={gain:100,sensitivity:3,silence_ms:1000,wait_start_ms:4000,max_record_ms:8000,save_state:'saved'}; let microphonePosts=0;
  let behavior={sleep_enabled:true,sleep_after_s:180,dim_percent:10,history_mode:2,voice_mode:0,autonomy_mode:0,autonomy_interval_s:60,save_state:'saved',asleep:false,autonomy_paused:true};
- let memories=[{entry_id:1,text:'画面検証用の記憶',manual:false,updated:1796210000,mentions:1}], memoryPosts=0;
+ let memories=[{entry_id:1,text:'画面検証用の記憶',kind:'preference',manual:false,updated:1796210000,mentions:1,strength:80,importance:40}], memoryPosts=0, organizeMode=0;
  let display={font_size:12,bubble_width:160,scroll_speed:38,save_state:'saved'};
  const catalog=require('node:fs').readFileSync('stackchan/voice/plugins.json','utf8');
  const plugins={catalog:JSON.parse(catalog),selected:JSON.parse(catalog).filter(p=>p.default!==false).map(p=>p.id),installed:JSON.parse(catalog).filter(p=>p.bit<9).map(p=>p.id)};
@@ -118,7 +118,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
    let body;
    if(path==='/api/assistant'){await route.fulfill({json:{name:'スタックちゃん',save_state:'saved'}});return;}
    if(path==='/api/people'){await route.fulfill({json:{local:true,enabled:false,names:[]}});return;}
-   if(path==='/api/memory'){if(request.method()==='POST'){memoryPosts++;if(request.postDataJSON().action==='delete')memories=[];await route.fulfill({json:{removed:0}});}else await route.fulfill({json:{entries:memories,capacity:8,save_state:'saved'}});return;}
+   if(path==='/api/memory'){if(request.method()==='POST'){const action=request.postDataJSON();if(action.action==='config'){organizeMode=action.organize_mode;await route.fulfill({json:{ok:true}});return;}memoryPosts++;if(action.action==='delete')memories=[];await route.fulfill({json:{removed:0}});}else await route.fulfill({json:{available:true,count:memories.length,capacity:8192,percent:0,organize_mode:organizeMode?'ask':'auto',organize_needed:false,save_state:'saved',offset:0,page:20,entries:memories,self:{mood:30,energy:55,curiosity:62,expected_reward:12,learning_rate:17,rewards:4,salience:[35,25,25],kind_bias:[20,25,30,15,10]}}});return;}
    if(path==='/api/history') {await route.fulfill({json:{entries:[]}});return;}
    if(path==='/api/behavior') {if(request.method()==='POST')behavior={...behavior,...request.postDataJSON()};await route.fulfill({json:behavior});return;}
    if(path==='/api/hardware') {await route.fulfill({json:{version:'0.3.0',battery_percent:85,battery_mv:4050,charge_state:'charging',sd_mounted:false,age_ms:100}});return;}
@@ -213,6 +213,9 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
  if(behavior.history_mode!==0 || behavior.sleep_after_s!==60 || behavior.dim_percent!==5 || behavior.voice_mode!==0)throw Error('Behavior settings');
  await page.waitForFunction(()=>document.querySelector('#memory-list').textContent.includes('画面検証用'));
+ await page.waitForFunction(()=>document.querySelector('#self-state').textContent.includes('学習の速さ'));
+ await page.selectOption('#memory-organize-mode','1');await page.waitForFunction(()=>document.querySelector('#memory-state').textContent.includes('整理のしかた'));
+ if(organizeMode!==1)throw Error('Memory organize mode');
  await page.getByRole('button',{name:'削除を選ぶ',exact:true}).click();
  if(memoryPosts!==0)throw Error('Memory deleted before review');
  await page.getByRole('button',{name:'この記憶を削除する',exact:true}).click();

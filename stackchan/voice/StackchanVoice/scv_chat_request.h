@@ -35,9 +35,9 @@ bool buildChatRequest(const String& question, const Endpoint& ep, bool hasSpeake
     sysText += learningInstruction();
     req["response_format"]["type"] = "json_object";
   }
-  String mem = scv_features::has(scv_features::Memory) ? memContext() : String();
-  String mood = String("いまの きぶん: ") + moodLabel() + "。テンション: " + energyLabel() +
-                "。きぶんを へんじに そっと にじませてね。";
+  String mem = scv_features::has(scv_features::Memory) ? memContext(question) : String();
+  String mood = String("いまの きぶん: ") + moodLabel() + "。テンション: " + energyLabel() + "。こうきしん: " +
+                curiosityLabel() + "。きぶんを へんじに そっと にじませてね。";
   if (hasSpeaker) mood += " いま登録した人が一人いるよ。自然に呼びかけるときだけ名前を [[listener]] と書いてね。";
   else mood += " 今の相手の名前は不明。名前は推測せず、呼びかけの記号も使わないでね。";
   if (scv_features::has(scv_features::PromptCache)) {

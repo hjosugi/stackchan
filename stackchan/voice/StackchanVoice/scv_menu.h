@@ -120,28 +120,34 @@ void drawMenuPanel() {
                            : "この構成をPCで導入する";
   }
   if (menuPage >= 11) {
-    scv_memory::Fact fact;
+    MemoryView fact;
     size_t count;
+    int percent;
+    bool ask;
     {
       std::lock_guard<std::mutex> guard(memoryMutex);
-      count = memoryStore.count;
+      count = memIndex.count;
+      percent = int(memIndex.usage() * 100 + 0.5);
+      ask = organizeMode == 1;
       if (memoryIndex >= int(count)) memoryIndex = 0;
-      if (count) fact = memoryStore.facts[memoryIndex];
+      if (count) memoryViewLocked(memoryIndex, fact);
     }
+    static const char* const kKindLabels[] = {"会話から: 本人のこと", "会話から: 習慣", "会話から: 好み",
+                                              "会話から: できごと", "自分の気持ち"};
     if (menuPage == 11) {
       rows[0] = String("履歴と記憶: ") + (behavior.historyMode == 2 ? "ON" : "OFF");
-      rows[1] = String("覚えている内容を見る（") + count + "件）";
+      rows[1] = String("覚えている内容を見る（") + count + "件・" + percent + "%）";
       rows[2] = "今すぐ記憶を整理する";
-      rows[3] = "自動の記憶は60日で整理";
+      rows[3] = String("75%をこえたら: ") + (ask ? "確認する" : "自動で整理");
     } else if (menuPage == 12) {
-      rows[0] = count ? String(memoryIndex + 1) + "/" + count +
-                            (fact.manual ? " 覚えてと頼まれた内容" : " 会話から学んだ内容")
+      rows[0] = count ? String(memoryIndex + 1) + "/" + count + " " +
+                            (fact.pinned ? "覚えてと頼まれた内容" : kKindLabels[fact.kind < 5 ? fact.kind : 0])
                       : "まだ記憶はありません";
-      rows[1] = count ? String(fact.text.c_str()) : "会話で少しずつ覚えます";
+      rows[1] = count ? fact.text : "会話で少しずつ覚えます";
       rows[2] = "次の記憶を見る";
       rows[3] = "この記憶を削除する →";
     } else {
-      rows[0] = fact.text.c_str();
+      rows[0] = fact.text;
       rows[1] = "この記憶だけを削除します";
       rows[2] = "削除する";
       rows[3] = "削除せず戻る";
@@ -174,7 +180,7 @@ void drawMenuPanel() {
     int y = kMenuRowsY0 + i * kMenuRowH;
     bool readOnly = (menuPage == 4 && i == 0) || (menuPage == 10 && i < 4) ||
                     (menuPage == 5 && i > 0 && i < 4) || (menuPage == 7 && i == 3) ||
-                    (menuPage == 8 && i == 0) || (menuPage == 9 && i < 3) || (menuPage == 11 && i == 3) ||
+                    (menuPage == 8 && i == 0) || (menuPage == 9 && i < 3) ||
                     (menuPage >= 12 && i < 2);
     uint16_t bg = i == 4 ? TFT_DARKGREEN : readOnly ? TFT_BLACK : TFT_NAVY;
     d.fillRoundRect(8, y, d.width() - 16, kMenuRowH - 6, 6, bg);
@@ -295,18 +301,20 @@ void menuApply() {
         memoryIndex = 0;
       }
       if (menuIndex == 2) organizeMemory();
+      if (menuIndex == 3) setOrganizeMode(organizeMode ? 0 : 1);
     } else if (menuPage == 12) {
       if (menuIndex == 2) ++memoryIndex;
       if (menuIndex == 3) {
         std::lock_guard<std::mutex> guard(memoryMutex);
-        if (memoryStore.count) menuPage = 13;
+        if (memIndex.count) menuPage = 13;
       }
     } else {
       if (menuIndex == 2) {
         uint32_t id = 0;
         {
           std::lock_guard<std::mutex> guard(memoryMutex);
-          if (memoryIndex < int(memoryStore.count)) id = memoryStore.facts[memoryIndex].id;
+          MemoryView view;
+          if (memoryViewLocked(memoryIndex, view)) id = view.id;
         }
         if (id) forgetFact(id);
         menuPage = 12;

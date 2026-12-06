@@ -33,12 +33,16 @@ def validate_config(data):
     return result
 
 
+MEMORY_CAPACITY = 8192  # AKFW 0.6: fixed slots in the device's memory area
+
+
 def validate_command(data):
     if not isinstance(data, dict):
         raise ValueError("操作の形式が不正です。")
     op = data.get("op")
     if op not in ("move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "screen_settings", "screen_config",
-                  'assistant_settings', 'assistant_config', 'hardware', 'usage', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize'):
+                  'assistant_settings', 'assistant_config', 'hardware', 'usage', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize', 'memory_summary',
+                  'memory_config', 'brain'):
         raise ValueError("未対応の操作です。")
     result = {"op": op}
     if op == 'assistant_config':
@@ -68,9 +72,13 @@ def validate_command(data):
         if result['from'] and result['to'] and result['from'] > result['to']:
             raise ValueError('開始日は終了日以前にしてください。')
     if op == 'memory':
-        if type(data.get('index')) is not int or not 0 <= data['index'] < 8:
+        if type(data.get('index')) is not int or not 0 <= data['index'] < MEMORY_CAPACITY:
             raise ValueError('記憶の番号が不正です。')
         result['index'] = data['index']
+    if op == 'memory_config':
+        if data.get('organize_mode') not in (0, 1) or type(data.get('organize_mode')) is not int:
+            raise ValueError('記憶の整理のしかたを選んでください。')
+        result['organize_mode'] = data['organize_mode']
     if op == 'memory_delete':
         if type(data.get('entry_id')) is not int or not 1 <= data['entry_id'] <= 0xffffffff:
             raise ValueError('削除する記憶を選んでください。')

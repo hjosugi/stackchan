@@ -66,7 +66,13 @@ class ValidationTests(unittest.TestCase):
             subprocess.run([str(binary)], check=True, timeout=10)
 
     def test_memory_operations_reject_unknown_records_and_indices(self):
-        for command in [{'op': 'memory', 'index': -1}, {'op': 'memory', 'index': 8},
+        self.assertEqual(control.validate_command({'op': 'memory', 'index': 8191})['index'], 8191)
+        self.assertEqual(control.validate_command({'op': 'memory_config', 'organize_mode': 1})['organize_mode'], 1)
+        for op in ('memory_summary', 'brain'):
+            self.assertEqual(control.validate_command({'op': op}), {'op': op})
+        for command in [{'op': 'memory', 'index': -1}, {'op': 'memory', 'index': 8192},
+                        {'op': 'memory_config', 'organize_mode': 2}, {'op': 'memory_config', 'organize_mode': True},
+                        {'op': 'memory_config'},
                         {'op': 'memory_delete', 'entry_id': 0}, {'op': 'memory_delete', 'entry_id': True}]:
             with self.assertRaises(ValueError):
                 control.validate_command(command)
@@ -148,13 +154,50 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_memory_page_reads_entries_once_and_supports_old_firmware(self):
+        client = TestClient(TestServer(control.create_app(self.controller)))
+        await client.start_server()
+        transport = self.controller.transport
+        replies = {'memory_summary': {'count': 2, 'capacity': 8192, 'percent': 0, 'organize_mode': 'auto',
+                                      'organize_needed': False, 'save_state': 'saved', 'revision': 7, 'available': True},
+                   'brain': {'mood': 10, 'salience': [35, 25, 25], 'kind_bias': [20, 25, 30, 15, 10]}}
+        original = transport.request
+
+        async def device(body):
+            reply = await original(body)
+            if body['op'] in replies:
+                return reply | replies[body['op']]
+            if body['op'] == 'memory':
+                return reply | {'count': 2, 'entry_id': body['index'] + 1, 'text': f"記憶{body['index']}", 'kind': 'fact'}
+            return reply
+        transport.request = device
+        try:
+            data = await (await client.get('/api/memory')).json()
+            self.assertEqual([entry['text'] for entry in data['entries']], ['記憶0', '記憶1'])
+            self.assertEqual((data['count'], data['organize_mode'], data['self']['mood']), (2, 'auto', 10))
+            self.events.clear()
+            await client.get('/api/memory')  # same revision: no entry reads
+            self.assertEqual([op for _, op in self.events], ['memory_summary', 'brain'])
+
+            async def old_device(body):
+                reply = await original(body)
+                if body['op'] in replies:
+                    return {'ok': False, 'id': body['id'], 'error': 'unknown_operation'}
+                return reply | ({'count': 1, 'capacity': 8, 'entry_id': 1, 'text': '古い記憶'} if body['op'] == 'memory' else {})
+            transport.request = old_device
+            data = await (await client.get('/api/memory')).json()
+            self.assertEqual((data['capacity'], data['self'], data['entries'][0]['text']), (8, None, '古い記憶'))
+        finally:
+            await client.close()
+
     async def test_read_only_information_never_wakes_or_renews_motion(self):
         client = TestClient(TestServer(control.create_app(self.controller)))
         await client.start_server()
         try:
             for path in ['/api/hardware', '/api/usage?from=20261201&to=20261202', '/api/behavior', '/api/history', '/api/memory']:
                 self.assertEqual((await client.get(path)).status, 200)
-            self.assertEqual(self.events, [('wifi', op) for op in ['hardware', 'usage', 'behavior_settings', 'history', 'memory']])
+            self.assertEqual(self.events, [('wifi', op) for op in ['hardware', 'usage', 'behavior_settings', 'history',
+                                                                   'memory_summary', 'brain']])
             self.assertEqual((await client.get('/api/usage?from=2026-02-29')).status, 400)
             self.assertEqual((await client.post('/api/behavior', json=[] , headers={'X-Stackchan-UI': '1'})).status, 400)
         finally:
