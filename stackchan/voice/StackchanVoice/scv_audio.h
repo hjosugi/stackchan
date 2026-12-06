@@ -96,6 +96,88 @@ size_t wrapWav(const int16_t* pcm, size_t samples, uint8_t* buf) {
   return p;
 }
 
+// OpenCode Go の失敗理由を吹き出しの短い文にする。
+void showOpenCodeError(int status, const String& body, const char* stage) {
+  const String message = apiErrorMessage(body);
+  Serial.printf("SCV_GO %s status=%d %s\n", stage, status, message.c_str());
+  if (status == 401) {
+    showStatus("OpenCode Go: キーを確認してね", TFT_RED);
+  } else if (status == 403 && message.indexOf("Model access is disabled") >= 0) {
+    showStatus((String("Goで") + stage + "のモデルが無効。コンソールで有効にしてね").c_str(), TFT_RED);
+  } else if (status == 403) {
+    showStatus("OpenCode Go: 契約と利用設定を確認してね", TFT_RED);
+  } else if (status == 429) {
+    showStatus("Goの利用上限です。しばらく待ってね", TFT_RED);
+  } else {
+    showStatus((String("OpenCode Go ") + stage + "エラー: " + status).c_str(), TFT_RED);
+  }
+}
+
+// 録音を音声入力対応のチャットモデルへ送り、文字起こしだけを返させる。
+// OpenCode Go は Whisper の文字起こしAPIを持たないため、WAVをbase64で渡す。
+bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen, String& text) {
+  ScvJsonDocument req;
+  req["model"] = ep.model;
+  req["stream"] = false;
+  req["max_tokens"] = 256;
+  if (const char* effort = scv_voice::openCodeEffort(ep.model)) req["reasoning_effort"] = effort;
+  JsonObject message = req["messages"].to<JsonArray>().add<JsonObject>();
+  message["role"] = "user";
+  JsonArray content = message["content"].to<JsonArray>();
+  JsonObject audio = content.add<JsonObject>();
+  audio["type"] = "input_audio";
+  audio["input_audio"]["data"] = "@SCV_AUDIO@";
+  audio["input_audio"]["format"] = "wav";
+  JsonObject prompt = content.add<JsonObject>();
+  prompt["type"] = "text";
+  prompt["text"] = String("この音声を日本語で文字起こしし、話した文だけを返してください。"
+                          "声がなければ何も返さないでください。ロボットの呼び名「") +
+                   robotName() + "」で話しかけることがあります。";
+  String json;
+  serializeJson(req, json);
+  const int at = json.indexOf("\"@SCV_AUDIO@\"");
+  if (at < 0) return false;
+  size_t encodedLen = 0;
+  mbedtls_base64_encode(nullptr, 0, &encodedLen, wav, wavLen);  // NULを含む必要量
+  const size_t tailAt = at + strlen("\"@SCV_AUDIO@\"");
+  const size_t bodyLen = at + 2 + (encodedLen - 1) + (json.length() - tailAt);
+  uint8_t* body = static_cast<uint8_t*>(ps_malloc(bodyLen + 1));
+  if (!body) return false;
+  size_t p = 0, written = 0;
+  memcpy(body, json.c_str(), at);
+  p = at;
+  body[p++] = '"';
+  if (mbedtls_base64_encode(body + p, encodedLen, &written, wav, wavLen) != 0) {
+    free(body);
+    return false;
+  }
+  p += written;
+  body[p++] = '"';
+  memcpy(body + p, json.c_str() + tailAt, json.length() - tailAt);
+  p += json.length() - tailAt;
+  json = String();
+
+  String resp;
+  const int status = httpPost(ep, "application/json", body, p, resp);
+  free(body);
+  if (status != 200) {
+    if (status <= 0) showStatus("OpenCode Go に つながらない。Wi-Fiを かくにんしてね", TFT_RED);
+    else showOpenCodeError(status, resp, "音声認識");
+    return false;
+  }
+  ScvJsonDocument doc;
+  if (deserializeJson(doc, resp)) {
+    showStatus("音声認識の応答を読めませんでした", TFT_RED);
+    return false;
+  }
+  text = doc["choices"][0]["message"]["content"] | "";
+  text.trim();
+  // Go bills audio as input tokens; record what the request actually charged.
+  addUsage(doc["usage"]["prompt_tokens"] | 0u, doc["usage"]["completion_tokens"] | 0u, 0,
+           doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u, doc["usage"]["cost"] | 0.0);
+  return text.length() > 0;
+}
+
 // STT: WAVをmultipartでPOSTし、書き起こしテキストを返す。
 bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text) {
   const Endpoint& ep = backendLocal ? kLocalStt : kCloudStt;
@@ -103,6 +185,11 @@ bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text
   uint8_t* wav = static_cast<uint8_t*>(ps_malloc(wavLen));
   if (!wav) return false;
   wrapWav(pcm, samples, wav);
+  if (isOpenCodeGo(ep)) {
+    const bool ok = transcribeOpenCodeGo(ep, wav, wavLen, text);
+    free(wav);
+    return ok;
+  }
 
   String boundary = "----m5dsv" + String(millis());
   String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + ep.model +
@@ -175,6 +262,8 @@ bool askLlm(const String& question, bool hasSpeaker, String& answer) {
   if (status != 200) {
     if (backendLocal && status <= 0)
       showStatus("LLMに つながらない。せつぞくさきを かくにんしてね", TFT_RED);
+    else if (isOpenCodeGo(ep) && status > 0)
+      showOpenCodeError(status, resp, "会話");
     else
       showStatus((String("LLMエラー: ") + status + (backendLocal ? " (local)" : " (cloud)")).c_str(),
                  TFT_RED);
@@ -193,7 +282,9 @@ bool askLlm(const String& question, bool hasSpeaker, String& answer) {
       doc["usage"]["prompt_cache_hit_tokens"] | (doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u);
   if (lastCachedTokens > lastInputTokens) lastCachedTokens = lastInputTokens;
   if (!backendLocal) {
-    addUsage(lastInputTokens, lastOutputTokens, 0, lastCachedTokens);
+    // OpenCode Go reports the USD it charged: 0 within the plan, more with Extra Usage.
+    addUsage(lastInputTokens, lastOutputTokens, 0, lastCachedTokens,
+             isOpenCodeGo(ep) ? (doc["usage"]["cost"] | 0.0) : -1.0);
   }
   if (request.learning) {
     answer = learnFromReply(answer, question);
@@ -208,8 +299,17 @@ bool askLlm(const String& question, bool hasSpeaker, String& answer) {
   return answer.length() > 0;
 }
 
+// PCなしの顔照合（scv_cloudface.h）。カメラ画像は会話を始めたときだけ使う。
+String cloudFaceIdentify(bool asked);
+bool cloudFaceCommand(const String& text);
+
+bool isWhoAmI(const String& text) {
+  return text == "わたしはだれ" || text == "私は誰" || text == "わたしのなまえは" || text == "私の名前は";
+}
+
 // 本体の音声入力と管理画面のテキスト入力で、記憶・回答・表示を共有する。
-bool processText(String question, const String& speaker, bool remote) {
+// identifyFace: 本体マイクの会話。PCの照合結果が無ければカメラで相手を確かめる。
+bool processText(String question, String speaker, bool remote, bool identifyFace = false) {
   noteActivity();
   behaviorTick(false);
   lastAnswerCached = false;
@@ -217,6 +317,9 @@ bool processText(String question, const String& speaker, bool remote) {
   stripWakeName(question);
   if (question.isEmpty()) { say("うん、なあに？"); return true; }
   if (queueAgent(question, remote)) return true;
+  if (cloudFaceCommand(question)) return true;
+  const bool whoAmI = isWhoAmI(question);
+  if (speaker.isEmpty() && (identifyFace || whoAmI)) speaker = cloudFaceIdentify(whoAmI);
   if (assistantReply(question, speaker)) return true;
   if (scv_features::has(scv_features::Memory) && tryRemember(question)) return true;
   if (handleDeviceQuery(question)) return true;
@@ -252,7 +355,7 @@ bool processText(String question, const String& speaker, bool remote) {
 }
 
 // 録音済みサンプルをSTTへ渡して、共通の会話処理を呼ぶ。
-void processSamples(size_t samples, bool requireWake, const String& speaker) {
+void processSamples(size_t samples, bool requireWake, String speaker) {
   uint32_t sttMs = samples * 1000 / kSampleRate;
   if (!requireWake) moodThinking();
   String question;
@@ -269,13 +372,15 @@ void processSamples(size_t samples, bool requireWake, const String& speaker) {
       behaviorTick(false);
       wakeConversationUntil = millis() + 30000;
       if (question.isEmpty()) {
-        say("うん、なあに？");
+        // 照合結果は10分使うので、続けて話しても照合し直さない。
+        if (speaker.isEmpty()) speaker = cloudFaceIdentify(false);
+        say(speaker.isEmpty() ? String("うん、なあに？") : speaker + "さん、なあに？");
         return;
       }
     }
     wakeConversationUntil = millis() + 30000;
   }
-  processText(question, speaker, false);
+  processText(question, speaker, false, true);
 }
 
 // 画面タップ=話す。少し待って声を録り、無音で自動確定。

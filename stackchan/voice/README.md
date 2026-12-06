@@ -32,6 +32,7 @@ task stackchan:control
 | **画面を長押し（700ms）** | 設定メニュー（**パネル表示**。項目をタッチで切替、「とじる」で保存） |
 | （電源ボタン） | 通常の電源（本ファームでは使用しない） |
 | 「◯◯っておぼえて」と発話 | その内容をFACTとして記憶（以後の返答に反映） |
+| 「顔を覚えて、◯◯」と発話 | RapidAPIの顔照合を有効にした場合、カメラの人を◯◯として登録 |
 | 「usage教えて」と発話 | 今月の使用量・概算コスト |
 
 - 設定メニューは「会話」「マイク」「表示」「情報」「記憶」の5タブ。マイク設定は録音音量・感度・無音終了・発話開始待ち・録音上限を変更できます。
@@ -46,7 +47,7 @@ task stackchan:control
 
 | モード | 音声導入時のSTT | LLM |
 | --- | --- | --- |
-| cloud | 設定済みのOpenAI互換STT API | セットアップで選んだ DeepSeek または OpenAI (GPT) |
+| cloud | OpenAI互換STT API。OpenCode Go では音声入力対応モデル（既定 `gemini-4-argon`） | セットアップで選んだ DeepSeek、OpenAI (GPT)、OpenCode Go |
 | local（既存の接続先用） | 指定した音声認識サーバー | 指定したOpenAI互換サーバー |
 
 - 使用量: cloud利用分のtoken/STT秒をNVSに積算。`usage教えて`と話すと今月の概算コストを表示。

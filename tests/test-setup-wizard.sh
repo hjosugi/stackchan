@@ -96,7 +96,7 @@ M5_REPO_ROOT=$TEST_ROOT
 M5_ENV_FILE=$TEST_ROOT/.env.old
 mkdir -p "$TEST_ROOT/stackchan/voice"
 cp "$REPO_ROOT/stackchan/voice/.env.example" "$TEST_ROOT/stackchan/voice/"
-printf '%s\n' n demo-wifi demo-password invalid 2 demo-chat '' 7.5 | main > /dev/null 2>&1
+printf '%s\n' n demo-wifi demo-password invalid 2 demo-chat '' 7.5 '' | main > /dev/null 2>&1
 firm_env="$TEST_ROOT/stackchan/voice/.env"
 [[ $(get_key CLOUD_LLM_PROVIDER) == openai && $(get_key OPENAI_API_KEY) == demo-chat ]] ||
   fail "初回設定でGPTの会話先とキーが保存されない"
@@ -104,6 +104,7 @@ firm_env="$TEST_ROOT/stackchan/voice/.env"
 [[ -z $(get_key STT_API_KEY) && $(get_key MONTHLY_BUDGET_USD) == 7.5 ]] ||
   fail "GPTとOpenAI音声認識では共通キーを1回だけ尋ねる"
 [[ $(stat -c %a "$firm_env") == 600 ]] || fail "保存先の権限が600ではない"
+[[ $(get_key FACE_ID) == 0 ]] || fail "顔照合が既定で有効になった"
 
 ask_chat_provider <<< $'\n\ngpt-4o-mini' > /dev/null
 [[ $(get_key OPENAI_API_KEY) == demo-chat && $(get_key OPENAI_MODEL) == gpt-4o-mini ]] ||
@@ -126,7 +127,7 @@ ask_chat_provider <<< $'2\n\n' > /dev/null
 ask_chat_provider <<< $'2\nn\nrotated-test\n' > /dev/null
 [[ $(get_key OPENAI_API_KEY) == rotated-test && -z $(get_key STT_API_KEY) ]] ||
   fail "共通キーの更新"
-printf '%s\n' n '' '' 1 '' '' 8 | main > /dev/null 2>&1
+printf '%s\n' n '' '' 1 '' '' 8 '' | main > /dev/null 2>&1
 [[ $(get_key CLOUD_LLM_PROVIDER) == deepseek && $(get_key MONTHLY_BUDGET_USD) == 8 ]] || fail "DeepSeekの再設定"
 [[ $(get_key OPENAI_API_KEY) == rotated-test && -z $(get_key STT_API_KEY) ]] ||
   fail "DeepSeekに戻すとOpenAI音声認識のキーが失われる"
@@ -136,5 +137,35 @@ set_key STT_API_KEY other-service
 ask_chat_provider <<< $'2\nseparate-chat\n' > /dev/null
 [[ $(get_key OPENAI_API_KEY) == separate-chat && $(get_key STT_API_KEY) == other-service ]] ||
   fail "他社音声認識サービスの専用キーを維持できない"
+
+# OpenCode Go: 会話と本体マイクの文字起こしで同じキーを使う。
+: > "$M5_ENV_FILE"
+ask_chat_provider <<< $'3\ngo-test-key\n' > /dev/null
+[[ $(get_key CLOUD_LLM_PROVIDER) == opencode-go && $(get_key OPENCODE_API_KEY) == go-test-key ]] ||
+  fail "OpenCode Go の会話先とキーが保存されない"
+[[ $(get_key OPENCODE_MODEL) == deepseek-v4.1-flash ]] || fail "Go の既定モデルが保存されない"
+ask_chat_provider <<< $'go\n\nbad-model\nglm-5.3-flash\n' > /dev/null
+[[ $(get_key OPENCODE_API_KEY) == go-test-key && $(get_key OPENCODE_MODEL) == glm-5.3-flash ]] ||
+  fail "Go のキー維持とモデルの変更"
+# リポジトリ直下の .env の OPENGO はコピーせず、ビルド時に読む。
+set_key OPENCODE_API_KEY ''
+printf 'OPENGO=root-go-key\nRAPIDAPI=root-rapid-key\n' > "$M5_ENV_FILE"
+ask_chat_provider <<< $'3\n\n' > /dev/null
+[[ -z $(get_key OPENCODE_API_KEY) ]] || fail "ルート .env の Go キーを複製した"
+! grep -q 'root-go-key' "$firm_env" || fail "ルート .env の Go キーが本体用 .env に入った"
+printf '%s\n' n '' '' 3 '' '' '' | main > /dev/null 2>&1
+[[ $(get_key CLOUD_LLM_PROVIDER) == opencode-go && $(get_key FACE_ID) == 0 ]] ||
+  fail "Go の再設定で音声認識キーを尋ねた"
+
+# 顔照合は選んだときだけ有効にする。キーはルート .env か本体用 .env。
+ask_face_id <<< 'y' > /dev/null
+[[ $(get_key FACE_ID) == 1 && -z $(get_key RAPIDAPI_KEY) ]] || fail "ルート .env の RapidAPI キーで顔照合を有効にできない"
+ask_face_id <<< '' > /dev/null
+[[ $(get_key FACE_ID) == 1 ]] || fail "Enter で顔照合の設定が維持されない"
+ask_face_id <<< 'n' > /dev/null
+[[ $(get_key FACE_ID) == 0 ]] || fail "顔照合を無効にできない"
+: > "$M5_ENV_FILE"
+ask_face_id <<< $'y\nrapid-test-key\n' > /dev/null
+[[ $(get_key FACE_ID) == 1 && $(get_key RAPIDAPI_KEY) == rapid-test-key ]] || fail "RapidAPI キーを保存できない"
 
 printf 'setup-wizard tests: OK\n'

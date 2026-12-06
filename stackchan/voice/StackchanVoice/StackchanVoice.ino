@@ -12,6 +12,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_system.h>  // esp_random()
+#include <mbedtls/base64.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/platform.h>
 
@@ -22,6 +23,7 @@
 #endif
 #include "scv_features.h"
 #include "scv_json.h"
+#include "scv_voice_policy.h"
 
 using namespace m5avatar;
 
@@ -49,6 +51,7 @@ using namespace m5avatar;
 #include "scv_menu.h"          // 設定/自発/メニュー
 #include "scv_remote.h"        // Wi-Fi / BLE遠隔操作（音声処理とは別タスク）
 #include "scv_video.h"         // 本体の顔とカメラを認証付きHTTPで配信
+#include "scv_cloudface.h"     // PCなしの顔照合（RapidAPI、任意）
 
 
 bool wifiStarted = false;

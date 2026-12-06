@@ -23,6 +23,13 @@ bool isOpenAiChat(const Endpoint& ep) {
   return ep.tls && strcmp(ep.host, "api.openai.com") == 0;
 }
 
+// OpenCode Go serves chat and the audio-capable models on one key. Its
+// requests need the client's own user agent and a per-conversation session.
+bool isOpenCodeGo(const Endpoint& ep) {
+  return ep.tls && strcmp(ep.host, "opencode.ai") == 0 &&
+         strncmp(ep.path, "/inference/go/", strlen("/inference/go/")) == 0;
+}
+
 const Endpoint kCloudLlm = {true, SCV_CLOUD_LLM_HOST, SCV_CLOUD_LLM_PORT, SCV_CLOUD_LLM_PATH,
                             SCV_CLOUD_LLM_KEY, SCV_CLOUD_LLM_MODEL};
 const Endpoint kCloudStt = {true, SCV_CLOUD_STT_HOST, SCV_CLOUD_STT_PORT, SCV_CLOUD_STT_PATH,

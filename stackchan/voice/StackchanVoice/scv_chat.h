@@ -20,6 +20,7 @@ void clearConversation() {
   }
   conversationCount = 0;
   prefs.remove("chat_v1");
+  resetOpenCodeSession();
 }
 void loadConversation() {
   if (!scv_features::has(scv_features::History) || !behaviorSnapshot().historyMode) return;

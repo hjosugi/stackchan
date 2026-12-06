@@ -40,4 +40,8 @@
 // 使いすぎ防止。1か月の目安コスト（USD）。cloud利用分のみ課金。
 #define SCV_MONTHLY_BUDGET_USD 5.0f
 
+// PCなしの顔照合（RapidAPI AI All-in-One）。CIでは使わない。
+#define SCV_FACE_ID 0
+#define SCV_RAPIDAPI_KEY ""
+
 #define SCV_EXAMPLE_CONFIG 1

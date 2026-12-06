@@ -113,12 +113,47 @@ ask_openai_key() {
   fi
 }
 
+# リポジトリ直下の .env（M5_ENV_FILE）にあるキーは、コピーせずビルド時に読む。
+root_key_available() {
+  local value
+  value=$(env_get "$1" "$M5_ENV_FILE")
+  [[ $value =~ ^[A-Za-z0-9._-]+$ ]] && ! is_unset "$value"
+}
+
+ask_opencode_key() {
+  if is_unset "$(get_key OPENCODE_API_KEY)" && root_key_available OPENGO; then
+    log "OpenCode Go のキーは、リポジトリ直下の .env の OPENGO を使います。"
+    return
+  fi
+  ask OPENCODE_API_KEY "OpenCode Go APIキー（会話・音声認識 共通）" '^[A-Za-z0-9._-]+$' secret
+}
+
+ask_face_id() {
+  local current answer
+  current=$(get_key FACE_ID)
+  current=${current:-0}
+  log "PCなしの顔照合: 会話の始めにカメラ画像を1枚 RapidAPI（AI All-in-One）へ送り、登録した人を名前で呼びます。"
+  log "写真は本体に保存しません。無料プランは月50回までです。"
+  read -r -p "顔照合を使う? [y/n] [Enter: $([[ $current == 1 ]] && echo y || echo n)] " answer
+  case "${answer,,}" in
+    y | yes) set_key FACE_ID 1 ;;
+    n | no) set_key FACE_ID 0 ;;
+    *) set_key FACE_ID "$current" ;;
+  esac
+  [[ $(get_key FACE_ID) == 1 ]] || return 0
+  if is_unset "$(get_key RAPIDAPI_KEY)" && root_key_available RAPIDAPI; then
+    log "RapidAPI のキーは、リポジトリ直下の .env の RAPIDAPI を使います。"
+    return
+  fi
+  ask RAPIDAPI_KEY "RapidAPI キー（AI All-in-One を購読したもの）" '^[A-Za-z0-9._-]+$' secret
+}
+
 ask_chat_provider() {
   local provider answer
   provider=$(get_key CLOUD_LLM_PROVIDER)
   provider=${provider:-deepseek}
   while true; do
-    read -r -p "クラウドの会話先  1) DeepSeek  2) OpenAI (GPT)  [Enter: $provider] " answer
+    read -r -p "クラウドの会話先  1) DeepSeek  2) OpenAI (GPT)  3) OpenCode Go  [Enter: $provider] " answer
     answer=${answer:-$provider}
     case "${answer,,}" in
       1 | deepseek)
@@ -137,8 +172,17 @@ ask_chat_provider() {
         fi
         ask OPENAI_MODEL "GPT 会話モデル（gpt-6.1-terra / gpt-4o-mini）" '^(gpt-6\.1-terra|gpt-4o-mini)$'
         ;;
+      3 | opencode-go | go)
+        provider=opencode-go
+        ask_opencode_key
+        if [[ -z $(get_key OPENCODE_MODEL) ]]; then
+          set_key OPENCODE_MODEL deepseek-v4.1-flash
+        fi
+        ask OPENCODE_MODEL "Go 会話モデル（deepseek-v4.1-flash / glm-5.3-flash / hy4-flash）" \
+          '^(deepseek-v4\.1-flash|glm-5\.3-flash|hy4-flash)$'
+        ;;
       *)
-        warn "1 または 2 を選んでください。"
+        warn "1・2・3 のどれかを選んでください。"
         continue
         ;;
     esac
@@ -176,12 +220,15 @@ main() {
   fi
 
   ask_chat_provider
-  if ! uses_openai_stt; then
+  if [[ $(get_key CLOUD_LLM_PROVIDER) == opencode-go ]]; then
+    log "本体マイクの文字起こしも OpenCode Go の同じキーで行います。"
+  elif ! uses_openai_stt; then
     ask STT_API_KEY "音声認識サービスの専用キー（本体の音声入力を使う場合）" '^[A-Za-z0-9._-]+$' secret
   elif [[ $(get_key CLOUD_LLM_PROVIDER) != openai ]]; then
     ask_openai_key "OpenAI APIキー（本体の音声入力を使う場合。不要ならEnter）"
   fi
   ask MONTHLY_BUDGET_USD "1か月の予算USD" '^[0-9]+(\.[0-9]+)?$'
+  ask_face_id
 
   log "設定完了: $firm_env"
   log "次: task stackchan:build （書込みは task stackchan:flash:run）"

@@ -18,7 +18,7 @@ tasks:
       - ./scripts/scan-secrets.sh
 
   setup:stackchan:
-    desc: Wi-Fi、会話先（DeepSeek / OpenAI GPT）、音声認識キー、予算を設定する
+    desc: Wi-Fi、会話先（DeepSeek / OpenAI GPT / OpenCode Go）、音声認識キー、予算、顔照合を設定する
     aliases: [setup:wizard]
     cmds:
       - ./scripts/setup-wizard.sh

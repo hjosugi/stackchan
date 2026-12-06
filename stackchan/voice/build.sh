@@ -58,9 +58,14 @@ else
   DEEPSEEK_API=''
   DEEPSEEK_HOST=api.deepseek.com
   DEEPSEEK_MODEL=deepseek-chat
+  OPENCODE_API_KEY=''
+  OPENCODE_MODEL=deepseek-v4.1-flash
+  OPENCODE_STT_MODEL=gemini-4-argon
   STT_API_KEY=''
   STT_HOST=api.openai.com
   STT_MODEL=whisper-1
+  FACE_ID=0
+  RAPIDAPI_KEY=''
   MONTHLY_BUDGET_USD=5
   PREFER_LOCAL=0
   LOCAL_HOST=''
@@ -81,6 +86,7 @@ else
     case "$key" in
       WIFI_SSID | WIFI_PASSWORD | CLOUD_LLM_PROVIDER | OPENAI_API_KEY | OPENAI_MODEL | \
         DEEPSEEK_API | DEEPSEEK_HOST | DEEPSEEK_MODEL | \
+        OPENCODE_API_KEY | OPENCODE_MODEL | OPENCODE_STT_MODEL | FACE_ID | RAPIDAPI_KEY | \
         STT_API_KEY | STT_HOST | STT_MODEL | MONTHLY_BUDGET_USD | PREFER_LOCAL | \
         LOCAL_HOST | LOCAL_LLM_PORT | LOCAL_LLM_MODEL | LOCAL_LLM_KEY | LOCAL_STT_PORT | \
         LOCAL_STT_MODEL)
@@ -91,10 +97,16 @@ else
   done < "$env_file"
 
   # .env.exampleの仮値は未設定として扱い、実機へ書き込まない。
-  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API OPENAI_API_KEY STT_API_KEY; do
+  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API OPENAI_API_KEY OPENCODE_API_KEY STT_API_KEY RAPIDAPI_KEY; do
     if [[ ${!key} == change-me || ${!key} =~ ^sk-x+$ ]]; then
       printf -v "$key" '%s' ''
     fi
+  done
+  # リポジトリ直下の .env に置いたキー（OPENGO / RAPIDAPI）も使う。値は表示しない。
+  OPENCODE_API_KEY=${OPENCODE_API_KEY:-$(env_get OPENGO "$M5_ENV_FILE")}
+  RAPIDAPI_KEY=${RAPIDAPI_KEY:-$(env_get RAPIDAPI "$M5_ENV_FILE")}
+  for key in OPENCODE_API_KEY RAPIDAPI_KEY; do
+    [[ -z ${!key} || ${!key} =~ ^[A-Za-z0-9._-]+$ ]] || die "$key の形式が不正です。"
   done
   # OpenAIの音声認識では会話と同じキーを使う。旧.envの音声認識キーも読み込む。
   if [[ $STT_HOST == api.openai.com ]]; then
@@ -112,6 +124,22 @@ else
       llm_key_name=DEEPSEEK_API
       [[ $llm_host =~ ^[A-Za-z0-9.-]+$ ]] || die "DEEPSEEK_HOST が不正です。"
       ;;
+    opencode-go)
+      # 会話と本体マイクの文字起こしに同じ Go のキーを使う。
+      llm_host=opencode.ai
+      llm_path=/inference/go/openai/v1/chat/completions
+      llm_model=$OPENCODE_MODEL
+      llm_key=$OPENCODE_API_KEY
+      llm_key_name=OPENCODE_API_KEY
+      [[ $llm_model == deepseek-v4.1-flash || $llm_model == glm-5.3-flash || $llm_model == hy4-flash ]] ||
+        die "OPENCODE_MODEL は deepseek-v4.1-flash / glm-5.3-flash / hy4-flash から選んでください。"
+      [[ $OPENCODE_STT_MODEL == gemini-4-argon || $OPENCODE_STT_MODEL == mimo-v2.6-flash ]] ||
+        die "OPENCODE_STT_MODEL は gemini-4-argon / mimo-v2.6-flash から選んでください。"
+      STT_HOST=opencode.ai
+      stt_path=$llm_path
+      STT_MODEL=$OPENCODE_STT_MODEL
+      STT_API_KEY=$OPENCODE_API_KEY
+      ;;
     openai)
       llm_host=api.openai.com
       llm_path=/v1/chat/completions
@@ -121,8 +149,16 @@ else
       [[ $llm_model == gpt-6.1-terra || $llm_model == gpt-4o-mini ]] ||
         die "OPENAI_MODEL は gpt-6.1-terra / gpt-4o-mini から選んでください。"
       ;;
-    *) die "CLOUD_LLM_PROVIDER は deepseek / openai から選んでください。" ;;
+    *) die "CLOUD_LLM_PROVIDER は deepseek / openai / opencode-go から選んでください。" ;;
   esac
+  stt_path=${stt_path:-/v1/audio/transcriptions}
+  [[ $FACE_ID == 0 || $FACE_ID == 1 ]] || die "FACE_ID は0か1です。"
+  if [[ $FACE_ID == 1 ]]; then
+    [[ -n $RAPIDAPI_KEY ]] || die "顔照合（FACE_ID=1）には RAPIDAPI_KEY が必要です。task setup:stackchan で設定してください。"
+    (((plugin_mask & 2) != 0)) || warn "カメラのプラグインが未導入のため、顔照合は動きません。"
+  else
+    RAPIDAPI_KEY=''
+  fi
   if [[ $PREFER_LOCAL != 1 ]]; then
     (((plugin_mask & 16) == 0)) || [[ -n $llm_key ]] || die "AI会話には $llm_key_name が必要です。task setup:stackchan で設定してください。"
     (((plugin_mask & 1) == 0)) || [[ -n $STT_API_KEY ]] || die "本体の音声入力には音声認識用のAPIキーが必要です。task setup:stackchan で設定してください。"
@@ -174,7 +210,7 @@ else
     printf '#define SCV_CLOUD_LLM_MODEL "%s"\n' "$(escape_c "$llm_model")"
     printf '#define SCV_CLOUD_STT_HOST "%s"\n' "$(escape_c "$STT_HOST")"
     printf '#define SCV_CLOUD_STT_PORT 443\n'
-    printf '#define SCV_CLOUD_STT_PATH "/v1/audio/transcriptions"\n'
+    printf '#define SCV_CLOUD_STT_PATH "%s"\n' "$stt_path"
     printf '#define SCV_CLOUD_STT_KEY "%s"\n' "$(escape_c "$STT_API_KEY")"
     printf '#define SCV_CLOUD_STT_MODEL "%s"\n' "$(escape_c "$STT_MODEL")"
     printf '#define SCV_LOCAL_HOST "%s"\n' "$(escape_c "$LOCAL_HOST")"
@@ -188,6 +224,8 @@ else
     printf '#define SCV_LOCAL_STT_MODEL "%s"\n' "$(escape_c "$LOCAL_STT_MODEL")"
     printf '#define SCV_PREFER_LOCAL %s\n' "$PREFER_LOCAL"
     printf '#define SCV_MONTHLY_BUDGET_USD %s\n' "$budget_literal"
+    printf '#define SCV_FACE_ID %s\n' "$FACE_ID"
+    printf '#define SCV_RAPIDAPI_KEY "%s"\n' "$(escape_c "$RAPIDAPI_KEY")"
   } > "$build_source/stackchan_voice_secrets.h"
   sketch=$build_source
 fi

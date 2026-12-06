@@ -3,6 +3,8 @@
 #include <cmath>
 #include "../../../stackchan/voice/StackchanVoice/scv_behavior_policy.h"
 #include "../../../stackchan/voice/StackchanVoice/scv_usage_policy.h"
+#include "../../../stackchan/voice/StackchanVoice/scv_voice_policy.h"
+#include <cstring>
 
 int main() {
   using namespace scv_behavior;
@@ -46,4 +48,29 @@ int main() {
   assert(ledger.between(start, start).input == 0);
   assert(ledger.between(start + 26, start + 32).input == 203);
   assert(ledger.between(start + 1, start + 32).calls == 32);
+
+  using namespace scv_voice;
+  const char* name = "すたっくちゃん";
+  assert(wakePrefixBytes("すたっくちゃん、おはよう", name) == strlen(name));
+  assert(wakePrefixBytes("すたっく ちゃん おはよう", name) == strlen("すたっく ちゃん"));
+  assert(wakePrefixBytes("すたっく　ちゃん。", name) == strlen("すたっく　ちゃん"));
+  assert(wakePrefixBytes("すたっく・ちゃん", name) == strlen("すたっく・ちゃん"));
+  assert(wakePrefixBytes("すたっく", name) == 0);
+  assert(wakePrefixBytes("おはよう すたっくちゃん", name) == 0);
+  assert(wakePrefixBytes("stack chan hello", "stack chan") == strlen("stack chan"));
+  assert(wakePrefixBytes("stackchan hello", "stack chan") == strlen("stackchan"));
+  assert(wakePrefixBytes("", name) == 0);
+  assert(!strcmp(openCodeEffort("deepseek-v4.1-flash"), "low"));
+  assert(!strcmp(openCodeEffort("gemini-4-argon"), "low"));
+  assert(!strcmp(openCodeEffort("hy4-flash"), "none"));
+  assert(openCodeEffort("mimo-v2.6-flash") == nullptr);
+  assert(faceSearchAllowed(-1, 0));
+  assert(faceSearchAllowed(8, 0));
+  assert(!faceSearchAllowed(7, 0));
+  assert(!faceSearchAllowed(1000, kFaceMonthlySearchCap));
+  assert(faceCallAllowed(-1) && faceCallAllowed(2) && !faceCallAllowed(1));
+  assert(faceStillKnown(1000, 0, true));
+  assert(!faceStillKnown(1000, 0, false));
+  assert(!faceStillKnown(kFaceRememberMs, 0, true));
+  assert(faceStillKnown(500, UINT32_MAX - 500, true));
 }

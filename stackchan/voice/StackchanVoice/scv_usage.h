@@ -92,7 +92,10 @@ float estimatedCostUsd() {
   return monthlyLlmCostUsd() + stt_min * kPriceSttPerMin;
 }
 
-void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cached_tok = 0) {
+// reportedCostUsd >= 0: the provider reported the price of this request
+// (OpenCode Go returns usage.opencode.list_cost, audio included).
+void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cached_tok = 0,
+              double reportedCostUsd = -1) {
   usageClockTick();
   {
     std::lock_guard<std::mutex> guard(usageMutex);
@@ -106,7 +109,9 @@ void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cache
     }
   }
   rolloverIfNeeded();
-  if (in_tok || out_tok) {
+  if (reportedCostUsd >= 0) {
+    prefs.putDouble("llm_usd", monthlyLlmCostUsd() + reportedCostUsd);
+  } else if (in_tok || out_tok) {
     auto rates = scv_usage::DeepSeekRates;
     if (isOpenAiChat(kCloudLlm)) {
       rates = strcmp(kCloudLlm.model, "gpt-6.1-terra") == 0 ? scv_usage::TerraRates : scv_usage::Gpt4oMiniRates;

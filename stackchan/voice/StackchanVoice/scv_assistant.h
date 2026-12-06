@@ -53,7 +53,8 @@ String foldReading(String text) {
 }
 void trimSpeech(String& text) {
   text.trim();
-  for (const char* mark : {"、", "。", "！", "？", ",", ".", "!", "?"}) {
+  // 文字起こしモデルが付けることのある括弧・引用符も外す。
+  for (const char* mark : {"、", "。", "！", "？", ",", ".", "!", "?", "「", "」", "『", "』", "\""}) {
     while (text.startsWith(mark)) text.remove(0, strlen(mark));
     while (text.endsWith(mark)) text.remove(text.length() - strlen(mark));
   }
@@ -63,11 +64,9 @@ bool stripWakeName(String& text) {
   trimSpeech(text);
   const String folded = foldReading(text);
   const String name = foldReading(robotName());
-  size_t length = folded.startsWith(name) ? name.length() : 0;
-  if (!length && name == "すたっくちゃん") {
-    for (const char* alias : {"stack chan", "stackchan", "すたっく ちゃん"})
-      if (folded.startsWith(alias)) length = strlen(alias);
-  }
+  // Speech recognisers split the name ("スタック ちゃん"); match it across separators.
+  size_t length = scv_voice::wakePrefixBytes(folded.c_str(), name.c_str());
+  if (!length && name == "すたっくちゃん") length = scv_voice::wakePrefixBytes(folded.c_str(), "stack chan");
   if (!length) return false;
   text.remove(0, length);
   trimSpeech(text);

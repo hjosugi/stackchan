@@ -32,6 +32,30 @@ bool videoCameraBegin() {
   return error == ESP_OK;
 }
 
+// The video server and the face lookup share the single camera buffer.
+std::mutex cameraMutex;
+// JPEG of the camera view; the caller frees *jpeg. fresh drops the buffered
+// frame, which GC0308 may have captured long before the request.
+bool captureCameraJpeg(uint8_t** jpeg, size_t* length, bool fresh, int quality = 70) {
+  *jpeg = nullptr;
+  *length = 0;
+  if (!videoCameraReady) return false;
+  std::lock_guard<std::mutex> guard(cameraMutex);
+  camera_fb_t* frame = esp_camera_fb_get();
+  if (frame && fresh) {
+    esp_camera_fb_return(frame);
+    frame = esp_camera_fb_get();
+  }
+  if (!frame) return false;
+  const bool encoded = frame2jpg(frame, quality, jpeg, length);
+  esp_camera_fb_return(frame);
+  if (encoded && *length) return true;
+  free(*jpeg);
+  *jpeg = nullptr;
+  *length = 0;
+  return false;
+}
+
 esp_err_t videoRequest(httpd_req_t* request) {
   char token[65] = {};
   if (httpd_req_get_hdr_value_len(request, "X-Stackchan-Key") != 64 ||
@@ -47,13 +71,7 @@ esp_err_t videoRequest(httpd_req_t* request) {
       httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "camera_not_installed");
       return ESP_OK;
     }
-    if (videoCameraReady) {
-      camera_fb_t* frame = esp_camera_fb_get();
-      if (frame) {
-        frame2jpg(frame, 70, &jpeg, &length);
-        esp_camera_fb_return(frame);
-      }
-    }
+    captureCameraJpeg(&jpeg, &length, false);
   } else {
     {
       std::lock_guard<std::mutex> guard(videoMutex);

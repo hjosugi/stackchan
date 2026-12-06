@@ -13,9 +13,14 @@ bool buildChatRequest(const String& question, const Endpoint& ep, bool hasSpeake
   req["stream"] = false;
   const bool openai = isOpenAiChat(ep);
   const bool terra = openai && strcmp(ep.model, "gpt-6.1-terra") == 0;
-  req[openai ? "max_completion_tokens" : "max_tokens"] = 512;
+  const bool go = isOpenCodeGo(ep);
+  // Go models count their short reasoning in completion tokens.
+  req[openai ? "max_completion_tokens" : "max_tokens"] = go ? 1024 : 512;
   if (openai) req["store"] = false;
   if (terra) req["reasoning_effort"] = "none";
+  if (go) {
+    if (const char* effort = scv_voice::openCodeEffort(ep.model)) req["reasoning_effort"] = effort;
+  }
   JsonArray msgs = req["messages"].to<JsonArray>();
   JsonObject sys = msgs.add<JsonObject>();
   const char* instructionRole = terra ? "developer" : "system";
@@ -23,7 +28,7 @@ bool buildChatRequest(const String& question, const Endpoint& ep, bool hasSpeake
   String sysText =
       "あなたはStackChanという小さな卓上ロボットです。げんきで すこし おっちょこちょい、"
       "あいてを おうえんする やさしい せいかく。かんじを つかわず、カタカナと ひらがなだけで、"
-      "3ぶんいないで みじかく こたえてね。";
+      "3ぶんいないで みじかく こたえてね。えもじは がめんに でないので つかわないでね。";
   sysText += " 自分の呼び名は「" + robotName() + "」。";
   request.learning = memoryLearning();
   if (request.learning) {
