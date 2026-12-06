@@ -32,8 +32,6 @@
       $('people-help').textContent = '登録・削除は管理用PCで行います。';
       return;
     }
-    $('people-enabled').checked = data.enabled;
-    $('people-enabled').disabled = !data.names.length;
     const signature = JSON.stringify(data.names);
     if (signature !== lastList) {
       lastList = signature;
@@ -48,7 +46,7 @@
       }
     }
     $('people-state').textContent = data.error_message || (data.current ? '話し相手：' + data.current + 'さん' :
-      data.enabled ? '登録した人の顔を待っています。' : '照合は停止中。');
+      data.names.length ? '登録した人の顔を待っています。' : '顔を登録すると、名前で呼びかけます。');
   }
   let feedbackUntil = 0, loading = false;
   async function change(action, value) {
@@ -63,7 +61,6 @@
     } finally { busy = false; }
   }
   $('person-form').onsubmit = event => { event.preventDefault(); change('enroll', $('person-name').value); };
-  $('people-enabled').onchange = () => change('enable', $('people-enabled').checked);
   async function refresh() {
     if (document.hidden || settings.hidden || busy || loading || Date.now() < feedbackUntil) return;
     loading = true;

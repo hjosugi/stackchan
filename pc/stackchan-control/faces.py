@@ -66,7 +66,9 @@ class Faces:
     def __init__(self, controller):
         self.controller = controller
         self.path = controller.config_path.parent / 'faces.json'
-        self.data = json.loads(self.path.read_text()) if self.path.exists() else {'enabled': False, 'people': {}}
+        saved = json.loads(self.path.read_text()) if self.path.exists() else {}
+        # Matching runs whenever someone is registered; an older saved on/off switch is ignored.
+        self.data = {'people': saved.get('people', {})}
         self.lock = asyncio.Lock()
         self.encoder = None
         self.current = self.previous = ''
@@ -74,7 +76,7 @@ class Faces:
         self.error = ''
 
     def state(self):
-        return {'names': list(self.data['people']), 'enabled': self.data['enabled'],
+        return {'names': list(self.data['people']), 'enabled': bool(self.data['people']),
                 'current': self.current if time.monotonic() - self.seen < 4 else '', 'error_message': self.error}
 
     def encode(self, jpeg):
@@ -91,7 +93,7 @@ class Faces:
 
     async def change(self, action, value):
         async with self.lock:
-            data = {'enabled': self.data['enabled'], 'people': self.data['people'].copy()}
+            data = {'people': self.data['people'].copy()}
             if action == 'enroll':
                 name = display_name(value)
                 if name in data['people'] or len(data['people']) >= 32:
@@ -101,20 +103,14 @@ class Faces:
                     raise ValueError('登録する人が一人だけ、大きく正面に映るようにしてください。')
                 if match_face(sample, data['people']):
                     raise ValueError('同じ顔はすでに登録されています。')
-                if not data['people']:
-                    data['enabled'] = True
                 data['people'][name] = sample
             elif action == 'delete':
                 name = display_name(value)
                 if name not in data['people']:
                     raise ValueError('この呼び名は登録されていません。')
                 del data['people'][name]
-                if not data['people']:
-                    data['enabled'] = False
-            elif action == 'enable' and type(value) is bool and (not value or data['people']):
-                data['enabled'] = value
             else:
-                raise ValueError('顔の登録または照合設定を選んでください。')
+                raise ValueError('顔の登録か削除を選んでください。')
             voice.write_receipt(self.path, data)
             self.data = data
             was_known = bool(self.current)
@@ -127,10 +123,10 @@ class Faces:
     async def watch(self):
         while True:
             await asyncio.sleep(1)
-            if not self.data['enabled'] or self.controller.maintenance:
+            if not self.data['people'] or self.controller.maintenance:
                 continue
             async with self.lock:
-                if not self.data['enabled']:
+                if not self.data['people']:
                     continue
                 target = self.controller.transport
                 try:

@@ -92,12 +92,11 @@
       </section>
       <section class="remote-info" aria-labelledby="people-title">
         <h2 id="people-title">話し相手の登録</h2>
-        <p id="people-help" class="hint">登録はひとりでカメラの正面へ。名前と顔の特徴量をこのPCに保存します。</p>
+        <p id="people-help" class="hint">登録はひとりでカメラの正面へ。名前と顔の特徴量をこのPCに保存します。登録した人がいるあいだは、カメラで話し相手を見分けます。</p>
         <div id="people-local" hidden>
           <form id="person-form"><label for="person-name">呼んでほしい名前（敬称なし）</label>
             <input id="person-name" maxlength="16" required autocomplete="off" placeholder="例：あき">
             <button class="pure-button" type="submit">今映っている顔を登録する</button></form>
-          <label class="check-label"><input type="checkbox" id="people-enabled">カメラで話し相手を照合する</label>
           <ul id="people-list" class="memory-list"></ul>
         </div>
         <p id="people-state" class="hint" role="status"></p>

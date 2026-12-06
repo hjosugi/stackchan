@@ -19,7 +19,7 @@ class FaceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             display_name('A\nB')
 
-    async def test_register_pause_delete_without_saving_jpeg(self):
+    async def test_register_match_delete_without_saving_jpeg(self):
         with tempfile.TemporaryDirectory() as path:
             device = SimpleNamespace(config_path=Path(path) / 'config.json', frame=AsyncMock(return_value=b'jpeg-picture'))
             faces = Faces(device)
@@ -31,13 +31,22 @@ class FaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await faces.change('enroll', 'A'))['enabled'])
             self.assertEqual(faces.path.stat().st_mode & 0o777, 0o600)
             data = json.loads(faces.path.read_text())
-            self.assertEqual(data, {'enabled': True, 'people': {'A': [1., 0.]}})
+            self.assertEqual(data, {'people': {'A': [1., 0.]}})
             self.assertEqual(Faces(device).state()['names'], ['A'])
             with self.assertRaises(ValueError):
                 await faces.change('enroll', 'B')
-            self.assertFalse((await faces.change('enable', False))['enabled'])
-            self.assertEqual((await faces.change('delete', 'A'))['names'], [])
+            # There is no switch: matching follows the registrations.
+            with self.assertRaises(ValueError):
+                await faces.change('enable', False)
+            deleted = await faces.change('delete', 'A')
+            self.assertEqual((deleted['names'], deleted['enabled']), ([], False))
             self.assertEqual(json.loads(faces.path.read_text())['people'], {})
+
+    def test_an_old_saved_switch_does_not_stop_matching(self):
+        with tempfile.TemporaryDirectory() as path:
+            device = SimpleNamespace(config_path=Path(path) / 'config.json')
+            (Path(path) / 'faces.json').write_text(json.dumps({'enabled': False, 'people': {'A': [1., 0.]}}))
+            self.assertTrue(Faces(device).state()['enabled'])
 
     async def test_management_routes_keep_enrollment_local(self):
         from aiohttp.test_utils import TestClient, TestServer
