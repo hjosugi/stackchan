@@ -115,7 +115,7 @@ void showOpenCodeError(int status, const String& body, const char* stage) {
 
 // 録音を音声入力対応のチャットモデルへ送り、文字起こしだけを返させる。
 // OpenCode Go は Whisper の文字起こしAPIを持たないため、WAVをbase64で渡す。
-bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen, String& text) {
+bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen, uint32_t sttMs, String& text) {
   ScvJsonDocument req;
   req["model"] = ep.model;
   req["stream"] = false;
@@ -173,69 +173,70 @@ bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen,
   text = doc["choices"][0]["message"]["content"] | "";
   text.trim();
   // Go bills audio as input tokens; record what the request actually charged.
-  addUsage(doc["usage"]["prompt_tokens"] | 0u, doc["usage"]["completion_tokens"] | 0u, 0,
+  addUsage(doc["usage"]["prompt_tokens"] | 0u, doc["usage"]["completion_tokens"] | 0u, sttMs,
            doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u, doc["usage"]["cost"] | 0.0);
   return text.length() > 0;
 }
 
-// STT: WAVをmultipartでPOSTし、書き起こしテキストを返す。
+// STT: 本体の録音を選択中の音声認識先に送る。
 bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text) {
   const Endpoint& ep = backendLocal ? kLocalStt : kCloudStt;
   const size_t wavLen = 44 + samples * 2;
-  uint8_t* wav = static_cast<uint8_t*>(ps_malloc(wavLen));
-  if (!wav) return false;
-  wrapWav(pcm, samples, wav);
   if (isOpenCodeGo(ep)) {
-    const bool ok = transcribeOpenCodeGo(ep, wav, wavLen, text);
-    free(wav);
-    return ok;
+    std::unique_ptr<uint8_t, decltype(&free)> wav(static_cast<uint8_t*>(ps_malloc(wavLen)), free);
+    if (!wav) return false;
+    wrapWav(pcm, samples, wav.get());
+    return transcribeOpenCodeGo(ep, wav.get(), wavLen, sttMs, text);
   }
-
-  String boundary = "----m5dsv" + String(millis());
-  String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + ep.model +
-                "\r\n--" + boundary +
-                "\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\ntext\r\n--" + boundary +
-                "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n"
-                "Content-Type: audio/wav\r\n\r\n";
-  String tail = "\r\n--" + boundary + "--\r\n";
-
-  size_t bodyLen = head.length() + wavLen + tail.length();
-  uint8_t* body = static_cast<uint8_t*>(ps_malloc(bodyLen));
+  const bool deepgram = isDeepgramStt(ep);
+  const bool openai = ep.tls && strcmp(ep.host, "api.openai.com") == 0;
+  String head, tail, contentType = "audio/wav";
+  if (!deepgram) {
+    String boundary = "----m5dsv" + String(millis());
+    contentType = "multipart/form-data; boundary=" + boundary;
+    head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + ep.model +
+           "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\n" +
+           (openai ? "json" : "text") + "\r\n--" + boundary +
+           "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n";
+    tail = "\r\n--" + boundary + "--\r\n";
+  }
+  const size_t bodyLen = head.length() + wavLen + tail.length();
+  std::unique_ptr<uint8_t, decltype(&free)> body(static_cast<uint8_t*>(ps_malloc(bodyLen)), free);
   if (!body) {
-    free(wav);
+    say("録音を送るメモリが足りません。");
     return false;
   }
-  size_t p = 0;
-  memcpy(body + p, head.c_str(), head.length());
-  p += head.length();
-  memcpy(body + p, wav, wavLen);
-  p += wavLen;
-  memcpy(body + p, tail.c_str(), tail.length());
-  p += tail.length();
-  free(wav);
-
+  if (head.length()) memcpy(body.get(), head.c_str(), head.length());
+  wrapWav(pcm, samples, body.get() + head.length());
+  if (tail.length()) memcpy(body.get() + head.length() + wavLen, tail.c_str(), tail.length());
   String resp;
-  int status =
-      httpPost(ep, (String("multipart/form-data; boundary=") + boundary).c_str(), body, bodyLen, resp);
-  free(body);
+  const int status = httpPost(ep, contentType.c_str(), body.get(), bodyLen, resp);
+  body.reset();
   if (status != 200) {
-    if (backendLocal && status <= 0)
+    if (!ep.tls && status <= 0)
       showStatus("STTに つながらない。せつぞくさきを かくにんしてね", TFT_RED);
     else
-      showStatus((String("STTエラー: ") + status + (backendLocal ? " (local)" : " (cloud)")).c_str(),
-                 TFT_RED);
+      showStatus((String("音声認識エラー (") + ep.host + "): " + status).c_str(), TFT_RED);
     return false;
   }
-  // response_format=text はプレーンテキスト。JSONで返るサーバもあるので両対応。
+  if (ep.tls) addUsage(0, 0, sttMs);
   resp.trim();
-  if (resp.startsWith("{")) {
+  if (openai || deepgram || resp.startsWith("{")) {
     ScvJsonDocument doc;
-    if (!deserializeJson(doc, resp)) text = doc["text"].as<String>();
+    if (deserializeJson(doc, resp)) {
+      say("音声認識の応答を読み取れませんでした。");
+      return false;
+    }
+    if (deepgram) {
+      text = doc["results"]["channels"][0]["alternatives"][0]["transcript"] | "";
+    } else {
+      text = doc["text"] | "";
+    }
   } else {
     text = resp;
   }
-  if (!backendLocal) addUsage(0, 0, sttMs);
-  return text.length() > 0;
+  text.trim();
+  return !text.isEmpty();
 }
 
 // LLM: OpenAI互換 chat/completions。回答テキストを返しusageを積算。

@@ -47,7 +47,7 @@ task stackchan:control
 
 | モード | 音声導入時のSTT | LLM |
 | --- | --- | --- |
-| cloud | OpenAI互換STT API。OpenCode Go では音声入力対応モデル（既定 `gemini-4-argon`） | セットアップで選んだ DeepSeek、OpenAI (GPT)、OpenCode Go |
+| cloud | セットアップで選んだ OpenCode Go、OpenAI、Deepgram、LAN の Whisper、または互換 API | セットアップで選んだ DeepSeek、OpenAI (GPT)、OpenCode Go |
 | local（既存の接続先用） | 指定した音声認識サーバー | 指定したOpenAI互換サーバー |
 
 - 使用量: cloud利用分のtoken/STT秒をNVSに積算。`usage教えて`と話すと今月の概算コストを表示。
@@ -76,7 +76,9 @@ task device:grant
 - 書込みは `stackchan/voice/flash.sh` の安全ゲート（対象1台固定・全Flashバックアップmarker・
   StackChan置換フラグ）を通過した場合のみ実行される。
 - cloudのTLSはCA証明書バンドルで検証します。起動後のNTP時刻同期が必要です。
-- 会話の概算単価は `scv_usage_policy.h`、音声認識の概算単価は `scv_globals.h` で設定します。
+- 会話の概算単価は `scv_usage_policy.h`、音声認識の概算単価は `scv_globals.h` と `scv_usage.h` で設定します。
+
+0.6.0では cloud モードの会話先と本体マイクの音声認識先を個別に選べます。
 
 0.5.0では会話先に OpenCode Go を追加し、同じキーで本体マイクの文字起こしも行います。RapidAPI による PC なしの顔照合も選べます。
 0.5.1では、PCのChatGPT（Codex）に頼む合図を「エージェント、」から「パソコン、」に変えました。

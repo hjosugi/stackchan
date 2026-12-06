@@ -33,7 +33,7 @@ AKFW は M5StackChan K151 用のファームウェアです。PCやスマホか�
 OpenCode Go の API キー1本で、会話と本体マイクの文字起こしの両方を行います。本体は Wi-Fi で Go に直接つなぐため、PC は不要です。
 
 1. [OpenCode Console](https://opencode.ai/console) で Go を契約し、API キーを発行します。
-2. `task setup:stackchan` の会話先で `3) OpenCode Go` を選び、キーを入力します。リポジトリ直下の `.env` に `OPENGO=` があれば、入力を省いてそれを使います。
+2. `task setup:stackchan` の会話先で `3) OpenCode Go` を選び、キーを入力します。リポジトリ直下の `.env` に `OPENGO=` があれば、入力を省いてそれを使います。音声認識先は「0 自動」または「1 OpenCode Go」を選びます。
 3. ランチャーで「タップして音声入力」と「ライブ音声会話」を選び、USB で書き込みます。
 4. 本体を長押しし、「会話」タブの「音声」を「呼びかけ」にします。「スタックちゃん、ペンギンはどこにすんでるの？」のように話しかけます。
 
@@ -48,6 +48,23 @@ OpenCode Go の API キー1本で、会話と本体マイクの文字起こし�
 - 呼びかけモードでは、声を検出するたびに録音を Go へ送り、文字起こしの後に呼び名を判定します。呼びかけ以外の会話も Go の利用枠を使います。タップしたときだけ送る場合は「タップ」を選びます。
 - 使用量は Go の利用枠に数えられます。本体の「使用量」と予算には、Go が実際に請求した金額だけを加えます。利用枠内は 0 ドルです。
 - Go はコーディングエージェント向けのサービスです。本体は `AKFW/<版>` の User-Agent と会話ごとのセッション ID を送ります。利用条件は [Go の説明](https://opencode.ai/docs/console/go/)を確認してください。
+
+## 会話先と音声認識先を別々に選ぶ
+
+`task setup:stackchan` の「本体マイクの音声認識」で、cloud モードで録音を送る先を選びます。変更後は「タップして音声入力」を含めてビルドし、本体に書き込みます。local モードに切り替えると音声認識と会話の両方が LAN 側に切り替わります。
+
+| 選択 | 録音を送る先 | 設定 |
+| --- | --- | --- |
+| 0 自動（既定） | Go で会話する場合は Go、それ以外は既存の `STT_HOST` | 0.5.0 の接続先・モデルを引き継ぐ |
+| 1 OpenCode Go | Go の音声入力モデル | `OPENCODE_API_KEY` またはルートの `OPENGO`、`OPENCODE_STT_MODEL` |
+| 2 OpenAI | `gpt-transcribe` | `OPENAI_API_KEY` |
+| 3 Deepgram | Nova-3（日本語） | `DEEPGRAM_API_KEY` |
+| 4 LAN の Whisper | LAN 上の音声認識サーバー | `LOCAL_HOST`、`LOCAL_STT_PORT`、`LOCAL_STT_MODEL` |
+| 5 互換 API | HTTPS の `/v1/audio/transcriptions` | 本体用の `.env` で `STT_HOST`、`STT_MODEL`、そのサービスの `STT_API_KEY` を設定 |
+
+たとえば会話先を OpenCode Go、音声認識先を Deepgram にすると、本体は録音を Deepgram に送り、文字起こしされた質問を Go に送ります。[Deepgram の録音ファイル API](https://developers.deepgram.com/docs/pre-recorded-audio)
+
+LAN の Whisper は本体から HTTP で接続します。日本語対応モデルを読み込んだサーバーを同じ LAN で起動し、`/v1/audio/transcriptions` で WAV の multipart 送信を受け付けるようにしてください。
 
 ## PC なしで話し相手を名前で呼ぶ
 

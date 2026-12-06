@@ -33,6 +33,19 @@ require_command() {
 # env_get <key> <file> : print the last KEY=VALUE value for <key> (empty if absent). Never fails.
 env_get() { grep -aE "^$1=" "$2" 2> /dev/null | tail -1 | cut -d= -f2- | sed 's/\r$//' || true; }
 
+# 旧 .env は会話先と STT_HOST の組み合わせで音声認識先を決めていた。
+resolve_stt_provider() {
+  if [[ ${1:-auto} != auto ]]; then
+    printf '%s\n' "$1"
+  elif [[ $2 == opencode-go ]]; then
+    echo opencode-go
+  elif [[ ${3:-api.openai.com} == api.openai.com ]]; then
+    echo openai
+  else
+    echo compatible
+  fi
+}
+
 read_usb_attr() {
   local device_path=$1
   local attr=$2

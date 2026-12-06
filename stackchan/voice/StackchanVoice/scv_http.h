@@ -63,7 +63,9 @@ int httpPost(const Endpoint& ep, const char* contentType, const uint8_t* body, s
   http.setTimeout(timeoutMs);
   // Identify as this firmware, not as the generic ESP32 HTTP client.
   http.setUserAgent(String("AKFW/") + SCV_FIRMWARE_VERSION);
-  if (strlen(ep.key) > 0) http.addHeader("Authorization", String("Bearer ") + ep.key);
+  if (strlen(ep.key) > 0) {
+    http.addHeader("Authorization", String(isDeepgramStt(ep) ? "Token " : "Bearer ") + ep.key);
+  }
   http.addHeader("Content-Type", contentType);
   if (isOpenCodeGo(ep)) http.addHeader("x-opencode-session", openCodeSessionId());
   if (extra) {

@@ -1,7 +1,7 @@
 #pragma once
 #define SCV_REMOTE_TOKEN ""
 #define SCV_BUILD_ID "ci"
-#define SCV_FIRMWARE_VERSION "0.5.1"
+#define SCV_FIRMWARE_VERSION "0.6.0"
 
 // CI用の安全な例。実機用の値はbuild.shが無視対象の
 // stackchan_voice_secrets.h へ生成します。ここには実キーを書かないこと。
@@ -16,6 +16,7 @@
 #define SCV_CLOUD_LLM_KEY "change-me"
 #define SCV_CLOUD_LLM_MODEL "deepseek-chat"
 
+#define SCV_CLOUD_STT_TLS true
 #define SCV_CLOUD_STT_HOST "api.openai.com"
 #define SCV_CLOUD_STT_PORT 443
 #define SCV_CLOUD_STT_PATH "/v1/audio/transcriptions"

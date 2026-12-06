@@ -78,6 +78,7 @@ void rolloverIfNeeded() {
     prefs.putULong("cached_tok", 0);
     prefs.putDouble("llm_usd", 0);
     prefs.putUInt("stt_ms", 0);
+    prefs.putDouble("stt_usd", 0);
   }
 }
 
@@ -87,13 +88,16 @@ double monthlyLlmCostUsd() {
   return scv_usage::DeepSeekRates.cost(prefs.getULong("in_tok", 0), 0, prefs.getULong("out_tok", 0));
 }
 
-float estimatedCostUsd() {
-  double stt_min = prefs.getUInt("stt_ms", 0) / 60000.0;
-  return monthlyLlmCostUsd() + stt_min * kPriceSttPerMin;
+double monthlySttCostUsd() {
+  if (prefs.isKey("stt_usd")) return prefs.getDouble("stt_usd");
+  // Previous builds priced the entire month's non-Go audio at the Whisper rate.
+  return prefs.getUInt("stt_ms", 0) / 60000.0 * kPriceSttPerMin;
 }
 
-// reportedCostUsd >= 0: the provider reported the price of this request
-// (OpenCode Go returns usage.opencode.list_cost, audio included).
+float estimatedCostUsd() {
+  return monthlyLlmCostUsd() + monthlySttCostUsd();
+}
+
 void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cached_tok = 0,
               double reportedCostUsd = -1) {
   usageClockTick();
@@ -109,7 +113,13 @@ void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cache
     }
   }
   rolloverIfNeeded();
-  if (reportedCostUsd >= 0) {
+  if (stt_ms) {
+    double rate = kPriceSttPerMin;
+    if (isDeepgramStt(kCloudStt)) rate = 0.0043;
+    else if (isOpenAiChat(kCloudStt) && strcmp(kCloudStt.model, "gpt-transcribe") == 0) rate = 0.0045;
+    const double cost = reportedCostUsd >= 0 ? reportedCostUsd : stt_ms / 60000.0 * rate;
+    prefs.putDouble("stt_usd", monthlySttCostUsd() + cost);
+  } else if (reportedCostUsd >= 0) {
     prefs.putDouble("llm_usd", monthlyLlmCostUsd() + reportedCostUsd);
   } else if (in_tok || out_tok) {
     auto rates = scv_usage::DeepSeekRates;

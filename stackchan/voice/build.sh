@@ -61,6 +61,8 @@ else
   OPENCODE_API_KEY=''
   OPENCODE_MODEL=deepseek-v4.1-flash
   OPENCODE_STT_MODEL=gemini-4-argon
+  STT_PROVIDER=auto
+  DEEPGRAM_API_KEY=''
   STT_API_KEY=''
   STT_HOST=api.openai.com
   STT_MODEL=whisper-1
@@ -87,7 +89,7 @@ else
       WIFI_SSID | WIFI_PASSWORD | CLOUD_LLM_PROVIDER | OPENAI_API_KEY | OPENAI_MODEL | \
         DEEPSEEK_API | DEEPSEEK_HOST | DEEPSEEK_MODEL | \
         OPENCODE_API_KEY | OPENCODE_MODEL | OPENCODE_STT_MODEL | FACE_ID | RAPIDAPI_KEY | \
-        STT_API_KEY | STT_HOST | STT_MODEL | MONTHLY_BUDGET_USD | PREFER_LOCAL | \
+        STT_PROVIDER | DEEPGRAM_API_KEY | STT_API_KEY | STT_HOST | STT_MODEL | MONTHLY_BUDGET_USD | PREFER_LOCAL | \
         LOCAL_HOST | LOCAL_LLM_PORT | LOCAL_LLM_MODEL | LOCAL_LLM_KEY | LOCAL_STT_PORT | \
         LOCAL_STT_MODEL)
         printf -v "$key" '%s' "$value"
@@ -97,7 +99,7 @@ else
   done < "$env_file"
 
   # .env.exampleの仮値は未設定として扱い、実機へ書き込まない。
-  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API OPENAI_API_KEY OPENCODE_API_KEY STT_API_KEY RAPIDAPI_KEY; do
+  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API OPENAI_API_KEY OPENCODE_API_KEY DEEPGRAM_API_KEY STT_API_KEY RAPIDAPI_KEY; do
     if [[ ${!key} == change-me || ${!key} =~ ^sk-x+$ ]]; then
       printf -v "$key" '%s' ''
     fi
@@ -125,7 +127,6 @@ else
       [[ $llm_host =~ ^[A-Za-z0-9.-]+$ ]] || die "DEEPSEEK_HOST が不正です。"
       ;;
     opencode-go)
-      # 会話と本体マイクの文字起こしに同じ Go のキーを使う。
       llm_host=opencode.ai
       llm_path=/inference/go/openai/v1/chat/completions
       llm_model=$OPENCODE_MODEL
@@ -133,12 +134,6 @@ else
       llm_key_name=OPENCODE_API_KEY
       [[ $llm_model == deepseek-v4.1-flash || $llm_model == glm-5.3-flash || $llm_model == hy4-flash ]] ||
         die "OPENCODE_MODEL は deepseek-v4.1-flash / glm-5.3-flash / hy4-flash から選んでください。"
-      [[ $OPENCODE_STT_MODEL == gemini-4-argon || $OPENCODE_STT_MODEL == mimo-v2.6-flash ]] ||
-        die "OPENCODE_STT_MODEL は gemini-4-argon / mimo-v2.6-flash から選んでください。"
-      STT_HOST=opencode.ai
-      stt_path=$llm_path
-      STT_MODEL=$OPENCODE_STT_MODEL
-      STT_API_KEY=$OPENCODE_API_KEY
       ;;
     openai)
       llm_host=api.openai.com
@@ -151,7 +146,49 @@ else
       ;;
     *) die "CLOUD_LLM_PROVIDER は deepseek / openai / opencode-go から選んでください。" ;;
   esac
-  stt_path=${stt_path:-/v1/audio/transcriptions}
+  STT_PROVIDER=${STT_PROVIDER:-auto}
+  stt_path=/v1/audio/transcriptions
+  stt_provider=$(resolve_stt_provider "$STT_PROVIDER" "$CLOUD_LLM_PROVIDER" "$STT_HOST")
+  stt_tls=true
+  stt_port=443
+  case "$stt_provider" in
+    openai)
+      stt_host=api.openai.com
+      stt_key=$OPENAI_API_KEY
+      stt_model=gpt-transcribe
+      if [[ $STT_PROVIDER == auto && $STT_HOST == api.openai.com ]]; then
+        stt_key=${STT_API_KEY:-$OPENAI_API_KEY}
+        stt_model=${STT_MODEL:-whisper-1}
+      fi
+      ;;
+    opencode-go)
+      stt_host=opencode.ai
+      stt_path=/inference/go/openai/v1/chat/completions
+      [[ $OPENCODE_STT_MODEL == gemini-4-argon || $OPENCODE_STT_MODEL == mimo-v2.6-flash ]] ||
+        die "OPENCODE_STT_MODEL は gemini-4-argon / mimo-v2.6-flash から選んでください。"
+      stt_model=$OPENCODE_STT_MODEL
+      stt_key=$OPENCODE_API_KEY
+      ;;
+    deepgram)
+      stt_host=api.deepgram.com
+      stt_path='/v1/listen?model=nova-3&language=ja'
+      stt_model=nova-3
+      stt_key=$DEEPGRAM_API_KEY
+      ;;
+    local)
+      stt_host=$LOCAL_HOST
+      stt_port=$LOCAL_STT_PORT
+      stt_tls=false
+      stt_model=$LOCAL_STT_MODEL
+      stt_key=''
+      ;;
+    compatible)
+      stt_host=$STT_HOST
+      stt_key=$STT_API_KEY
+      stt_model=${STT_MODEL:-whisper-1}
+      ;;
+    *) die "STT_PROVIDER は auto / opencode-go / openai / deepgram / local / compatible から選んでください。" ;;
+  esac
   [[ $FACE_ID == 0 || $FACE_ID == 1 ]] || die "FACE_ID は0か1です。"
   if [[ $FACE_ID == 1 ]]; then
     [[ -n $RAPIDAPI_KEY ]] || die "顔照合（FACE_ID=1）には RAPIDAPI_KEY が必要です。task setup:stackchan で設定してください。"
@@ -161,9 +198,15 @@ else
   fi
   if [[ $PREFER_LOCAL != 1 ]]; then
     (((plugin_mask & 16) == 0)) || [[ -n $llm_key ]] || die "AI会話には $llm_key_name が必要です。task setup:stackchan で設定してください。"
-    (((plugin_mask & 1) == 0)) || [[ -n $STT_API_KEY ]] || die "本体の音声入力には音声認識用のAPIキーが必要です。task setup:stackchan で設定してください。"
+    if (((plugin_mask & 1) != 0)); then
+      if [[ $stt_provider == local ]]; then
+        [[ -n $stt_host ]] || die "LAN の音声認識には LOCAL_HOST が必要です。"
+      else
+        [[ -n $stt_key ]] || die "本体の音声入力には $stt_provider の API キーが必要です。"
+      fi
+    fi
   fi
-  [[ $STT_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "STT_HOST が不正です。"
+  [[ $stt_provider == local || $stt_host =~ ^[A-Za-z0-9.-]+$ ]] || die "STT_HOST が不正です。"
   [[ -z $LOCAL_HOST || $LOCAL_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "LOCAL_HOST が不正です。"
   [[ $PREFER_LOCAL == 0 || $PREFER_LOCAL == 1 ]] || die "PREFER_LOCAL は0か1です。"
   for p in "$LOCAL_LLM_PORT" "$LOCAL_STT_PORT"; do
@@ -208,11 +251,12 @@ else
     printf '#define SCV_CLOUD_LLM_PATH "%s"\n' "$llm_path"
     printf '#define SCV_CLOUD_LLM_KEY "%s"\n' "$(escape_c "$llm_key")"
     printf '#define SCV_CLOUD_LLM_MODEL "%s"\n' "$(escape_c "$llm_model")"
-    printf '#define SCV_CLOUD_STT_HOST "%s"\n' "$(escape_c "$STT_HOST")"
-    printf '#define SCV_CLOUD_STT_PORT 443\n'
+    printf '#define SCV_CLOUD_STT_TLS %s\n' "$stt_tls"
+    printf '#define SCV_CLOUD_STT_HOST "%s"\n' "$(escape_c "$stt_host")"
+    printf '#define SCV_CLOUD_STT_PORT %s\n' "$((10#$stt_port))"
     printf '#define SCV_CLOUD_STT_PATH "%s"\n' "$stt_path"
-    printf '#define SCV_CLOUD_STT_KEY "%s"\n' "$(escape_c "$STT_API_KEY")"
-    printf '#define SCV_CLOUD_STT_MODEL "%s"\n' "$(escape_c "$STT_MODEL")"
+    printf '#define SCV_CLOUD_STT_KEY "%s"\n' "$(escape_c "$stt_key")"
+    printf '#define SCV_CLOUD_STT_MODEL "%s"\n' "$(escape_c "$stt_model")"
     printf '#define SCV_LOCAL_HOST "%s"\n' "$(escape_c "$LOCAL_HOST")"
     printf '#define SCV_LOCAL_LLM_PORT %s\n' "$((10#$LOCAL_LLM_PORT))"
     printf '#define SCV_LOCAL_LLM_PATH "/v1/chat/completions"\n'

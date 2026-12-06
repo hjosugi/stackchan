@@ -3,7 +3,7 @@ set -euo pipefail
 
 # AKFWの設定（Wi-Fi・APIキー・予算）を対話で stackchan/voice/.env に入れるウィザード。
 # Wi-Fiの取り込みは既存スクリプトを再利用する。実キーはこの.envのみ。
-# PC上のAI（PREFER_LOCAL等）はここでは尋ねない。使う場合は.envを直接編集する。
+# LAN の会話サーバーや PREFER_LOCAL は .env を直接編集する。
 #
 # 関数(ask/get_key/set_key)は tests/test-setup-wizard.sh から source して
 # 単体テストする。対話フローは main() にまとめ、直接実行時のみ動かす。
@@ -125,7 +125,7 @@ ask_opencode_key() {
     log "OpenCode Go のキーは、リポジトリ直下の .env の OPENGO を使います。"
     return
   fi
-  ask OPENCODE_API_KEY "OpenCode Go APIキー（会話・音声認識 共通）" '^[A-Za-z0-9._-]+$' secret
+  ask OPENCODE_API_KEY "OpenCode Go APIキー" '^[A-Za-z0-9._-]+$' secret
 }
 
 ask_face_id() {
@@ -162,11 +162,7 @@ ask_chat_provider() {
         ;;
       2 | openai | gpt)
         provider=openai
-        if uses_openai_stt; then
-          ask_openai_key "OpenAI APIキー（GPT 会話・音声認識 共通）"
-        else
-          ask_openai_key "OpenAI APIキー（GPT 会話用）"
-        fi
+        ask_openai_key "OpenAI APIキー（GPT 会話用）"
         if [[ -z $(get_key OPENAI_MODEL) ]]; then
           set_key OPENAI_MODEL gpt-6.1-terra
         fi
@@ -189,6 +185,61 @@ ask_chat_provider() {
     set_key CLOUD_LLM_PROVIDER "$provider"
     return
   done
+}
+
+ask_stt_provider() {
+  local chat setting provider answer
+  chat=$(get_key CLOUD_LLM_PROVIDER)
+  setting=$(get_key STT_PROVIDER)
+  setting=${setting:-auto}
+  provider=$(resolve_stt_provider "$setting" "$chat" "$(get_key STT_HOST)")
+  while true; do
+    read -r -p "本体マイクの音声認識  1) OpenCode Go  2) OpenAI (gpt-transcribe)  3) Deepgram  4) LANのWhisper  5) 互換API (STT_HOST)  0) 自動  [Enter: $setting → $provider] " answer
+    case "${answer,,}" in
+      '') break ;;
+      0 | auto) setting=auto ;;
+      1 | opencode-go) setting=opencode-go ;;
+      2 | openai) setting=openai ;;
+      3 | deepgram) setting=deepgram ;;
+      4 | local) setting=local ;;
+      5 | compatible) setting=compatible ;;
+      *)
+        warn "0〜5 のいずれかを選んでください。"
+        continue
+        ;;
+    esac
+    break
+  done
+  provider=$(resolve_stt_provider "$setting" "$chat" "$(get_key STT_HOST)")
+  case "$provider" in
+    opencode-go)
+      if [[ $chat != opencode-go ]]; then
+        ask_opencode_key
+      fi
+      ;;
+    openai)
+      if [[ $chat != openai ]]; then
+        ask_openai_key "OpenAI APIキー（本体の音声入力を使う場合。不要ならEnter）"
+      fi
+      ;;
+    deepgram) ask DEEPGRAM_API_KEY "Deepgram APIキー（本体の音声認識用）" '^[A-Za-z0-9._-]+$' secret ;;
+    local)
+      ask LOCAL_HOST "WhisperサーバーのLANアドレス" '^[A-Za-z0-9.-]+$'
+      ask LOCAL_STT_PORT "Whisperサーバーのポート（既定 8000）" '^[0-9]+$'
+      ask LOCAL_STT_MODEL "WhisperサーバーのモデルID" '^[A-Za-z0-9._/-]+$'
+      ;;
+    compatible)
+      if uses_openai_stt; then
+        if [[ $chat != openai ]]; then
+          ask_openai_key "OpenAI APIキー（音声認識用）"
+        fi
+      else
+        ask STT_API_KEY "$(get_key STT_HOST) の音声認識キー" '^[A-Za-z0-9._-]+$' secret
+      fi
+      ;;
+    *) die "STT_PROVIDER の設定を確認してください。" ;;
+  esac
+  set_key STT_PROVIDER "$setting"
 }
 
 main() {
@@ -220,13 +271,7 @@ main() {
   fi
 
   ask_chat_provider
-  if [[ $(get_key CLOUD_LLM_PROVIDER) == opencode-go ]]; then
-    log "本体マイクの文字起こしも OpenCode Go の同じキーで行います。"
-  elif ! uses_openai_stt; then
-    ask STT_API_KEY "音声認識サービスの専用キー（本体の音声入力を使う場合）" '^[A-Za-z0-9._-]+$' secret
-  elif [[ $(get_key CLOUD_LLM_PROVIDER) != openai ]]; then
-    ask_openai_key "OpenAI APIキー（本体の音声入力を使う場合。不要ならEnter）"
-  fi
+  ask_stt_provider
   ask MONTHLY_BUDGET_USD "1か月の予算USD" '^[0-9]+(\.[0-9]+)?$'
   ask_face_id
 

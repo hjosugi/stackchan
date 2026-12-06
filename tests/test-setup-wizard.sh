@@ -96,7 +96,7 @@ M5_REPO_ROOT=$TEST_ROOT
 M5_ENV_FILE=$TEST_ROOT/.env.old
 mkdir -p "$TEST_ROOT/stackchan/voice"
 cp "$REPO_ROOT/stackchan/voice/.env.example" "$TEST_ROOT/stackchan/voice/"
-printf '%s\n' n demo-wifi demo-password invalid 2 demo-chat '' 7.5 '' | main > /dev/null 2>&1
+printf '%s\n' n demo-wifi demo-password invalid 2 demo-chat '' '' 7.5 '' | main > /dev/null 2>&1
 firm_env="$TEST_ROOT/stackchan/voice/.env"
 [[ $(get_key CLOUD_LLM_PROVIDER) == openai && $(get_key OPENAI_API_KEY) == demo-chat ]] ||
   fail "初回設定でGPTの会話先とキーが保存されない"
@@ -127,7 +127,7 @@ ask_chat_provider <<< $'2\n\n' > /dev/null
 ask_chat_provider <<< $'2\nn\nrotated-test\n' > /dev/null
 [[ $(get_key OPENAI_API_KEY) == rotated-test && -z $(get_key STT_API_KEY) ]] ||
   fail "共通キーの更新"
-printf '%s\n' n '' '' 1 '' '' 8 '' | main > /dev/null 2>&1
+printf '%s\n' n '' '' 1 '' '' '' 8 '' | main > /dev/null 2>&1
 [[ $(get_key CLOUD_LLM_PROVIDER) == deepseek && $(get_key MONTHLY_BUDGET_USD) == 8 ]] || fail "DeepSeekの再設定"
 [[ $(get_key OPENAI_API_KEY) == rotated-test && -z $(get_key STT_API_KEY) ]] ||
   fail "DeepSeekに戻すとOpenAI音声認識のキーが失われる"
@@ -153,9 +153,31 @@ printf 'OPENGO=root-go-key\nRAPIDAPI=root-rapid-key\n' > "$M5_ENV_FILE"
 ask_chat_provider <<< $'3\n\n' > /dev/null
 [[ -z $(get_key OPENCODE_API_KEY) ]] || fail "ルート .env の Go キーを複製した"
 ! grep -q 'root-go-key' "$firm_env" || fail "ルート .env の Go キーが本体用 .env に入った"
-printf '%s\n' n '' '' 3 '' '' '' | main > /dev/null 2>&1
+printf '%s\n' n '' '' 3 '' '' '' '' | main > /dev/null 2>&1
 [[ $(get_key CLOUD_LLM_PROVIDER) == opencode-go && $(get_key FACE_ID) == 0 ]] ||
   fail "Go の再設定で音声認識キーを尋ねた"
+
+[[ $(get_key STT_PROVIDER) == auto ]] || fail "Enter で従来の自動選択が失われた"
+ask_stt_provider <<< $'invalid\n3\nfixture-deepgram' > /dev/null 2>&1
+[[ $(get_key STT_PROVIDER) == deepgram && $(get_key DEEPGRAM_API_KEY) == fixture-deepgram &&
+$(get_key CLOUD_LLM_PROVIDER) == opencode-go ]] || fail "Go の会話設定を保って Deepgram に切り替える"
+ask_stt_provider <<< $'4\nwhisper.lan\n8080\nsmall' > /dev/null
+[[ $(get_key STT_PROVIDER) == local && $(get_key LOCAL_HOST) == whisper.lan &&
+$(get_key LOCAL_STT_PORT) == 8080 && $(get_key LOCAL_STT_MODEL) == small ]] || fail "LAN の Whisper の設定"
+ask_stt_provider <<< $'5\n' > /dev/null
+[[ $(get_key STT_PROVIDER) == compatible && $(get_key STT_API_KEY) == other-service &&
+$(get_key DEEPGRAM_API_KEY) == fixture-deepgram ]] || fail "互換 API のキーを維持する"
+ask_stt_provider <<< $'2\n' > /dev/null
+[[ $(get_key STT_PROVIDER) == openai && $(get_key OPENAI_API_KEY) == separate-chat &&
+$(get_key STT_API_KEY) == other-service ]] || fail "OpenAI と互換 API のキーを分ける"
+ask_chat_provider <<< $'1\n' > /dev/null
+ask_stt_provider <<< '1' > /dev/null
+[[ $(get_key STT_PROVIDER) == opencode-go && -z $(get_key OPENCODE_API_KEY) ]] || fail "音声認識だけで Go のルートキーを使う"
+ask_stt_provider <<< $'0\n' > /dev/null
+[[ $(get_key STT_PROVIDER) == auto &&
+$(resolve_stt_provider '' opencode-go example.org) == opencode-go &&
+$(resolve_stt_provider auto deepseek example.org) == compatible &&
+$(resolve_stt_provider '' deepseek '') == openai ]] || fail "既存設定の自動選択"
 
 # 顔照合は選んだときだけ有効にする。キーはルート .env か本体用 .env。
 ask_face_id <<< 'y' > /dev/null

@@ -30,9 +30,16 @@ bool isOpenCodeGo(const Endpoint& ep) {
          strncmp(ep.path, "/inference/go/", strlen("/inference/go/")) == 0;
 }
 
+bool isDeepgramStt(const Endpoint& ep) {
+  return ep.tls && strcmp(ep.host, "api.deepgram.com") == 0 && strncmp(ep.path, "/v1/listen?", 11) == 0;
+}
+
+#ifndef SCV_CLOUD_STT_TLS
+#define SCV_CLOUD_STT_TLS true
+#endif
 const Endpoint kCloudLlm = {true, SCV_CLOUD_LLM_HOST, SCV_CLOUD_LLM_PORT, SCV_CLOUD_LLM_PATH,
                             SCV_CLOUD_LLM_KEY, SCV_CLOUD_LLM_MODEL};
-const Endpoint kCloudStt = {true, SCV_CLOUD_STT_HOST, SCV_CLOUD_STT_PORT, SCV_CLOUD_STT_PATH,
+const Endpoint kCloudStt = {SCV_CLOUD_STT_TLS, SCV_CLOUD_STT_HOST, SCV_CLOUD_STT_PORT, SCV_CLOUD_STT_PATH,
                             SCV_CLOUD_STT_KEY, SCV_CLOUD_STT_MODEL};
 const Endpoint kLocalLlm = {false, SCV_LOCAL_HOST, SCV_LOCAL_LLM_PORT, SCV_LOCAL_LLM_PATH,
                             SCV_LOCAL_LLM_KEY, SCV_LOCAL_LLM_MODEL};
