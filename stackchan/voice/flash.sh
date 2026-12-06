@@ -65,10 +65,16 @@ build_dir="$M5_REPO_ROOT/.local/build/voice"
 
 log "StackChan音声版を書き込みます: $resolved_port"
 python3 "$SCRIPT_DIR/package-info.py" verify-build
+upload_extra=()
+if [[ -f $build_dir/stackchan-models.bin ]]; then
+  # 呼びかけモデルを model 領域へ同じ書き込みで送る。
+  upload_extra=(--upload-property "upload.extra_flags=$(python3 "$SCRIPT_DIR/wake-model.py" offset) $build_dir/stackchan-models.bin")
+fi
 arduino_cli upload \
   --fqbn m5stack:esp32:m5stack_cores3 \
   --build-path "$build_dir" \
   --port "$resolved_port" \
+  "${upload_extra[@]}" \
   "$build_source"
 log "書込み完了: StackChan音声版"
 python3 "$SCRIPT_DIR/package-info.py" installed

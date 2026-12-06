@@ -5,7 +5,7 @@ namespace scv_behavior {
 struct Settings {
   uint16_t sleepEnabled = 1, sleepAfter = 180, dimPercent = 10;
   uint16_t historyMode = 2;  // 0: this conversation only, 1: saved history, 2: history and memory
-  uint16_t voiceMode = 0;    // 0: off, 1: tap, 2: wake phrase
+  uint16_t voiceMode = 0;    // bits: 1 tap, 2 call. 0 off, 1 tap, 2 call, 3 both
   uint16_t autonomyMode = 0, autonomyInterval = 60;  // off, face, face and small neck motion
 };
 inline bool valid(const Settings& s) {
@@ -13,10 +13,15 @@ inline bool valid(const Settings& s) {
          (s.sleepAfter == 30 || s.sleepAfter == 60 || s.sleepAfter == 180 || s.sleepAfter == 300 ||
           s.sleepAfter == 600) &&
          (s.dimPercent == 5 || s.dimPercent == 10 || s.dimPercent == 20 || s.dimPercent == 30) &&
-         s.historyMode <= 2 && s.voiceMode <= 2 && s.autonomyMode <= 2 &&
+         s.historyMode <= 2 && s.voiceMode <= 3 && s.autonomyMode <= 2 &&
          (s.autonomyInterval == 15 || s.autonomyInterval == 30 || s.autonomyInterval == 60 ||
           s.autonomyInterval == 180 || s.autonomyInterval == 300);
 }
+// Voice input: a tap starts listening, a call ("Hi, Stack Chan") starts listening, or both.
+inline bool tapListens(uint16_t voiceMode) { return voiceMode & 1; }
+inline bool callListens(uint16_t voiceMode) { return voiceMode & 2; }
+// Until 0.6, mode 2 listened for calls and also answered taps. It now means calls only.
+inline uint16_t migratedVoiceMode(uint16_t saved) { return saved == 2 ? 3 : saved; }
 inline bool idleExpired(uint32_t now, uint32_t activity, uint32_t seconds) {
   return now - activity >= seconds * 1000;
 }

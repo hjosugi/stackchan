@@ -35,8 +35,10 @@ class ValidationTests(unittest.TestCase):
         valid = {'op': 'behavior_config', 'sleep_enabled': True, 'sleep_after_s': 180, 'dim_percent': 10,
                  'history_mode': 2, 'voice_mode': 0, 'autonomy_mode': 0, 'autonomy_interval_s': 60}
         self.assertEqual(control.validate_command(valid), valid)
+        for mode in (1, 2, 3):  # tap, call, both
+            self.assertEqual(control.validate_command(valid | {'voice_mode': mode})['voice_mode'], mode)
         for key, value in [('sleep_enabled', 1), ('sleep_after_s', 0), ('dim_percent', 100), ('history_mode', 3),
-                           ('voice_mode', True), ('autonomy_mode', -1), ('autonomy_interval_s', 1)]:
+                           ('voice_mode', True), ('voice_mode', 4), ('autonomy_mode', -1), ('autonomy_interval_s', 1)]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 control.validate_command(valid | {key: value})
         self.assertEqual(control.validate_command({'op': 'usage', 'from': 20240229, 'to': 20240301})['from'], 20240229)

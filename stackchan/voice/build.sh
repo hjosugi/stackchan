@@ -227,7 +227,7 @@ else
   mkdir -p "$build_source"
   # スケッチ直下の .ino / .h（分割したモジュールヘッダを含む）を全部コピーする。
   # vendor/ はライブラリへ別途あてるパッチなのでコピーしない（重複定義を避ける）。
-  cp "$source_sketch"/*.ino "$source_sketch"/*.h "$build_source/"
+  cp "$source_sketch"/*.ino "$source_sketch"/*.h "$source_sketch"/partitions.csv "$build_source/"
   umask 077
   # 本体とPCの通信専用鍵。再ビルドで変更せず、ブラウザーへも渡さない。
   remote_token_file="$REPO_ROOT/.local/stackchan-remote-token"
@@ -287,5 +287,11 @@ arduino_cli compile \
   "$sketch"
 log "ビルド完了: $build_dir"
 if [[ $ci != true ]]; then
+  # 呼びかけ（ライブ音声会話）を含むときだけ、本体で「ハイ、スタックチャン」を聞き取るモデルを用意する。
+  rm -f "$build_dir/stackchan-models.bin"
+  if ((plugin_mask & (1 << 10))); then
+    python3 "$SCRIPT_DIR/wake-model.py" build "$build_dir/stackchan-models.bin" > /dev/null
+    log "呼びかけモデルを用意しました: Hi, Stack Chan（esp-sr WakeNet9）"
+  fi
   python3 "$SCRIPT_DIR/package-info.py" built "$source_id" "$plugin_mask"
 fi

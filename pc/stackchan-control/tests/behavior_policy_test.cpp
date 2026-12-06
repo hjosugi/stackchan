@@ -9,6 +9,19 @@
 int main() {
   using namespace scv_behavior;
   assert(valid(Settings{}));
+  Settings voice;
+  for (uint16_t mode = 0; mode <= 3; ++mode) {
+    voice.voiceMode = mode;
+    assert(valid(voice));
+  }
+  voice.voiceMode = 4;
+  assert(!valid(voice));
+  assert(!tapListens(0) && !callListens(0));
+  assert(tapListens(1) && !callListens(1));
+  assert(!tapListens(2) && callListens(2));
+  assert(tapListens(3) && callListens(3));
+  // The old call mode answered taps too, so a saved 2 becomes "both".
+  assert(migratedVoiceMode(2) == 3 && migratedVoiceMode(1) == 1 && migratedVoiceMode(0) == 0);
   assert(!idleExpired(29999, 0, 30));
   assert(idleExpired(30000, 0, 30));
   assert(!idleExpired(998, UINT32_MAX - 29000, 30));

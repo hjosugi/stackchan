@@ -26,8 +26,14 @@ void loadBehavior() {
   if (prefs.getBytesLength("behavior_v1") == sizeof(value))
     prefs.getBytes("behavior_v1", &value, sizeof(value));
   if (!scv_behavior::valid(value)) value = {};
+  if (!prefs.getBool("voice_bits", false)) {
+    // One-time: the old call mode also answered taps, so keep both.
+    value.voiceMode = scv_behavior::migratedVoiceMode(value.voiceMode);
+    prefs.putBytes("behavior_v1", &value, sizeof(value));
+    prefs.putBool("voice_bits", true);
+  }
   if (!scv_features::has(scv_features::Microphone)) value.voiceMode = 0;
-  if (!scv_features::has(scv_features::LiveVoice) && value.voiceMode == 2) value.voiceMode = 0;
+  if (!scv_features::has(scv_features::LiveVoice)) value.voiceMode &= 1;
   if (!scv_features::has(scv_features::Autonomy)) value.autonomyMode = 0;
   if (!scv_features::has(scv_features::Motion) && value.autonomyMode == 2) value.autonomyMode = 1;
   if (!scv_features::has(scv_features::Memory) && value.historyMode == 2)
@@ -41,7 +47,7 @@ void loadBehavior() {
 }
 bool updateBehavior(const scv_behavior::Settings& value) {
   if (!scv_behavior::valid(value) || (value.voiceMode && !scv_features::has(scv_features::Microphone)) ||
-      (value.voiceMode == 2 && !scv_features::has(scv_features::LiveVoice)) ||
+      (scv_behavior::callListens(value.voiceMode) && !scv_features::has(scv_features::LiveVoice)) ||
       (value.autonomyMode && !scv_features::has(scv_features::Autonomy)) ||
       (value.autonomyMode == 2 && !scv_features::has(scv_features::Motion)))
     return false;

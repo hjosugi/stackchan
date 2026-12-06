@@ -673,7 +673,7 @@ const behaviorFields={sleep_after_s:'sleep-after',dim_percent:'sleep-dim',histor
 function behaviorState(text,error=false) { $('behavior-state').textContent=text; $('behavior-state').classList.toggle('error',error); }
 function updateBehaviorControls() {
   $('behavior-fields').disabled=!connected || switching || behaviorSaving || !behaviorLoaded;
-  for(const option of $('voice-mode').options) option.disabled=Number(option.value)>0 && (!hasPlugin(0) || (option.value==='2' && !hasPlugin(10)));
+  for(const option of $('voice-mode').options) option.disabled=Number(option.value)>0 && (!hasPlugin(0) || (Number(option.value)>=2 && !hasPlugin(10)));
   for(const option of $('history-mode').options) option.disabled=(option.value==='1' && !hasPlugin(7)) || (option.value==='2' && !hasPlugin(5));
   for(const option of $('autonomy-mode').options) option.disabled=Number(option.value)>0 && (!hasPlugin(9) || (option.value==='2' && !hasPlugin(3)));
   for(const id of ['sleep-now','wake-now']) $(id).disabled=!connected || switching || behaviorSaving || !behaviorLoaded || deviceMenuOpen;

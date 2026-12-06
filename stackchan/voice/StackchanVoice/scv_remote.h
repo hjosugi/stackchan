@@ -355,7 +355,8 @@ String remoteRequest(const char *body, size_t size) {
         output["build_id"] = SCV_BUILD_ID;
         output["plugins_mask"] = scv_features::Mask;
         output["microphone_running"] = M5.Mic.isRunning();
-        output["hands_free"] = behaviorSnapshot().voiceMode == 2;
+        output["hands_free"] = scv_behavior::callListens(behaviorSnapshot().voiceMode);
+        output["wake_word"] = wakeWordState();
         output["menu_open"] = inMenu.load();
         output["asleep"] = asleep.load();
         output["speech_visible"] = !asleep && speechExpires != 0;

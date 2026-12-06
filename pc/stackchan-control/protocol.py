@@ -49,7 +49,7 @@ def validate_command(data):
             raise ValueError('スリープのON/OFFを選んでください。')
         result['sleep_enabled'] = data['sleep_enabled']
         for name, allowed in (('sleep_after_s', (30, 60, 180, 300, 600)), ('dim_percent', (5, 10, 20, 30)),
-                              ('history_mode', (0, 1, 2)), ('voice_mode', (0, 1, 2)), ('autonomy_mode', (0, 1, 2)),
+                              ('history_mode', (0, 1, 2)), ('voice_mode', (0, 1, 2, 3)), ('autonomy_mode', (0, 1, 2)),
                               ('autonomy_interval_s', (15, 30, 60, 180, 300))):
             if type(data.get(name)) is not int or data[name] not in allowed:
                 raise ValueError('動作設定は画面の選択肢から選んでください。')

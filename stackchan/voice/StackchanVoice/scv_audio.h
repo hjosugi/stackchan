@@ -18,9 +18,12 @@ double chunkRms(const int16_t* p, size_t n) {
 
 // 一発話を録音。設定は録音開始時に固定し、変更は次の録音へ反映する。
 // announce=false は無告知（ハンズフリーの常時listen用）。声が無ければ0を返す。
-size_t recordUtterance(bool announce, String& speaker) {
+// minWaitStartMs: 呼びかけの直後は、話し始めるまで少し長く待つ。
+size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs = 0) {
   if (!recBuffer || !behaviorSnapshot().voiceMode) return 0;
-  const auto settings = micSnapshot();
+  wakeWordPause();
+  auto settings = micSnapshot();
+  if (settings.waitStartMs < minWaitStartMs) settings.waitStartMs = minWaitStartMs;
   size_t total = 0;
   M5.Speaker.end();
   if (!M5.Mic.begin()) return 0;
@@ -382,6 +385,21 @@ void processSamples(size_t samples, bool requireWake, String speaker) {
     wakeConversationUntil = millis() + 30000;
   }
   processText(question, speaker, false, true);
+}
+
+// 「ハイ、スタックチャン」と呼ばれた。続けて話した言葉を録り、30秒は呼びかけなしで続けて話せる。
+void answerCall() {
+  noteActivity();
+  behaviorTick(false);
+  wakeConversationUntil = millis() + 30000;
+  String speaker;
+  const size_t samples = recordUtterance(true, speaker, 5000);
+  if (samples < kSampleRate / 3) {
+    say("うん、なあに？");
+    return;
+  }
+  processSamples(samples, false, speaker);
+  wakeConversationUntil = millis() + 30000;
 }
 
 // 画面タップ=話す。少し待って声を録り、無音で自動確定。

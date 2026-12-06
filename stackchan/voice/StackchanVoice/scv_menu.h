@@ -10,7 +10,7 @@ void loadSettings() { lastProactiveMs = millis(); }
 void resetProactiveTimer() { lastProactiveMs = millis(); }
 void autonomyTick();  // defined with the single servo owner in scv_remote.h
 constexpr int kMenuCount = 5, kMenuRowsY0 = 30, kMenuRowH = 40;
-const char* kVoiceLabels[] = {"OFF", "タップ", "呼びかけ"};
+const char* kVoiceLabels[] = {"OFF", "タップ", "呼びかけ", "タップと呼びかけ"};
 const char* kHistoryLabels[] = {"保存しない", "履歴のみ", "履歴と記憶"};
 const char* kAutonomyLabels[] = {"OFF", "表情のみ", "表情と首"};
 uint32_t usagePeriodStart(uint32_t today) {
@@ -224,7 +224,7 @@ void menuApply() {
   if (menuPage == 0) {
     if (menuIndex == 0) backendLocal = !backendLocal;
     if (menuIndex == 1 && scv_features::has(scv_features::Microphone))
-      behavior.voiceMode = (behavior.voiceMode + 1) % (scv_features::has(scv_features::LiveVoice) ? 3 : 2);
+      behavior.voiceMode = (behavior.voiceMode + 1) % (scv_features::has(scv_features::LiveVoice) ? 4 : 2);
     if (menuIndex == 2) behavior.historyMode = (behavior.historyMode + 1) % 3;
     if (menuIndex == 3) menuPage = 7;
     updateBehavior(behavior);

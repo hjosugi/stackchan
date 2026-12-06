@@ -52,7 +52,8 @@ def source_id(selected=None):
     digest = hashlib.sha256()
     digest.update(json.dumps(selected, separators=(',', ':')).encode())
     paths = [ROOT / 'versions.env', VOICE / 'VERSION', VOICE / 'build.sh',
-             VOICE / 'patch-avatar.py', VOICE / 'package-info.py', VOICE / 'plugins.json']
+             VOICE / 'patch-avatar.py', VOICE / 'package-info.py', VOICE / 'plugins.json',
+             VOICE / 'wake-model.py', VOICE / 'StackchanVoice/partitions.csv']
     paths += sorted((VOICE / 'StackchanVoice').rglob('*.h'))
     paths += sorted((VOICE / 'StackchanVoice').glob('*.ino'))
     for path in paths:
@@ -81,10 +82,16 @@ def verify_backup(marker, expected_size):
         raise ValueError('全FlashバックアップのSHA-256が一致しません。')
 
 
+def file_digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
 def verify_build(build):
     data = json.loads((build / 'package.json').read_text())
-    if hashlib.sha256((build / 'StackchanVoice.ino.bin').read_bytes()).hexdigest() != data.get('sha256'):
+    if file_digest(build / 'StackchanVoice.ino.bin') != data.get('sha256'):
         raise ValueError('ビルドしたファームウェアのSHA-256が一致しません。')
+    if file_digest(build / 'stackchan-models.bin') != data.get('models_sha256'):
+        raise ValueError('呼びかけモデルのSHA-256が一致しません。')
     return data
 
 
@@ -108,6 +115,7 @@ def main():
                       'version': (VOICE / 'VERSION').read_text().strip(), 'source_id': sys.argv[2],
                       'plugins': plugins_from_mask(int(sys.argv[3])) if len(sys.argv) > 3 else selected_plugins(),
                       'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+                      'models_sha256': file_digest(build / 'stackchan-models.bin'),
                       'built_at': datetime.now(timezone.utc).isoformat()})
     elif action == 'installed':
         data = verify_build(build)
