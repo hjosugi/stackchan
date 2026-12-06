@@ -407,5 +407,32 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.events), sent)
 
 
+class SecondStartTests(unittest.TestCase):
+    def serve(self, body):
+        import http.server
+        import threading
+
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Page)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1]
+
+    def test_recognises_only_this_app_on_the_port(self):
+        self.assertTrue(control.already_running(self.serve(b'<html><title>StackChanAKFM \xe7\xae\xa1\xe7\x90\x86</title>')))
+        self.assertFalse(control.already_running(self.serve(b'<html><title>other</title>')))
+        closed = self.serve(b'')
+        self.assertFalse(control.already_running(closed + 1 if closed < 65535 else closed - 1))
+
+
 if __name__ == '__main__':
     unittest.main()

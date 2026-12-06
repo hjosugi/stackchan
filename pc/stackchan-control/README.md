@@ -16,6 +16,7 @@ task stackchan:control
 ```
 
 [管理画面](http://127.0.0.1:8781)を開きます。初回は`uv`で固定版依存を導入します。
+ランチャーで管理画面が起動済みのときは、`task stackchan:control`は起動中のアドレスを表示して終了します。
 USBは初回書き込みに必要です。以後の操作はWi-FiまたはBluetoothで行います。
 
 - **Wi-Fi:** 本体のLAN IPv4アドレス、または`stackchan-voice.local`を入力し「接続・切り替え」。

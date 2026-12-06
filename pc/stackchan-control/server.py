@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import errno
 import ipaddress
 import json
 import logging
@@ -12,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, build_opener
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, TCPConnector, web
 from bleak import BleakClient, BleakScanner
@@ -506,6 +508,23 @@ def tailscale_self():
         return {}
 
 
+def already_running(port):
+    """True when this management app already answers on the local port."""
+    try:
+        with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{port}/", timeout=2) as response:
+            return b"<title>StackChanAKFM" in response.read(4096)
+    except OSError:
+        return False
+
+
+def service_active():
+    try:
+        return subprocess.run(["systemctl", "--user", "is-active", "--quiet", "stackchan-control.service"],
+                              timeout=3, check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8781)
@@ -518,6 +537,14 @@ def main():
     token = token_file.read_text().strip()
     if not re.fullmatch("[0-9a-f]{64}", token):
         parser.error("遠隔操作キーが不正です。")
+    if already_running(args.port):
+        # The launcher keeps the app running as a user service; a second start only needs the address.
+        print(f"管理画面は起動済みです: http://127.0.0.1:{args.port}", flush=True)
+        if service_active():
+            print("変更を反映するには systemctl --user restart stackchan-control.service を実行します。", flush=True)
+        else:
+            print("起動し直すには、動いている task stackchan:control を Ctrl+C で止めてから実行します。", flush=True)
+        return
     ts = tailscale_self()
     hostname = ts.get("DNSName", "").rstrip(".")
     hosts = args.public_host + ([hostname] if hostname else [])
@@ -530,7 +557,12 @@ def main():
                 print(f"Tailscale管理画面: http://{address}:{args.port}", flush=True)
     controller = Controller(token, ROOT / ".local/stackchan-control/config.json")
     print(f"管理画面: http://127.0.0.1:{args.port}", flush=True)
-    web.run_app(create_app(controller, hosts), host=bindings, port=args.port, access_log=None)
+    try:
+        web.run_app(create_app(controller, hosts), host=bindings, port=args.port, access_log=None)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        raise SystemExit(f"ポート {args.port} は別のプログラムが使っています。--port で別の番号を指定してください。") from None
 
 
 if __name__ == "__main__":
