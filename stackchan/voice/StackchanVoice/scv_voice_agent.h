@@ -9,11 +9,12 @@ String agentQuestion, agentAnswer, agentAction;
 bool agentFromRemote = false;
 
 bool queueAgent(String text, bool remote) {
-  const String prefix = "エージェント";
-  if (!foldReading(text).startsWith(foldReading(prefix))) return false;
-  text.remove(0, prefix.length());
+  // 「パソコン、」で始まる依頼だけを PC の Codex へ回す。かなの折りたたみは長さを変えない。
+  const size_t prefix = scv_voice::pcRequestPrefixBytes(foldReading(text).c_str());
+  if (!prefix) return false;
+  text.remove(0, prefix);
   trimSpeech(text);
-  if (!text.length()) { say("エージェントに たのみたいことを言ってね。"); return true; }
+  if (!text.length()) { say("パソコンに たのみたいことを言ってね。"); return true; }
   if (text.length() > 280) { say("もう少しみじかく言ってね。"); return true; }
   bool busy;
   {
@@ -27,7 +28,7 @@ bool queueAgent(String text, bool remote) {
       agentFromRemote = remote;
     }
   }
-  say(busy ? "まえの依頼を確認中だよ。" : "PCのエージェントに聞いているよ。");
+  say(busy ? "まえの依頼を確認中だよ。" : "パソコンに聞いているよ。");
   return true;
 }
 bool agentCommand(const String& op, JsonObject in, JsonObject out) {

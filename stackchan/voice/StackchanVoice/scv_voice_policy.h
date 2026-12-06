@@ -41,6 +41,18 @@ inline size_t wakePrefixBytes(const char* text, const char* name) {
   return matched;
 }
 
+// Bytes of the leading "ぱそこん" that sends a request to the PC's Codex.
+// It counts only before a separator or at the end, so "ぱそこんのおすすめは？"
+// stays an ordinary question. `text` is already folded (lower case, hiragana).
+inline size_t pcRequestPrefixBytes(const char* text) {
+  static const char kWord[] = "ぱそこん";
+  const size_t length = sizeof(kWord) - 1;
+  if (strncmp(text, kWord, length)) return 0;
+  const char* rest = text + length;
+  if (!*rest || *rest == ',' || separatorBytes(rest) || !strncmp(rest, "，", strlen("，"))) return length;
+  return 0;
+}
+
 // Reasoning effort accepted by each OpenCode Go model the firmware offers.
 // Low effort keeps a spoken reply near two seconds. nullptr: send no field.
 inline const char* openCodeEffort(const char* model) {

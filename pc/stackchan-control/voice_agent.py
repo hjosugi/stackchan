@@ -57,7 +57,7 @@ async def ask_codex(question, battery):
             raise ValueError('PCのCodexログイン状態・利用枠を確認してください。')
         result = json.loads(output.read_text())
         if not isinstance(result, dict) or not isinstance(result.get('reply'), str) or not result['reply'].strip() or result.get('action') not in ACTIONS:
-            raise ValueError('エージェントの返事を確認できませんでした。')
+            raise ValueError('Codexの返事を確認できませんでした。')
         return clipped(result['reply'].strip(), 240), result['action']
 
 
@@ -81,7 +81,7 @@ async def watch_agent(controller):
                 hw = await controller.command({'op': 'hardware'})
                 answer, action = await ask_codex(job['question'], hw.get('battery_percent'))
             except (ValueError, OSError, TimeoutError, ClientError, BleakError, EOFError):
-                answer, action = 'PCのエージェントに接続できません。Codexのログインと利用枠を確認してね。', 'none'
+                answer, action = 'パソコンのCodexに接続できません。ログインと利用枠を確認してね。', 'none'
             async with controller.lock:
                 if target is controller.transport and not controller.maintenance:
                     await controller._send(target, {'op': 'agent_reply', 'job': job['job'], 'answer': answer, 'action': action})

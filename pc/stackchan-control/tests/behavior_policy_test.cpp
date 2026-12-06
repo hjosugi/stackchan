@@ -60,6 +60,14 @@ int main() {
   assert(wakePrefixBytes("stack chan hello", "stack chan") == strlen("stack chan"));
   assert(wakePrefixBytes("stackchan hello", "stack chan") == strlen("stackchan"));
   assert(wakePrefixBytes("", name) == 0);
+  assert(pcRequestPrefixBytes("ぱそこん、きょうのよていは") == strlen("ぱそこん"));
+  assert(pcRequestPrefixBytes("ぱそこん きょうのよていは") == strlen("ぱそこん"));
+  assert(pcRequestPrefixBytes("ぱそこん，3たす5は") == strlen("ぱそこん"));
+  assert(pcRequestPrefixBytes("ぱそこん,3たす5は") == strlen("ぱそこん"));
+  assert(pcRequestPrefixBytes("ぱそこん") == strlen("ぱそこん"));
+  assert(pcRequestPrefixBytes("ぱそこんのおすすめは") == 0);
+  assert(pcRequestPrefixBytes("えーじぇんと、3たす5は") == 0);
+  assert(pcRequestPrefixBytes("") == 0);
   assert(!strcmp(openCodeEffort("deepseek-v4.1-flash"), "low"));
   assert(!strcmp(openCodeEffort("gemini-4-argon"), "low"));
   assert(!strcmp(openCodeEffort("hy4-flash"), "none"));
