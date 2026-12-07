@@ -365,6 +365,9 @@ String remoteRequest(const char *body, size_t size) {
         output["microphone_running"] = M5.Mic.isRunning();
         output["hands_free"] = scv_behavior::callListens(behaviorSnapshot().voiceMode);
         output["wake_word"] = wakeWordState();
+        output["wake_hits"] = wakeWord.hits;
+        output["loop_age_ms"] = millis() - loopBeat.load();
+        output["loop_stage"] = loopStage.load();
         output["menu_open"] = inMenu.load();
         output["asleep"] = asleep.load();
         output["speech_visible"] = !asleep && speechExpires != 0;

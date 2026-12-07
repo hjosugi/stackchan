@@ -42,6 +42,8 @@ struct HttpHeaders {
   }
 };
 
+void wakeWordRelease();  // scv_wakeword.h
+
 // 生バイトをPOSTし本文を返す。戻り値がHTTPステータス。
 // collect: 読み取りたい応答ヘッダー名（RapidAPIの残り回数など）。値は collected へ。
 int httpPost(const Endpoint& ep, const char* contentType, const uint8_t* body, size_t len,
@@ -54,6 +56,7 @@ int httpPost(const Endpoint& ep, const char* contentType, const uint8_t* body, s
   // HTTPClient accepts uint16_t: 90000 would wrap to 24464 ms.
   const uint16_t timeoutMs = ep.tls ? 30000 : 60000;
   if (ep.tls) {
+    wakeWordRelease();  // TLS の接続には内部RAMが要る。呼びかけを聞くマイクを止めて空ける
     Serial.printf("SCV_HTTP heap=%lu largest=%lu\n", static_cast<unsigned long>(ESP.getFreeHeap()),
                   static_cast<unsigned long>(ESP.getMaxAllocHeap()));
     secure.setCACertBundle(scvCaBundleStart, scvCaBundleEnd - scvCaBundleStart);

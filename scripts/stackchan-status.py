@@ -23,8 +23,11 @@ def main():
             raise SystemExit('本体とこのPCの導入記録が一致しません。')
         print('導入記録との照合 OK')
     settings = read('behavior')
-    modes = {0: 'オフ', 1: 'タップ', 2: '呼びかけ'}
+    modes = {0: 'オフ', 1: 'タップ', 2: '呼びかけ', 3: 'タップと呼びかけ'}
     print(f"音声入力 {modes[settings['voice_mode']]} / 保存状態 {settings['save_state']}")
+    hearing = {'device': '本体で聞き取り中', 'transcription': '文字起こしで呼び名を探す', 'idle': '開始前'}
+    if settings['voice_mode'] >= 2 and board.get('wake_word') in hearing:
+        print('呼びかけ', hearing[board['wake_word']])
     if board.get('voice_agent'):
         print('呼び名', read('assistant')['name'])
 

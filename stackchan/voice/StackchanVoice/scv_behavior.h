@@ -12,6 +12,9 @@ std::atomic<uint32_t> humanActivity{0};
 std::atomic<bool> asleep{false}, sleepRequested{false}, autonomyPaused{true};
 uint8_t awakeBrightness = 128;
 uint32_t wakeConversationUntil = 0;
+// loop の生存確認。音声処理などで loop が止まったときに、管理画面からどこで止まったか分かるようにする。
+std::atomic<uint32_t> loopBeat{0};
+std::atomic<const char*> loopStage{"setup"};
 scv_behavior::Settings behaviorSnapshot() {
   std::lock_guard<std::mutex> guard(behaviorMutex);
   return behaviorSettings;

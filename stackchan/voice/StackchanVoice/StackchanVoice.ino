@@ -148,8 +148,13 @@ void setup() {
 }
 
 void loop() {
+  loopBeat = millis();
+  loopStage = "ticks";
   M5.update();
-  wifiTick(); usageClockTick(); hardwareTick(); memoryTick(); memoryNoticeTick(inMenu || asleep);
+  wifiTick(); usageClockTick(); hardwareTick();
+  loopStage = "memory";
+  memoryTick(); memoryNoticeTick(inMenu || asleep);
+  loopStage = "ticks";
   behaviorTick(inMenu);
   speechTick(inMenu || asleep);
   micSettingsTick();
@@ -165,8 +170,12 @@ void loop() {
       !inMenu && M5.Touch.getCount() == 0) {
     const bool session = wakeConversationUntil && static_cast<int32_t>(wakeConversationUntil - millis()) > 0;
     if (!session && wakeWordReady()) {
-      if (wakeWordHeard()) answerCall();
+      if (wakeWordHeard()) {
+        loopStage = "answer";
+        answerCall();
+      }
     } else {
+      loopStage = "transcribe";
       String speaker;
       size_t s = recordUtterance(false, speaker);
       if (s >= kSampleRate / 3) processSamples(s, true, speaker);
@@ -174,6 +183,7 @@ void loop() {
   }
 
   if (M5.Touch.getCount() > 0) {
+    loopStage = "touch";
     const bool wasAsleep=asleep;
     noteActivity(); behaviorTick(inMenu);
     auto detail = M5.Touch.getDetail();
