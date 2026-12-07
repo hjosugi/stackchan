@@ -111,8 +111,11 @@ void wakeWordRelease() {
 // 録り終えた分を WakeNet に渡す。呼ばれたら true。待たずに戻るので loop を止めない。
 bool wakeWordHeard() {
   if (!wakeWordReady()) return false;
-  loopStage = "wake:load";
-  if (!wakeWordLoad()) return false;  // 内部RAMが戻るまで聞かない（文字起こしには切り替えない）
+  if (!wakeWord.model) {
+    loopStage = "wake:load";
+    if (!wakeWordLoad()) return false;  // 内部RAMが戻るまで聞かない（文字起こしには切り替えない）
+  }
+  loopStage = "wake:listen";
   if (wakeWord.queued && !M5.Mic.isRunning()) wakeWord.queued = false;  // 音声OFFなどでマイクが止まった
   if (!wakeWord.queued) {
     loopStage = "wake:start";
