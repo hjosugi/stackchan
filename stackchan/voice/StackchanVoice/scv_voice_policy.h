@@ -41,6 +41,40 @@ inline size_t wakePrefixBytes(const char* text, const char* name) {
   return matched;
 }
 
+// Bytes of a greeting said before the name ("はい、すたっくちゃん", "ねえ すたっくちゃん"),
+// with the separators after it. `text` is already folded. 0 when there is none.
+inline size_t greetingBytes(const char* text) {
+  static const char* const kWords[] = {"はい", "ねえ", "ねぇ", "ねー", "おーい", "おい", "へい", "hey", "hi"};
+  for (const char* word : kWords) {
+    const size_t length = strlen(word);
+    if (strncmp(text, word, length)) continue;
+    size_t t = length;
+    for (;;) {
+      if (const size_t skip = separatorBytes(text + t)) {
+        t += skip;
+      } else if (text[t] == ',' || text[t] == '!') {
+        ++t;
+      } else if (!strncmp(text + t, "！", 3) || !strncmp(text + t, "，", 3)) {
+        t += 3;
+      } else {
+        break;
+      }
+    }
+    return t;
+  }
+  return 0;
+}
+
+// Bytes through the wake name at the start of `text`, also after a greeting.
+// 0 when the text does not open with the name.
+inline size_t callPrefixBytes(const char* text, const char* name) {
+  if (const size_t length = wakePrefixBytes(text, name)) return length;
+  const size_t greeting = greetingBytes(text);
+  if (!greeting) return 0;
+  const size_t length = wakePrefixBytes(text + greeting, name);
+  return length ? greeting + length : 0;
+}
+
 // Bytes of the leading "ぱそこん" that sends a request to the PC's Codex.
 // It counts only before a separator or at the end, so "ぱそこんのおすすめは？"
 // stays an ordinary question. `text` is already folded (lower case, hiragana).

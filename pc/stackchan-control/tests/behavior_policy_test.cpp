@@ -73,6 +73,17 @@ int main() {
   assert(wakePrefixBytes("stack chan hello", "stack chan") == strlen("stack chan"));
   assert(wakePrefixBytes("stackchan hello", "stack chan") == strlen("stackchan"));
   assert(wakePrefixBytes("", name) == 0);
+  assert(callPrefixBytes("すたっくちゃん、おはよう", name) == strlen(name));
+  assert(callPrefixBytes("はい、すたっくちゃん", name) == strlen("はい、すたっくちゃん"));
+  assert(callPrefixBytes("はい すたっく ちゃん きょうは", name) == strlen("はい すたっく ちゃん"));
+  assert(callPrefixBytes("ねえ、すたっくちゃん", name) == strlen("ねえ、すたっくちゃん"));
+  assert(callPrefixBytes("はいすたっくちゃん", name) == strlen("はいすたっくちゃん"));
+  assert(callPrefixBytes("hi, stack chan", "stack chan") == strlen("hi, stack chan"));
+  assert(callPrefixBytes("はい、わかりました", name) == 0);
+  assert(callPrefixBytes("はい", name) == 0);
+  assert(callPrefixBytes("おはよう すたっくちゃん", name) == 0);
+  assert(greetingBytes("おーい！すたっくちゃん") == strlen("おーい！"));
+  assert(greetingBytes("すたっくちゃん") == 0);
   assert(pcRequestPrefixBytes("ぱそこん、きょうのよていは") == strlen("ぱそこん"));
   assert(pcRequestPrefixBytes("ぱそこん きょうのよていは") == strlen("ぱそこん"));
   assert(pcRequestPrefixBytes("ぱそこん，3たす5は") == strlen("ぱそこん"));

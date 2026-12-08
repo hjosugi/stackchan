@@ -117,7 +117,7 @@
         <form id="behavior-form"><fieldset id="behavior-fields" disabled>
           <legend class="sr-only">本体の動作設定</legend>
           <label for="voice-mode">本体の音声入力</label><select id="voice-mode"><option value="0">OFF</option><option value="1">タップで聞く</option><option value="2">呼びかけで聞く</option><option value="3">タップと呼びかけで聞く</option></select>
-          <p class="hint">呼びかけは「ハイ、スタックチャン」。本体の中で聞き取り、呼ばれるまでの声はどこにも送りません。呼ばれた後の言葉は音声認識へ送ります。</p>
+          <p class="hint">「スタックチャン、今日は何曜日？」のように本体の呼び名から話しかけます。「ハイ、スタックチャン」は本体の中で聞き取ります。呼び名だけで呼べるように、話し声は毎回音声認識へ送り、呼び名で始まるときだけ答えます。</p>
           <label for="history-mode">会話の保存</label><select id="history-mode"><option value="0">保存しない</option><option value="1">履歴のみ</option><option value="2">履歴と記憶</option></select>
           <p class="hint">履歴は直近4往復。記憶は次の会話に使います。設定を変えても保存済みのデータは残ります。</p>
           <label class="check-label"><input id="sleep-enabled" type="checkbox" checked>呼ばれないときは眠る</label>

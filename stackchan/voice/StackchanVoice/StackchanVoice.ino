@@ -46,7 +46,7 @@ using namespace m5avatar;
 #include "scv_assistant.h"
 #include "scv_voice_agent.h"
 #include "scv_chat_request.h"   // 会話データを組み立て、送信前に一時領域を解放
-#include "scv_wakeword.h"      // 本体で「ハイ、スタックチャン」を聞き取る（esp-sr WakeNet9）
+#include "scv_wakeword.h"      // 本体で「ハイ、スタックチャン」を聞き取り、話し声を切り出す（esp-sr WakeNet9）
 #include "scv_audio.h"         // 録音・STT・LLM・processSamples
 #include "scv_plugin.h"        // 本体で選んだ構成をPCへ渡す
 #include "scv_menu.h"          // 設定/自発/メニュー
@@ -139,10 +139,12 @@ void setup() {
     return;
   }
   const uint16_t voice = behaviorSnapshot().voiceMode;
-  const char* howToTalk = voice == 3 ? "タッチか「ハイ、スタックチャン」で はなしてね。"
-                        : voice == 2 ? "「ハイ、スタックチャン」と よんでね。"
-                        : voice == 1 ? "タッチして はなしてね。"
-                                     : "";
+  // 呼び名だけで呼べる（文字起こしで探す）。本体の中では「ハイ、スタックチャン」も聞き取る。
+  const String call = String("「") + robotName() + "」と よんでね。";
+  const String howToTalk = voice == 3 ? "タッチか" + call
+                         : voice == 2 ? call
+                         : voice == 1 ? String("タッチして はなしてね。")
+                                      : String();
   say(voice ? String("こんにちは（") + (backendLocal ? "local" : "cloud") + "）。" + howToTalk + "ながおしで せってい。"
             : String("こんにちは。ながおしで せっていを ひらくよ。"));
 }
@@ -164,15 +166,20 @@ void loop() {
   remoteChatTick();
   autonomyTick();
 
-  // 呼びかけ: 本体の WakeNet が「ハイ、スタックチャン」を聞き取る。呼ばれてから30秒は呼びかけなしで話せる。
-  // モデルを読めないときは、0.5 までと同じく文字起こしの先頭で呼び名を探す。
+  // 呼びかけ: 本体の WakeNet が「ハイ、スタックチャン」を聞き取る。同じ音の流れで話し声も切り出し、
+  // 話し終わったら文字起こしして先頭の呼び名（「スタックチャン」だけでもよい）を探す。呼ばれてから30秒は呼びかけなしで話せる。
+  // モデルを読めないときは、0.5 までと同じく1回ずつ録音して文字起こしの先頭で呼び名を探す。
   if (scv_features::has(scv_features::LiveVoice) && scv_behavior::callListens(behaviorSnapshot().voiceMode) &&
       !inMenu && M5.Touch.getCount() == 0) {
     const bool session = wakeConversationUntil && static_cast<int32_t>(wakeConversationUntil - millis()) > 0;
     if (!session && wakeWordReady()) {
-      if (wakeWordHeard()) {
+      const WakeEvent event = wakeWordListen();
+      if (event == WakeEvent::Call) {
         loopStage = "answer";
         answerCall();
+      } else if (event == WakeEvent::Speech) {
+        loopStage = "transcribe";
+        processSamples(wakeSpeech.captured, true, wakeSpeech.speaker);
       }
     } else {
       loopStage = "transcribe";
@@ -207,10 +214,12 @@ void loop() {
       } else {
         // 触った側へ顔を向けて話しかける。
         g_listenGazeH = (160.0f - detail.x) / 160.0f * 0.6f;
-        if (wasAsleep) { poseReset(); say(""); }
-        else if (scv_features::has(scv_features::Microphone) && scv_behavior::tapListens(behaviorSnapshot().voiceMode))
+        if (wasAsleep) poseReset();
+        // 眠っていても、タップで話す設定なら起きてそのまま聞く（起こすだけのタップで話し声を捨てない）。
+        if (scv_features::has(scv_features::Microphone) && scv_behavior::tapListens(behaviorSnapshot().voiceMode))
           handleInteraction();
-        else if (scv_behavior::callListens(behaviorSnapshot().voiceMode)) say("「ハイ、スタックチャン」と よんでね。");
+        else if (wasAsleep) say("");
+        else if (scv_behavior::callListens(behaviorSnapshot().voiceMode)) say(String("「") + robotName() + "」と よんでね。");
         else { moodHappy(); say("ながおしで せっていを ひらけるよ。"); }
       }
     }

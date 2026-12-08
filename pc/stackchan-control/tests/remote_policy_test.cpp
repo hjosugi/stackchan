@@ -77,6 +77,20 @@ int main() {
   assert(scv_mic::amplify(-32768, 300) == -32768);
   assert(scv_mic::threshold(3) == 550);
   assert(scv_mic::threshold(5) < scv_mic::threshold(1));
+  // A quiet room lowers the start level, never below a third of the setting or five times the noise.
+  assert(scv_mic::speechStart(3, 50.0f) == 250);
+  assert(scv_mic::speechStart(3, 20.0f) == 183);
+  assert(scv_mic::speechStart(3, 300.0f) == 550);
+  assert(scv_mic::speechStart(5, 50.0f) == 200);
+  assert(scv_mic::speechContinue(250, 50.0f) == 150);
+  assert(scv_mic::speechContinue(550, 50.0f) == 275);
+  assert(scv_mic::speechContinue(550, 200.0f) == 550);  // 雑音が大きくても話し始めの閾値を超えない
+  // The floor follows quiet quickly and loud sounds slowly.
+  float floor = 100.0f;
+  for (int i = 0; i < 40; ++i) floor = scv_mic::nextNoiseFloor(floor, 40);
+  assert(floor < 42.0f);
+  floor = scv_mic::nextNoiseFloor(floor, 3000);
+  assert(floor < 55.0f);
   assert(scv_mic::menuRow(20, 31) == 0);
   assert(scv_mic::menuRow(20, 191) == 4);
   for (int y : {0, 27, 29, 64, 69, 230, 239})

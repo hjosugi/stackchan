@@ -6,6 +6,8 @@ namespace {
 constexpr uint32_t kSampleRate = 16000;
 constexpr size_t kMaxSamples = kSampleRate * 20;
 constexpr size_t kChunkSamples = 1600;  // 100ms
+int16_t* recBuffer = nullptr;            // 録音（PSRAM、kMaxSamples）。呼びかけの聞き取りとタップの録音で使う
+size_t lastSentSamples = 0;              // 最後に文字起こしへ送った録音のサンプル数（シリアルの「wake dump」用）
 
 // 音声認識の概算単価（USD/分）。
 constexpr float kPriceSttPerMin = 0.006f;

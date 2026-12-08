@@ -4,8 +4,6 @@ namespace {
 
 // ---- 音声処理 ---------------------------------------------------------------
 
-int16_t* recBuffer = nullptr;
-
 // 1チャンクのRMS（無音判定用）。
 double chunkRms(const int16_t* p, size_t n) {
   uint64_t sum = 0;
@@ -32,6 +30,7 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     say("どうぞ…");
   }
   bool heard = false;
+  double loudest = 0;  // 記録用: 録音中でいちばん大きかった塊の RMS
   uint32_t silentMs = 0;
   uint32_t waitedMs = 0;
   const uint32_t chunkMs = kChunkSamples * 1000 / kSampleRate;
@@ -43,7 +42,12 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     for (size_t i = 0; i < kChunkSamples; ++i)
       recBuffer[total + i] = scv_mic::amplify(recBuffer[total + i], settings.gain);
     double rms = chunkRms(recBuffer + total, kChunkSamples);
-    if (rms > scv_mic::threshold(settings.sensitivity)) {
+    if (rms > loudest) loudest = rms;
+    // 呼びかけの聞き取りと同じく、部屋の雑音に合わせた閾値を使う。話し始めた後は低い方で数える。
+    const uint32_t start = scv_mic::speechStart(settings.sensitivity, micNoiseFloor);
+    const uint32_t level = heard ? scv_mic::speechContinue(start, micNoiseFloor) : start;
+    if (!heard && rms <= start) micNoiseFloor = scv_mic::nextNoiseFloor(micNoiseFloor, uint32_t(rms));
+    if (rms > level) {
       if (!heard) speaker = speakerNow();
       heard = true;
       silentMs = 0;
@@ -59,6 +63,9 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     M5.update();
   }
   M5.Mic.end();
+  Serial.printf("SCV_REC loudest_rms=%d threshold=%u noise=%u heard=%d samples=%u\n", int(loudest),
+                unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor)), unsigned(micNoiseFloor),
+                heard ? 1 : 0, unsigned(heard ? total : 0));
   return heard ? total : 0;
 }
 
@@ -161,7 +168,13 @@ bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen,
   json = String();
 
   String resp;
-  const int status = httpPost(ep, "application/json", body, p, resp);
+  int status = httpPost(ep, "application/json", body, p, resp);
+  if (status == 502 || status == 503 || status == 504) {
+    // 中継先の一時的な失敗（実機で「Upstream response was invalid」の 502 が出た。同じ音をPCから送ると 200）
+    Serial.printf("SCV_GO 音声認識 retry status=%d\n", status);
+    resp = String();
+    status = httpPost(ep, "application/json", body, p, resp);
+  }
   free(body);
   if (status != 200) {
     if (status <= 0) showStatus("OpenCode Go に つながらない。Wi-Fiを かくにんしてね", TFT_RED);
@@ -175,6 +188,9 @@ bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen,
   }
   text = doc["choices"][0]["message"]["content"] | "";
   text.trim();
+  // 記録用: 空のときも、音声を受け取ったか（入力トークン）と止まった理由を残す
+  Serial.printf("SCV_STT chars=%u finish=%s tokens_in=%u\n", unsigned(text.length()),
+                (const char*)(doc["choices"][0]["finish_reason"] | "?"), unsigned(doc["usage"]["prompt_tokens"] | 0u));
   // Go bills audio as input tokens; record what the request actually charged.
   addUsage(doc["usage"]["prompt_tokens"] | 0u, doc["usage"]["completion_tokens"] | 0u, sttMs,
            doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u, doc["usage"]["cost"] | 0.0);
@@ -363,12 +379,16 @@ void processSamples(size_t samples, bool requireWake, String speaker) {
   uint32_t sttMs = samples * 1000 / kSampleRate;
   if (!requireWake) moodThinking();
   String question;
+  lastSentSamples = samples;
   if (!transcribe(recBuffer, samples, sttMs, question)) {
     if (!requireWake) moodSad();
     return;
   }
   if (requireWake) {
+    // 記録用（USB シリアルだけに出す）: 呼び名を見つけられたかを、文字起こしと一緒に確かめる。
+    Serial.printf("SCV_STT heard=\"%s\"", question.c_str());
     bool called = stripWakeName(question);
+    Serial.printf(" called=%d\n", called ? 1 : 0);
     bool session = wakeConversationUntil && static_cast<int32_t>(wakeConversationUntil - millis()) > 0;
     if (!called && !session) return;
     if (called) {
