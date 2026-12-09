@@ -100,7 +100,13 @@ void setup() {
   avatar.setSpeechFont(&fonts::lgfxJapanGothic_12);  // 少し大きめ（吹き出しはBalloon側で小さく）
   poseReset();
 
-  if (scv_features::has(scv_features::Microphone)) recBuffer = static_cast<int16_t*>(ps_malloc(kMaxSamples * sizeof(int16_t)));
+  if (scv_features::has(scv_features::Microphone)) {
+    recBuffer = static_cast<int16_t*>(ps_malloc(kMaxSamples * sizeof(int16_t)));
+    if (!recBuffer) {
+      Serial.println("SCV_SETUP ps_malloc failed for recBuffer");
+      showStatus("録音バッファの確保に失敗しました。", TFT_RED);
+    }
+  }
   prefs.begin("dsv", false);
   assistantName = prefs.getString("robot_name", "スタックちゃん");
   loadMicSettings();

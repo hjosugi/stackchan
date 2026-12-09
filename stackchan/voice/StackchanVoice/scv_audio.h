@@ -24,7 +24,13 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
   if (settings.waitStartMs < minWaitStartMs) settings.waitStartMs = minWaitStartMs;
   size_t total = 0;
   M5.Speaker.end();
-  if (!M5.Mic.begin()) return 0;
+  // 内部RAM不足やマイクビジーで一時的に失敗することがある。短いリトライで回復を狙う。
+  bool micOk = false;
+  for (int retry = 0; retry < 3 && !micOk; ++retry) {
+    if (retry > 0) delay(50);
+    micOk = M5.Mic.begin();
+  }
+  if (!micOk) return 0;
   if (announce) {
     moodListening();
     say("どうぞ…");
@@ -62,7 +68,7 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     if (heard) total += kChunkSamples;
     M5.update();
   }
-  M5.Mic.end();
+  if (M5.Mic.isRunning()) M5.Mic.end();
   Serial.printf("SCV_REC loudest_rms=%d threshold=%u noise=%u heard=%d samples=%u\n", int(loudest),
                 unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor)), unsigned(micNoiseFloor),
                 heard ? 1 : 0, unsigned(heard ? total : 0));
