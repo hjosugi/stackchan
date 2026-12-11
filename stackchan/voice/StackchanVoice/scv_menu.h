@@ -13,6 +13,7 @@ constexpr int kMenuCount = 5, kMenuRowsY0 = 30, kMenuRowH = 40;
 const char* kVoiceLabels[] = {"OFF", "タップ", "呼びかけ", "タップと呼びかけ"};
 const char* kHistoryLabels[] = {"保存しない", "履歴のみ", "履歴と記憶"};
 const char* kAutonomyLabels[] = {"OFF", "表情のみ", "表情と首"};
+const char* kSessionLabels[] = {"呼びかけ必須", "呼ばれた後3分間", "常時音声反応"};
 uint32_t usagePeriodStart(uint32_t today) {
   if (!today) return 0;
   return usagePeriod == 0   ? today
@@ -33,7 +34,7 @@ void drawMenuPanel() {
   rows[1] = String("音声: ") +
             (!scv_features::has(scv_features::Microphone) ? "未導入" : kVoiceLabels[behavior.voiceMode]);
   rows[2] = String("履歴: ") + kHistoryLabels[behavior.historyMode];
-  rows[3] = "自律動作の設定へ";
+  rows[3] = String("セッション: ") + kSessionLabels[behavior.sessionMode];
   rows[4] = "とじる";
   if (menuPage == 1 || menuPage == 3) {
     const auto mic = micSnapshot();
@@ -232,7 +233,7 @@ void menuApply() {
     if (menuIndex == 1 && scv_features::has(scv_features::Microphone))
       behavior.voiceMode = (behavior.voiceMode + 1) % (scv_features::has(scv_features::LiveVoice) ? 4 : 2);
     if (menuIndex == 2) behavior.historyMode = (behavior.historyMode + 1) % 3;
-    if (menuIndex == 3) menuPage = 7;
+    if (menuIndex == 3) behavior.sessionMode = (behavior.sessionMode + 1) % 3;
     updateBehavior(behavior);
   } else if (menuPage == 1 || menuPage == 3) {
     if (!scv_features::has(scv_features::Microphone)) return;

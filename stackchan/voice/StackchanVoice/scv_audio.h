@@ -66,7 +66,9 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     }
     // Waiting for speech does not consume the speaking-time limit or STT audio.
     if (heard) total += kChunkSamples;
-    M5.update();
+    // タッチ中断検出のためM5.update()は必要だが、毎チャンク呼ぶと重いので
+    // 声が入っていない間（待機中）だけ10チャンク（約1秒）おきに呼ぶ。
+    if (!heard && (total / kChunkSamples) % 10 == 0) M5.update();
   }
   if (M5.Mic.isRunning()) M5.Mic.end();
   Serial.printf("SCV_REC loudest_rms=%d threshold=%u noise=%u heard=%d samples=%u\n", int(loudest),
@@ -361,7 +363,7 @@ bool processText(String question, String speaker, bool remote, bool identifyFace
     learnFromUtterance(question);
   String answer;
   moodThinking();
-  say(String("かんがえ中…(") + (backendLocal ? "local" : "cloud") + ")");
+  say("かんがえ中…");
   if (!askLlm(question, !speaker.isEmpty(), answer)) {
     noteActivity();
     moodSad();
@@ -391,16 +393,17 @@ void processSamples(size_t samples, bool requireWake, String speaker) {
     return;
   }
   if (requireWake) {
+    const auto& s = behaviorSnapshot();
+    bool session = scv_behavior::inSession(millis(), wakeConversationUntil) && s.sessionMode >= 1;
     // 記録用（USB シリアルだけに出す）: 呼び名を見つけられたかを、文字起こしと一緒に確かめる。
     Serial.printf("SCV_STT heard=\"%s\"", question.c_str());
     bool called = stripWakeName(question);
-    Serial.printf(" called=%d\n", called ? 1 : 0);
-    bool session = wakeConversationUntil && static_cast<int32_t>(wakeConversationUntil - millis()) > 0;
+    Serial.printf(" called=%d session=%d\n", called ? 1 : 0, session ? 1 : 0);
     if (!called && !session) return;
     if (called) {
       noteActivity();
       behaviorTick(false);
-      wakeConversationUntil = millis() + 30000;
+      wakeConversationUntil = millis() + scv_behavior::sessionMs(s.sessionMinutes);
       if (question.isEmpty()) {
         // 照合結果は10分使うので、続けて話しても照合し直さない。
         if (speaker.isEmpty()) speaker = cloudFaceIdentify(false);
@@ -408,16 +411,17 @@ void processSamples(size_t samples, bool requireWake, String speaker) {
         return;
       }
     }
-    wakeConversationUntil = millis() + 30000;
+    if (session) wakeConversationUntil = millis() + scv_behavior::sessionMs(s.sessionMinutes);
   }
   processText(question, speaker, false, true);
 }
 
-// 「ハイ、スタックチャン」と呼ばれた。続けて話した言葉を録り、30秒は呼びかけなしで続けて話せる。
+// 「ハイ、スタックチャン」と呼ばれた。続けて話した言葉を録り、設定分間は呼びかけなしで続けて話せる。
 void answerCall() {
   noteActivity();
   behaviorTick(false);
-  wakeConversationUntil = millis() + 30000;
+  const auto& s = behaviorSnapshot();
+  wakeConversationUntil = millis() + scv_behavior::sessionMs(s.sessionMinutes);
   String speaker;
   const size_t samples = recordUtterance(true, speaker, 5000);
   if (samples < kSampleRate / 3) {

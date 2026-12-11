@@ -1,7 +1,7 @@
 #pragma once
 #define SCV_REMOTE_TOKEN ""
 #define SCV_BUILD_ID "ci"
-#define SCV_FIRMWARE_VERSION "0.7.2"
+#define SCV_FIRMWARE_VERSION "0.7.3"
 
 // CI用の安全な例。実機用の値はbuild.shが無視対象の
 // stackchan_voice_secrets.h へ生成します。ここには実キーを書かないこと。
