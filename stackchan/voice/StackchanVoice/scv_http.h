@@ -44,6 +44,43 @@ struct HttpHeaders {
 
 void wakeWordRelease();  // scv_wakeword.h
 
+// 大きな本文（録音）を少しずつ送る。esp-aes は外部RAMにある TLS の領域を暗号化するたびに、DMA の使える
+// 内部RAMへ一時領域（1600バイトまでを2つ）を取る。本文をまとめて渡すと Wi-Fi の送信待ちが内部RAMを埋め、
+// 一時領域が取れずに本文の途中で止まっていた（-3、シリアルに「esp-aes: Failed to allocate memory」）。
+// HTTPClient は Stream から1460バイトずつ読んで送るので、渡す前に内部RAMが空くのを少しだけ待つ。
+class PacedBody : public Stream {
+ public:
+  static constexpr size_t kPaceAbove = 16 * 1024;  // これより大きい本文だけ少しずつ送る
+  static constexpr size_t kDmaRoom = 4096;          // 一時領域2つと余裕
+  static constexpr uint32_t kMaxWaitMs = 200;       // 1回に待つ上限。空かなくても送る
+  PacedBody(const uint8_t* data, size_t size) : data_(data), size_(size) {}
+  int available() override { return int(size_ - pos_); }
+  int read() override { return pos_ < size_ ? data_[pos_++] : -1; }
+  int peek() override { return pos_ < size_ ? data_[pos_] : -1; }
+  size_t write(uint8_t) override { return 0; }
+  size_t readBytes(char* buffer, size_t length) override {
+    const uint32_t started = millis();
+    size_t room;
+    while ((room = heap_caps_get_largest_free_block(MALLOC_CAP_DMA)) < kDmaRoom && millis() - started < kMaxWaitMs)
+      delay(2);
+    if (const uint32_t waited = millis() - started) {
+      waitedMs += waited;
+      ++waits;
+    }
+    if (room < leastRoom) leastRoom = room;
+    const size_t n = std::min(length, size_ - pos_);
+    memcpy(buffer, data_ + pos_, n);
+    pos_ += n;
+    return n;
+  }
+  uint32_t waitedMs = 0, waits = 0;
+  size_t leastRoom = SIZE_MAX;  // 渡す直前に見た DMA の最大の塊の最小（記録用）
+
+ private:
+  const uint8_t* data_;
+  size_t size_, pos_ = 0;
+};
+
 int httpPostOnce(const Endpoint& ep, const char* contentType, const uint8_t* body, size_t len, String& out,
                  const HttpHeaders* extra, const char* const* collect, size_t collectCount, String* collected) {
   HTTPClient http;
@@ -73,14 +110,19 @@ int httpPostOnce(const Endpoint& ep, const char* contentType, const uint8_t* bod
   }
   if (collect && collectCount) http.collectHeaders(const_cast<const char**>(collect), collectCount);
   const uint32_t postStarted = millis();
-  int status = http.POST(const_cast<uint8_t*>(body), len);
+  const bool paced = ep.tls && len > PacedBody::kPaceAbove;
+  PacedBody pacedBody(body, len);
+  int status = paced ? http.sendRequest("POST", &pacedBody, len) : http.POST(const_cast<uint8_t*>(body), len);
   // dma: 暗号化（esp-aes）の一時領域に使える内部RAM。外部RAMの TLS 領域を暗号化するたびに確保する。
   if (ep.tls)
-    Serial.printf("SCV_HTTP post status=%d ms=%lu len=%u internal=%u dma=%u dma_largest=%u\n", status,
-                  static_cast<unsigned long>(millis() - postStarted), unsigned(len),
+    Serial.printf("SCV_HTTP post status=%d ms=%lu len=%u internal=%u dma=%u dma_largest=%u paced=%d waits=%lu "
+                  "waited_ms=%lu least_room=%u\n",
+                  status, static_cast<unsigned long>(millis() - postStarted), unsigned(len),
                   unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                   unsigned(heap_caps_get_free_size(MALLOC_CAP_DMA)),
-                  unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)));
+                  unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)), paced ? 1 : 0,
+                  static_cast<unsigned long>(pacedBody.waits), static_cast<unsigned long>(pacedBody.waitedMs),
+                  unsigned(paced ? pacedBody.leastRoom : 0));
   if (status <= 0 && ep.tls) {
     char error[120] = {};
     int code = secure.lastError(error, sizeof(error));
@@ -97,8 +139,8 @@ int httpPostOnce(const Endpoint& ep, const char* contentType, const uint8_t* bod
 // 生バイトをPOSTし本文を返す。戻り値がHTTPステータス。
 // collect: 読み取りたい応答ヘッダー名（RapidAPIの残り回数など）。値は collected へ。
 // 送り終える前に失敗したとき（接続できない・ヘッダーや本文を送れない）だけ、2回まで送り直す。
-// 大きな録音の送信中に、暗号化の一時領域（内部RAM）が一瞬足りず本文の途中で止まることがある（-3）。
-// 実機では録音の送信4回のうち2回で1回目が止まり、送り直しはすべて届いた。
+// 0.7.4 までは大きな録音が本文の途中で止まり（-3）、141 KB 以上の1回目は9回中6回失敗した。
+// PacedBody で少しずつ送るようにしてからは、192〜342 KB の11回がすべて1回目で届いた。
 // サーバーには届いていないので、送り直しても二重に処理・課金されない。応答待ちの失敗（-5 以降）は送り直さない。
 int httpPost(const Endpoint& ep, const char* contentType, const uint8_t* body, size_t len,
              String& out, const HttpHeaders* extra = nullptr, const char* const* collect = nullptr,
