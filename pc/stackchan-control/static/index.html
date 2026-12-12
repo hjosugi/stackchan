@@ -88,7 +88,7 @@
           <input id="assistant-name" required maxlength="16" placeholder="スタックちゃん">
           <button class="pure-button" type="submit">呼び名を保存する</button></form>
         <p id="assistant-state" class="hint" role="status"></p>
-        <p class="hint">名前に続けて「おはよう」と話します。続く30秒間は名前を省けます。</p>
+        <p class="hint">名前に続けて「おはよう」と話します。返事の後に名前を省けるかは「呼ばれた後の会話」で選びます。</p>
       </section>
       <section class="remote-info" aria-labelledby="people-title">
         <h2 id="people-title">話し相手の登録</h2>
@@ -117,7 +117,10 @@
         <form id="behavior-form"><fieldset id="behavior-fields" disabled>
           <legend class="sr-only">本体の動作設定</legend>
           <label for="voice-mode">本体の音声入力</label><select id="voice-mode"><option value="0">OFF</option><option value="1">タップで聞く</option><option value="2">呼びかけで聞く</option><option value="3">タップと呼びかけで聞く</option></select>
-          <p class="hint">「スタックチャン、今日は何曜日？」のように本体の呼び名から話しかけます。「ハイ、スタックチャン」は本体の中で聞き取ります。呼び名だけで呼べるように、話し声は毎回音声認識へ送り、呼び名で始まるときだけ答えます。</p>
+          <p class="hint">「スタックチャン、今日は何曜日？」のように本体の呼び名から話しかけます。「ハイ、スタックチャン」は本体の中で聞き取ります。呼び名だけで呼べるように、話し声は毎回音声認識へ送ります。答えるのは、呼び名で始まるときと、呼ばれた後に名前なしで答える間だけです。</p>
+          <label for="follow-mode">呼ばれた後の会話</label><select id="follow-mode"><option value="0">毎回名前で呼ぶ</option><option value="1" selected>応答継続</option><option value="2">絶対応答継続</option></select>
+          <label for="follow-minutes">応答継続で名前なしに待つ時間</label><select id="follow-minutes"><option value="1">1分</option><option value="3" selected>3分</option><option value="5">5分</option><option value="10">10分</option></select>
+          <p class="hint" id="follow-hint">応答継続は、返事の後この時間内に話すと名前なしで答えます。呼ばれてから60分たつと、また名前が要ります。絶対応答継続は時間で戻らず、音声入力をOFFにするか再起動するまで名前なしで答えます。名前なしで答える間は、聞こえた話し声すべてに答えます。タップで話した後も同じです。</p>
           <label for="history-mode">会話の保存</label><select id="history-mode"><option value="0">保存しない</option><option value="1">履歴のみ</option><option value="2">履歴と記憶</option></select>
           <p class="hint">履歴は直近4往復。記憶は次の会話に使います。設定を変えても保存済みのデータは残ります。</p>
           <label class="check-label"><input id="sleep-enabled" type="checkbox" checked>呼ばれないときは眠る</label>

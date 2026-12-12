@@ -16,14 +16,11 @@ bool buildChatRequest(const String& question, const Endpoint& ep, bool hasSpeake
   const bool go = isOpenCodeGo(ep);
   // Go models count their short reasoning in completion tokens.
   req[openai ? "max_completion_tokens" : "max_tokens"] = go ? 1024 : 512;
-  if (openai) {
-    req["store"] = false;
-    req["reasoning_effort"] = "low";
-  }
+  if (openai) req["store"] = false;
+  // gpt-4o-mini は reasoning_effort を受け付けない。考える量を選べるモデルにだけ、いちばん軽い値を送る。
   if (terra) req["reasoning_effort"] = "none";
   if (go) {
     if (const char* effort = scv_voice::openCodeEffort(ep.model)) req["reasoning_effort"] = effort;
-    else req["reasoning_effort"] = "low";
   }
   JsonArray msgs = req["messages"].to<JsonArray>();
   JsonObject sys = msgs.add<JsonObject>();

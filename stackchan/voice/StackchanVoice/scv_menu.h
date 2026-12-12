@@ -13,7 +13,19 @@ constexpr int kMenuCount = 5, kMenuRowsY0 = 30, kMenuRowH = 40;
 const char* kVoiceLabels[] = {"OFF", "タップ", "呼びかけ", "タップと呼びかけ"};
 const char* kHistoryLabels[] = {"保存しない", "履歴のみ", "履歴と記憶"};
 const char* kAutonomyLabels[] = {"OFF", "表情のみ", "表情と首"};
-const char* kSessionLabels[] = {"呼びかけ必須", "呼ばれた後3分間", "常時音声反応"};
+const char* kFollowLabels[] = {"毎回名前で呼ぶ", "応答継続", "絶対応答継続"};
+// 会話タブの「呼ばれた後の会話・自律動作へ」から開く。0〜10 と記憶の 11〜13 の次の番号。
+constexpr int kFollowPage = 14;
+bool memoryPage(int page) { return page >= 11 && page <= 13; }
+int menuTab(int page) {
+  if (memoryPage(page)) return 4;
+  switch (page) {
+    case 0: case 7: case kFollowPage: return 0;
+    case 1: case 3: return 1;
+    case 2: case 6: return 2;
+    default: return 3;  // 情報: 4, 5, 8, 9, 10
+  }
+}
 uint32_t usagePeriodStart(uint32_t today) {
   if (!today) return 0;
   return usagePeriod == 0   ? today
@@ -34,7 +46,7 @@ void drawMenuPanel() {
   rows[1] = String("音声: ") +
             (!scv_features::has(scv_features::Microphone) ? "未導入" : kVoiceLabels[behavior.voiceMode]);
   rows[2] = String("履歴: ") + kHistoryLabels[behavior.historyMode];
-  rows[3] = String("セッション: ") + kSessionLabels[behavior.sessionMode];
+  rows[3] = "呼ばれた後の会話・自律動作へ";
   rows[4] = "とじる";
   if (menuPage == 1 || menuPage == 3) {
     const auto mic = micSnapshot();
@@ -94,6 +106,20 @@ void drawMenuPanel() {
     rows[1] = String("待ち時間: ") + behavior.sleepAfter + "秒";
     rows[2] = String("眠るときの明るさ: ") + behavior.dimPercent + "%";
     rows[3] = "今すぐ眠る";
+  } else if (menuPage == kFollowPage) {
+    if (scv_features::has(scv_features::LiveVoice)) {
+      rows[0] = String("呼ばれた後: ") + kFollowLabels[behavior.followMode];
+      rows[1] = String("待つ時間: ") + behavior.followMinutes + "分";
+      rows[2] = !scv_behavior::callListens(behavior.voiceMode) ? "音声入力で呼びかけを選ぶと使えます"
+                : behavior.followMode == 0 ? "名前から話しかけると答えます"
+                : behavior.followMode == 1 ? String("返事の後") + behavior.followMinutes + "分・最長60分は名前なし"
+                                           : "呼ばれた後はずっと名前なしで聞く";
+    } else {
+      rows[0] = "ライブ音声会話は未導入";
+      rows[1] = "情報 → プラグインで追加";
+      rows[2] = "";
+    }
+    rows[3] = "自律動作の設定へ";
   } else if (menuPage == 7) {
     rows[0] =
         String("自律: ") +
@@ -120,7 +146,7 @@ void drawMenuPanel() {
               : state == 3 ? "失敗: PCを確認して再試行"
                            : "この構成をPCで導入する";
   }
-  if (menuPage >= 11) {
+  if (memoryPage(menuPage)) {
     MemoryView fact;
     size_t count;
     int percent;
@@ -166,12 +192,7 @@ void drawMenuPanel() {
   d.setFont(&fonts::lgfxJapanGothic_16);
   d.setTextDatum(MC_DATUM);
   const char* tabs[] = {"会話", "マイク", "表示", "情報", "記憶"};
-  int tab = menuPage >= 11                   ? 4
-            : menuPage == 3                  ? 1
-            : menuPage == 6                  ? 2
-            : menuPage >= 4 && menuPage != 7 ? 3
-            : menuPage == 7                  ? 0
-                                             : menuPage;
+  const int tab = menuTab(menuPage);
   for (int i = 0; i < 5; ++i) {
     if (i == tab) d.fillRect(i * 64, 0, 64, 28, TFT_DARKGREEN);
     d.setTextColor(TFT_WHITE, i == tab ? TFT_DARKGREEN : TFT_DARKGREY);
@@ -182,7 +203,8 @@ void drawMenuPanel() {
     bool readOnly = (menuPage == 4 && i == 0) || (menuPage == 10 && i < 4) ||
                     (menuPage == 5 && i > 0 && i < 4) || (menuPage == 7 && i == 3) ||
                     (menuPage == 8 && i == 0) || (menuPage == 9 && i < 3) ||
-                    (menuPage >= 12 && i < 2);
+                    ((menuPage == 12 || menuPage == 13) && i < 2) ||
+                    (menuPage == kFollowPage && (i == 2 || (i < 2 && !scv_features::has(scv_features::LiveVoice))));
     uint16_t bg = i == 4 ? TFT_DARKGREEN : readOnly ? TFT_BLACK : TFT_NAVY;
     d.fillRoundRect(8, y, d.width() - 16, kMenuRowH - 6, 6, bg);
     d.setTextColor(TFT_WHITE, bg);
@@ -233,8 +255,15 @@ void menuApply() {
     if (menuIndex == 1 && scv_features::has(scv_features::Microphone))
       behavior.voiceMode = (behavior.voiceMode + 1) % (scv_features::has(scv_features::LiveVoice) ? 4 : 2);
     if (menuIndex == 2) behavior.historyMode = (behavior.historyMode + 1) % 3;
-    if (menuIndex == 3) behavior.sessionMode = (behavior.sessionMode + 1) % 3;
+    if (menuIndex == 3) menuPage = kFollowPage;
     updateBehavior(behavior);
+  } else if (menuPage == kFollowPage) {
+    const uint16_t minutes[] = {1, 3, 5, 10};
+    const bool live = scv_features::has(scv_features::LiveVoice);
+    if (menuIndex == 0 && live) behavior.followMode = (behavior.followMode + 1) % 3;
+    if (menuIndex == 1 && live) behavior.followMinutes = nextChoice(behavior.followMinutes, minutes, 4);
+    if (menuIndex < 2) updateBehavior(behavior);
+    if (menuIndex == 3) menuPage = 7;
   } else if (menuPage == 1 || menuPage == 3) {
     if (!scv_features::has(scv_features::Microphone)) return;
     auto mic = micSnapshot();
@@ -291,7 +320,7 @@ void menuApply() {
     if (menuIndex == 3) menuPage = 9;
   } else if (menuPage == 9 && menuIndex == 3)
     queuePluginInstall();
-  else if (menuPage >= 11 && scv_features::has(scv_features::Memory)) {
+  else if (memoryPage(menuPage) && scv_features::has(scv_features::Memory)) {
     if (menuPage == 11) {
       if (menuIndex == 0) {
         behavior.historyMode = behavior.historyMode == 2 ? 1 : 2;

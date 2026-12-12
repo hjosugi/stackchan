@@ -85,6 +85,10 @@ int main() {
   assert(scv_mic::speechContinue(250, 50.0f) == 150);
   assert(scv_mic::speechContinue(550, 50.0f) == 275);
   assert(scv_mic::speechContinue(550, 200.0f) == 550);  // 雑音が大きくても話し始めの閾値を超えない
+  // 話し終わりの無音（既定1秒）は、最後の声から0.3秒だけ残して送る。
+  assert(scv_mic::spokenSamples(48000, 30000, 16000) == 34800);
+  assert(scv_mic::spokenSamples(32000, 30000, 16000) == 32000);  // 録った長さは超えない
+  assert(scv_mic::spokenSamples(0, 0, 16000) == 0);
   // The floor follows quiet quickly and loud sounds slowly.
   float floor = 100.0f;
   for (int i = 0; i < 40; ++i) floor = scv_mic::nextNoiseFloor(floor, 40);

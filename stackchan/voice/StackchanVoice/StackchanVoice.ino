@@ -47,9 +47,10 @@ using namespace m5avatar;
 #include "scv_voice_agent.h"
 #include "scv_chat_request.h"   // 会話データを組み立て、送信前に一時領域を解放
 #include "scv_wakeword.h"      // 本体で「ハイ、スタックチャン」を聞き取り、話し声を切り出す（esp-sr WakeNet9）
-#include "scv_audio.h"         // 録音・STT・LLM・processSamples
+#include "scv_audio.h"         // 録音・WAV・音声認識
 #include "scv_plugin.h"        // 本体で選んだ構成をPCへ渡す
 #include "scv_menu.h"          // 設定/自発/メニュー
+#include "scv_conversation.h"  // 返事（LLM）と、タップ・呼びかけ・名前なしの続きの会話
 #include "scv_remote.h"        // Wi-Fi / BLE遠隔操作（音声処理とは別タスク）
 #include "scv_video.h"         // 本体の顔とカメラを認証付きHTTPで配信
 #include "scv_cloudface.h"     // PCなしの顔照合（RapidAPI、任意）
@@ -172,28 +173,7 @@ void loop() {
   remoteChatTick();
   autonomyTick();
 
-  // 呼びかけ: 本体の WakeNet が「ハイ、スタックチャン」を聞き取る。同じ音の流れで話し声も切り出し、
-  // 話し終わったら文字起こしして先頭の呼び名（「スタックチャン」だけでもよい）を探す。呼ばれてから30秒は呼びかけなしで話せる。
-  // モデルを読めないときは、0.5 までと同じく1回ずつ録音して文字起こしの先頭で呼び名を探す。
-  if (scv_features::has(scv_features::LiveVoice) && scv_behavior::callListens(behaviorSnapshot().voiceMode) &&
-      !inMenu && M5.Touch.getCount() == 0) {
-    const bool session = wakeConversationUntil && static_cast<int32_t>(wakeConversationUntil - millis()) > 0;
-    if (!session && wakeWordReady()) {
-      const WakeEvent event = wakeWordListen();
-      if (event == WakeEvent::Call) {
-        loopStage = "answer";
-        answerCall();
-      } else if (event == WakeEvent::Speech) {
-        loopStage = "transcribe";
-        processSamples(wakeSpeech.captured, true, wakeSpeech.speaker);
-      }
-    } else {
-      loopStage = "transcribe";
-      String speaker;
-      size_t s = recordUtterance(false, speaker);
-      if (s >= kSampleRate / 3) processSamples(s, true, speaker);
-    }
-  }
+  voiceTick();
 
   if (M5.Touch.getCount() > 0) {
     loopStage = "touch";

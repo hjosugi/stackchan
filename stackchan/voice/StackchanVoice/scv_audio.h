@@ -14,15 +14,17 @@ double chunkRms(const int16_t* p, size_t n) {
   return sqrt(static_cast<double>(sum) / n);
 }
 
+// これより短い録音は物音として扱い、送らない。
+constexpr size_t kMinSpeechSamples = kSampleRate / 3;
+
 // 一発話を録音。設定は録音開始時に固定し、変更は次の録音へ反映する。
-// announce=false は無告知（ハンズフリーの常時listen用）。声が無ければ0を返す。
+// announce=false は無告知（呼びかけのモデルを使えない本体の常時listen用）。声が無ければ0を返す。
 // minWaitStartMs: 呼びかけの直後は、話し始めるまで少し長く待つ。
 size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs = 0) {
   if (!recBuffer || !behaviorSnapshot().voiceMode) return 0;
   wakeWordPause();
   auto settings = micSnapshot();
   if (settings.waitStartMs < minWaitStartMs) settings.waitStartMs = minWaitStartMs;
-  size_t total = 0;
   M5.Speaker.end();
   // 内部RAM不足やマイクビジーで一時的に失敗することがある。短いリトライで回復を狙う。
   bool micOk = false;
@@ -36,6 +38,7 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     say("どうぞ…");
   }
   bool heard = false;
+  size_t total = 0, voicedEnd = 0;  // voicedEnd: 最後に声と数えた塊の終わり
   double loudest = 0;  // 記録用: 録音中でいちばん大きかった塊の RMS
   uint32_t silentMs = 0;
   uint32_t waitedMs = 0;
@@ -53,7 +56,8 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     const uint32_t start = scv_mic::speechStart(settings.sensitivity, micNoiseFloor);
     const uint32_t level = heard ? scv_mic::speechContinue(start, micNoiseFloor) : start;
     if (!heard && rms <= start) micNoiseFloor = scv_mic::nextNoiseFloor(micNoiseFloor, uint32_t(rms));
-    if (rms > level) {
+    const bool voiced = rms > level;
+    if (voiced) {
       if (!heard) speaker = speakerNow();
       heard = true;
       silentMs = 0;
@@ -66,15 +70,15 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     }
     // Waiting for speech does not consume the speaking-time limit or STT audio.
     if (heard) total += kChunkSamples;
-    // タッチ中断検出のためM5.update()は必要だが、毎チャンク呼ぶと重いので
-    // 声が入っていない間（待機中）だけ10チャンク（約1秒）おきに呼ぶ。
-    if (!heard && (total / kChunkSamples) % 10 == 0) M5.update();
+    if (voiced) voicedEnd = total;
+    M5.update();
   }
   if (M5.Mic.isRunning()) M5.Mic.end();
-  Serial.printf("SCV_REC loudest_rms=%d threshold=%u noise=%u heard=%d samples=%u\n", int(loudest),
+  const size_t spoken = heard ? scv_mic::spokenSamples(total, voicedEnd, kSampleRate) : 0;
+  Serial.printf("SCV_REC loudest_rms=%d threshold=%u noise=%u heard=%d samples=%u sent=%u\n", int(loudest),
                 unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor)), unsigned(micNoiseFloor),
-                heard ? 1 : 0, unsigned(heard ? total : 0));
-  return heard ? total : 0;
+                heard ? 1 : 0, unsigned(heard ? total : 0), unsigned(spoken));
+  return spoken;
 }
 
 // PCMをWAV(16bit mono)へ包む。bufは呼び出し側がps_mallocで確保。
@@ -266,183 +270,10 @@ bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text
   return !text.isEmpty();
 }
 
-// LLM: OpenAI互換 chat/completions。回答テキストを返しusageを積算。
-bool askLlm(const String& question, bool hasSpeaker, String& answer) {
-  lastAnswerCached = false;
-  lastInputTokens = 0;
-  lastCachedTokens = 0;
-  lastOutputTokens = 0;
-  const Endpoint& ep = backendLocal ? kLocalLlm : kCloudLlm;
-  ChatRequest request;
-  if (!buildChatRequest(question, ep, hasSpeaker, request)) {
-    say("会話用メモリを確保できませんでした。");
-    return false;
-  }
-  if (cacheGet(request.cacheKey, answer)) {
-    lastAnswerCached = true;
-    rememberConversation(question, answer);
-    return true;
-  }
-  String resp;
-  int status = httpPost(ep, "application/json", reinterpret_cast<const uint8_t*>(request.body.get()),
-                        request.size, resp);
-  request.body.reset();
-  if (status != 200) {
-    if (backendLocal && status <= 0)
-      showStatus("LLMに つながらない。せつぞくさきを かくにんしてね", TFT_RED);
-    else if (isOpenCodeGo(ep) && status > 0)
-      showOpenCodeError(status, resp, "会話");
-    else
-      showStatus((String("LLMエラー: ") + status + (backendLocal ? " (local)" : " (cloud)")).c_str(),
-                 TFT_RED);
-    return false;
-  }
-  ScvJsonDocument doc;
-  if (deserializeJson(doc, resp)) {
-    showStatus("応答の解析に失敗", TFT_RED);
-    return false;
-  }
-  answer = doc["choices"][0]["message"]["content"].as<String>();
-  if (answer.isEmpty()) return false;
-  lastInputTokens = doc["usage"]["prompt_tokens"] | 0;
-  lastOutputTokens = doc["usage"]["completion_tokens"] | 0;
-  lastCachedTokens =
-      doc["usage"]["prompt_cache_hit_tokens"] | (doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u);
-  if (lastCachedTokens > lastInputTokens) lastCachedTokens = lastInputTokens;
-  if (!backendLocal) {
-    // OpenCode Go reports the USD it charged: 0 within the plan, more with Extra Usage.
-    addUsage(lastInputTokens, lastOutputTokens, 0, lastCachedTokens,
-             isOpenCodeGo(ep) ? (doc["usage"]["cost"] | 0.0) : -1.0);
-  }
-  if (request.learning) {
-    answer = learnFromReply(answer, question);
-    memoryTick();
-    if (answer.isEmpty()) {
-      say("返事をうまくまとめられませんでした。もう一度話しかけてね。");
-      return false;
-    }
-  }
-  cachePut(request.cacheKey, answer);
-  rememberConversation(question, answer);
-  return answer.length() > 0;
-}
-
-// PCなしの顔照合（scv_cloudface.h）。カメラ画像は会話を始めたときだけ使う。
-String cloudFaceIdentify(bool asked);
-bool cloudFaceCommand(const String& text);
-
-bool isWhoAmI(const String& text) {
-  return text == "わたしはだれ" || text == "私は誰" || text == "わたしのなまえは" || text == "私の名前は";
-}
-
-// 本体の音声入力と管理画面のテキスト入力で、記憶・回答・表示を共有する。
-// identifyFace: 本体マイクの会話。PCの照合結果が無ければカメラで相手を確かめる。
-bool processText(String question, String speaker, bool remote, bool identifyFace = false) {
-  noteActivity();
-  behaviorTick(false);
-  lastAnswerCached = false;
-  lastInputTokens = lastCachedTokens = lastOutputTokens = 0;
-  stripWakeName(question);
-  if (question.isEmpty()) { say("うん、なあに？"); return true; }
-  if (queueAgent(question, remote)) return true;
-  if (cloudFaceCommand(question)) return true;
-  const bool whoAmI = isWhoAmI(question);
-  if (speaker.isEmpty() && (identifyFace || whoAmI)) speaker = cloudFaceIdentify(whoAmI);
-  if (assistantReply(question, speaker)) return true;
-  if (scv_features::has(scv_features::Memory) && tryRemember(question)) return true;
-  if (handleDeviceQuery(question)) return true;
-  if (isUsageQuery(question)) {
-    showUsage(question);
-    return true;
-  }
-  if (!scv_features::has(scv_features::AiChat)) {
-    say("AI会話は未導入です。本体情報には答えられます。");
-    return true;
-  }
-  if (scv_features::has(scv_features::Memory) && behaviorSnapshot().historyMode == 2)
-    learnFromUtterance(question);
-  String answer;
-  moodThinking();
-  say("かんがえ中…");
-  if (!askLlm(question, !speaker.isEmpty(), answer)) {
-    noteActivity();
-    moodSad();
-    return false;
-  }
-  noteActivity();
-  if (scv_features::has(scv_features::History)) memLog(question, answer);
-  answer.replace("[[listener]]", speaker.isEmpty() ? String("あなた") : speaker + "さん");
-  moodByPersonality();
-  nod(1);
-  if (!backendLocal && estimatedCostUsd() > SCV_MONTHLY_BUDGET_USD) {
-    say(answer + " ［予算超過］");
-  } else {
-    showAnswer(question, answer, lastAnswerCached);
-  }
-  return true;
-}
-
-// 録音済みサンプルをSTTへ渡して、共通の会話処理を呼ぶ。
-void processSamples(size_t samples, bool requireWake, String speaker) {
-  uint32_t sttMs = samples * 1000 / kSampleRate;
-  if (!requireWake) moodThinking();
-  String question;
+// recBuffer の録音を文字起こしする。シリアルの「wake dump」で同じ音を出せるよう、長さを残す。
+bool transcribeRecording(size_t samples, String& text) {
   lastSentSamples = samples;
-  if (!transcribe(recBuffer, samples, sttMs, question)) {
-    if (!requireWake) moodSad();
-    return;
-  }
-  if (requireWake) {
-    const auto& s = behaviorSnapshot();
-    bool session = scv_behavior::inSession(millis(), wakeConversationUntil) && s.sessionMode >= 1;
-    // 記録用（USB シリアルだけに出す）: 呼び名を見つけられたかを、文字起こしと一緒に確かめる。
-    Serial.printf("SCV_STT heard=\"%s\"", question.c_str());
-    bool called = stripWakeName(question);
-    Serial.printf(" called=%d session=%d\n", called ? 1 : 0, session ? 1 : 0);
-    if (!called && !session) return;
-    if (called) {
-      noteActivity();
-      behaviorTick(false);
-      wakeConversationUntil = millis() + scv_behavior::sessionMs(s.sessionMinutes);
-      if (question.isEmpty()) {
-        // 照合結果は10分使うので、続けて話しても照合し直さない。
-        if (speaker.isEmpty()) speaker = cloudFaceIdentify(false);
-        say(speaker.isEmpty() ? String("うん、なあに？") : speaker + "さん、なあに？");
-        return;
-      }
-    }
-    if (session) wakeConversationUntil = millis() + scv_behavior::sessionMs(s.sessionMinutes);
-  }
-  processText(question, speaker, false, true);
-}
-
-// 「ハイ、スタックチャン」と呼ばれた。続けて話した言葉を録り、設定分間は呼びかけなしで続けて話せる。
-void answerCall() {
-  noteActivity();
-  behaviorTick(false);
-  const auto& s = behaviorSnapshot();
-  wakeConversationUntil = millis() + scv_behavior::sessionMs(s.sessionMinutes);
-  String speaker;
-  const size_t samples = recordUtterance(true, speaker, 5000);
-  if (samples < kSampleRate / 3) {
-    say("うん、なあに？");
-    return;
-  }
-  processSamples(samples, false, speaker);
-  wakeConversationUntil = millis() + 30000;
-}
-
-// 画面タップ=話す。少し待って声を録り、無音で自動確定。
-void handleInteraction() {
-  String speaker;
-  size_t samples = recordUtterance(true, speaker);
-  if (samples < kSampleRate / 3) {
-    // 声が入らなければ静かに待機へ戻す（会話とかぶるので反応は出さない）。
-    poseReset();
-    say("");
-    return;
-  }
-  processSamples(samples, false, speaker);
+  return transcribe(recBuffer, samples, samples * 1000 / kSampleRate, text);
 }
 
 }  // namespace

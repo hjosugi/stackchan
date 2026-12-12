@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 namespace scv_behavior {
@@ -7,11 +8,18 @@ struct Settings {
   uint16_t historyMode = 2;  // 0: this conversation only, 1: saved history, 2: history and memory
   uint16_t voiceMode = 0;    // bits: 1 tap, 2 call. 0 off, 1 tap, 2 call, 3 both
   uint16_t autonomyMode = 0, autonomyInterval = 60;  // off, face, face and small neck motion
-  // セッション: 0=呼びかけ必須, 1=呼ばれた後N分間は呼びかけなしで反応, 2=常時音声反応
-  uint16_t sessionMode = 1;
-  // セッション維持時間（分）。3, 10, 30, 60 のいずれか。0 は無効。
-  uint16_t sessionMinutes = 3;
+  // 呼ばれた後の会話（0.7.5 から）。0: 毎回名前で呼ぶ, 1: 応答継続, 2: 絶対応答継続
+  // 応答継続は、返事の後 followMinutes 分以内なら名前なしで答える。呼ばれてから kFollowLimitMs で名前が要る状態へ戻る。
+  // 絶対応答継続は、呼ばれた後は時間で戻らない（音声入力の呼びかけをOFFにするか、再起動すると戻る）。
+  uint16_t followMode = 1;
+  uint16_t followMinutes = 3;  // 1, 3, 5, 10
 };
+// 0.7.4 までの保存形式は followMode より前の7項目（14バイト）。読み込むと後ろの項目は既定値になる。
+constexpr size_t kSettingsV1Bytes = 7 * sizeof(uint16_t);
+static_assert(offsetof(Settings, followMode) == kSettingsV1Bytes, "0.7.4 の保存形式の後ろに足すこと");
+inline bool validFollowMinutes(uint16_t minutes) {
+  return minutes == 1 || minutes == 3 || minutes == 5 || minutes == 10;
+}
 inline bool valid(const Settings& s) {
   return s.sleepEnabled <= 1 &&
          (s.sleepAfter == 30 || s.sleepAfter == 60 || s.sleepAfter == 180 || s.sleepAfter == 300 ||
@@ -20,21 +28,27 @@ inline bool valid(const Settings& s) {
          s.historyMode <= 2 && s.voiceMode <= 3 && s.autonomyMode <= 2 &&
          (s.autonomyInterval == 15 || s.autonomyInterval == 30 || s.autonomyInterval == 60 ||
           s.autonomyInterval == 180 || s.autonomyInterval == 300) &&
-         s.sessionMode <= 2 &&
-         (s.sessionMinutes == 0 || s.sessionMinutes == 3 || s.sessionMinutes == 10 ||
-          s.sessionMinutes == 30 || s.sessionMinutes == 60);
+         s.followMode <= 2 && validFollowMinutes(s.followMinutes);
 }
 // Voice input: a tap starts listening, a call ("Hi, Stack Chan") starts listening, or both.
 inline bool tapListens(uint16_t voiceMode) { return voiceMode & 1; }
 inline bool callListens(uint16_t voiceMode) { return voiceMode & 2; }
 // Until 0.6, mode 2 listened for calls and also answered taps. It now means calls only.
 inline uint16_t migratedVoiceMode(uint16_t saved) { return saved == 2 ? 3 : saved; }
-// セッション中（呼ばれた後 N 分間）かどうか。
-inline bool inSession(uint32_t now, uint32_t until) {
-  return until && static_cast<int32_t>(until - now) > 0;
+// 呼ばれた（またはタップで話した）後、名前なしで答える間の記録。
+constexpr uint32_t kFollowLimitMs = 60UL * 60 * 1000;  // 応答継続は呼ばれてから最長60分
+struct Follow {
+  bool active = false;
+  uint32_t calledAt = 0, repliedAt = 0;
+};
+inline Follow followStarted(uint32_t now) { return {true, now, now}; }
+// 今聞こえた声に、名前なしで答えるか。millis() が一周しても差で比べる。
+inline bool following(const Follow& f, const Settings& s, uint32_t now) {
+  if (!f.active || !callListens(s.voiceMode)) return false;
+  if (s.followMode == 2) return true;
+  return s.followMode == 1 && now - f.repliedAt < uint32_t(s.followMinutes) * 60 * 1000 &&
+         now - f.calledAt < kFollowLimitMs;
 }
-// セッション維持時間をミリ秒に変換。
-inline uint32_t sessionMs(uint16_t minutes) { return uint32_t(minutes) * 60 * 1000; }
 inline bool idleExpired(uint32_t now, uint32_t activity, uint32_t seconds) {
   return now - activity >= seconds * 1000;
 }

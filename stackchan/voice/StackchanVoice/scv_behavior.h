@@ -11,7 +11,6 @@ uint32_t behaviorRevision = 0;
 std::atomic<uint32_t> humanActivity{0};
 std::atomic<bool> asleep{false}, sleepRequested{false}, autonomyPaused{true};
 uint8_t awakeBrightness = 128;
-uint32_t wakeConversationUntil = 0;
 // loop の生存確認。音声処理などで loop が止まったときに、管理画面からどこで止まったか分かるようにする。
 std::atomic<uint32_t> loopBeat{0};
 std::atomic<const char*> loopStage{"setup"};
@@ -24,17 +23,26 @@ void noteActivity() {
   sleepRequested = false;
   autonomyPaused = true;
 }
+// 0.7.5 で「呼ばれた後の会話」を足して保存の大きさが変わったので、名前を変えた。
+// 0.7.4 までの behavior_v1 は前の7項目として読み、足した項目は既定値で補う。
+constexpr const char* kBehaviorKey = "behavior_v2";
 void loadBehavior() {
   scv_behavior::Settings value;
-  if (prefs.getBytesLength("behavior_v1") == sizeof(value))
-    prefs.getBytes("behavior_v1", &value, sizeof(value));
+  bool save = false;
+  if (prefs.getBytesLength(kBehaviorKey) == sizeof(value)) {
+    prefs.getBytes(kBehaviorKey, &value, sizeof(value));
+  } else if (prefs.getBytesLength("behavior_v1") == scv_behavior::kSettingsV1Bytes) {
+    prefs.getBytes("behavior_v1", &value, scv_behavior::kSettingsV1Bytes);
+    save = true;
+  }
   if (!scv_behavior::valid(value)) value = {};
   if (!prefs.getBool("voice_bits", false)) {
     // One-time: the old call mode also answered taps, so keep both.
     value.voiceMode = scv_behavior::migratedVoiceMode(value.voiceMode);
-    prefs.putBytes("behavior_v1", &value, sizeof(value));
     prefs.putBool("voice_bits", true);
+    save = true;
   }
+  if (save) prefs.putBytes(kBehaviorKey, &value, sizeof(value));
   if (!scv_features::has(scv_features::Microphone)) value.voiceMode = 0;
   if (!scv_features::has(scv_features::LiveVoice)) value.voiceMode &= 1;
   if (!scv_features::has(scv_features::Autonomy)) value.autonomyMode = 0;
@@ -72,6 +80,8 @@ void behaviorJson(JsonObject out) {
   out["voice_mode"] = s.voiceMode;
   out["autonomy_mode"] = s.autonomyMode;
   out["autonomy_interval_s"] = s.autonomyInterval;
+  out["follow_mode"] = s.followMode;
+  out["follow_minutes"] = s.followMinutes;
   out["autonomy_paused"] = autonomyPaused.load();
   out["asleep"] = asleep.load();
   out["revision"] = behaviorRevision;
@@ -82,7 +92,7 @@ void behaviorTick(bool menuOpen) {
   {
     std::lock_guard<std::mutex> guard(behaviorMutex);
     if (behaviorDirty) {
-      behaviorSaveFailed = prefs.putBytes("behavior_v1", &behaviorSettings, sizeof(behaviorSettings)) !=
+      behaviorSaveFailed = prefs.putBytes(kBehaviorKey, &behaviorSettings, sizeof(behaviorSettings)) !=
                            sizeof(behaviorSettings);
       behaviorDirty = false;
     }

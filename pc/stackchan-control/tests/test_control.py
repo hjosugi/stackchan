@@ -37,8 +37,12 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(control.validate_command(valid), valid)
         for mode in (1, 2, 3):  # tap, call, both
             self.assertEqual(control.validate_command(valid | {'voice_mode': mode})['voice_mode'], mode)
+        follow = valid | {'follow_mode': 2, 'follow_minutes': 10}
+        self.assertEqual(control.validate_command(follow), follow)
         for key, value in [('sleep_enabled', 1), ('sleep_after_s', 0), ('dim_percent', 100), ('history_mode', 3),
-                           ('voice_mode', True), ('voice_mode', 4), ('autonomy_mode', -1), ('autonomy_interval_s', 1)]:
+                           ('voice_mode', True), ('voice_mode', 4), ('autonomy_mode', -1), ('autonomy_interval_s', 1),
+                           ('follow_mode', 3), ('follow_mode', True), ('follow_minutes', 0), ('follow_minutes', 60),
+                           ('follow_minutes', '3')]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 control.validate_command(valid | {key: value})
         self.assertEqual(control.validate_command({'op': 'usage', 'from': 20240229, 'to': 20240301})['from'], 20240229)

@@ -693,20 +693,27 @@ $('memory-organize').addEventListener('click',()=>changeMemory({action:'organize
 $('memory-organize-mode').addEventListener('change',()=>changeMemory({action:'config',organize_mode:Number($('memory-organize-mode').value)}));
 $('memory-newer').addEventListener('click',()=>{memoryOffset=Math.max(0,memoryOffset-memoryPage);memorySignature='';refreshMemory();});
 $('memory-older').addEventListener('click',()=>{memoryOffset+=memoryPage;memorySignature='';refreshMemory();});
-const behaviorFields={sleep_after_s:'sleep-after',dim_percent:'sleep-dim',history_mode:'history-mode',voice_mode:'voice-mode',autonomy_mode:'autonomy-mode',autonomy_interval_s:'autonomy-interval'};
+const behaviorFields={sleep_after_s:'sleep-after',dim_percent:'sleep-dim',history_mode:'history-mode',voice_mode:'voice-mode',follow_mode:'follow-mode',follow_minutes:'follow-minutes',autonomy_mode:'autonomy-mode',autonomy_interval_s:'autonomy-interval'};
+const followHint=$('follow-hint').textContent;
 function behaviorState(text,error=false) { $('behavior-state').textContent=text; $('behavior-state').classList.toggle('error',error); }
 function updateBehaviorControls() {
   $('behavior-fields').disabled=!connected || switching || behaviorSaving || !behaviorLoaded;
   for(const option of $('voice-mode').options) option.disabled=Number(option.value)>0 && (!hasPlugin(0) || (Number(option.value)>=2 && !hasPlugin(10)));
   for(const option of $('history-mode').options) option.disabled=(option.value==='1' && !hasPlugin(7)) || (option.value==='2' && !hasPlugin(5));
   for(const option of $('autonomy-mode').options) option.disabled=Number(option.value)>0 && (!hasPlugin(9) || (option.value==='2' && !hasPlugin(3)));
+  // 0.7.4 までの本体は「呼ばれた後の会話」を持たない。呼びかけで聞くときだけ選べる。
+  const followSupported=behaviorValue?.follow_mode!==undefined;
+  const following=followSupported && hasPlugin(10) && Number($('voice-mode').value)>=2;
+  $('follow-mode').disabled=!following;
+  $('follow-minutes').disabled=!following || $('follow-mode').value!=='1';
+  $('follow-hint').textContent=followSupported?followHint:'本体のファームウェアを0.7.5以降に更新すると選べます。';
   for(const id of ['sleep-now','wake-now']) $(id).disabled=!connected || switching || behaviorSaving || !behaviorLoaded || deviceMenuOpen;
   for(const id of ['autonomy-resume','autonomy-pause']) $(id).disabled=!connected || switching || !hasPlugin(9) || !behaviorValue?.autonomy_mode || behaviorSaving;
 }
 function showBehavior(value) {
   behaviorValue=value; behaviorLoaded=true;
   if(!behaviorEditing) {
-    for(const [key,id] of Object.entries(behaviorFields)) $(id).value=value[key];
+    for(const [key,id] of Object.entries(behaviorFields)) if(value[key]!==undefined) $(id).value=value[key];
     $('sleep-enabled').checked=value.sleep_enabled;
     behaviorState(value.save_state==='error'?'本体への保存に失敗しました。もう一度保存してください。':value.save_state==='pending'?'本体に保存しています…':`本体に保存済み。${value.autonomy_mode?(value.autonomy_paused?' 自律動作は一時停止中。':' 自律動作中。'):''}`,value.save_state==='error');
   }
@@ -718,7 +725,7 @@ async function refreshBehavior() {
   try {const value=await api('/api/behavior');if(version===generation && !behaviorSaving)showBehavior(value);}
   catch(error){behaviorState(error.message,true);} finally{behaviorPolling=false;}
 }
-$('behavior-form').addEventListener('input',()=>{behaviorEditing=true;behaviorState('変更は未保存です。');});
+$('behavior-form').addEventListener('input',()=>{behaviorEditing=true;behaviorState('変更は未保存です。');updateBehaviorControls();});
 $('behavior-form').addEventListener('submit',async event=>{
   event.preventDefault();if(!connected || behaviorSaving || !behaviorLoaded)return;
   const values={sleep_enabled:$('sleep-enabled').checked};

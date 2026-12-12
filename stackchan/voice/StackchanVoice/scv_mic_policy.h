@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 namespace scv_mic {
@@ -36,6 +37,12 @@ inline uint32_t speechStart(uint16_t sensitivity, float noiseFloor) {
 // 話し始めの閾値は超えない（雑音が大きい部屋で、話し始めた声を続けて数えられなくなるため）。
 inline uint32_t speechContinue(uint32_t start, float noiseFloor) {
   return std::min(start, std::max(start / 2, uint32_t(noiseFloor * 3)));
+}
+// 話し終わりとみなすまでの無音（既定1秒）は送らず、最後に声と数えた位置から少しだけ残す。
+// 語尾の小さな音を落とさない長さにして、音声認識へ送る量と時間を減らす。
+constexpr uint32_t kSpeechTailMs = 300;
+inline size_t spokenSamples(size_t captured, size_t voicedEnd, uint32_t sampleRate) {
+  return std::min<size_t>(captured, voicedEnd + size_t(sampleRate) * kSpeechTailMs / 1000);
 }
 inline int16_t amplify(int16_t sample, uint16_t gain) {
   const int32_t value = static_cast<int32_t>(sample) * gain / 100;

@@ -58,6 +58,13 @@ def validate_command(data):
             if type(data.get(name)) is not int or data[name] not in allowed:
                 raise ValueError('動作設定は画面の選択肢から選んでください。')
             result[name] = data[name]
+        # 呼ばれた後の会話（0.7.5 の本体から）。送られないときは本体の今の値を保つ。
+        for name, allowed in (('follow_mode', (0, 1, 2)), ('follow_minutes', (1, 3, 5, 10))):
+            if name not in data:
+                continue
+            if type(data[name]) is not int or data[name] not in allowed:
+                raise ValueError('動作設定は画面の選択肢から選んでください。')
+            result[name] = data[name]
     if op == 'usage':
         for name in ('from', 'to'):
             value = data.get(name, 0)

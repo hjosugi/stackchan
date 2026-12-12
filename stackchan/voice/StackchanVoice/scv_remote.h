@@ -157,7 +157,16 @@ String remoteRequest(const char *body, size_t size) {
       else if (op == "memory_organize")
         output["removed"] = organizeMemory();
     } else if (op == "behavior_config") {
-      scv_behavior::Settings s;
+      // 0.7.4 までの管理アプリは「呼ばれた後の会話」を送らない。送られなければ今の値を保つ。
+      scv_behavior::Settings s = behaviorSnapshot();
+      const char *followNames[] = {"follow_mode", "follow_minutes"};
+      for (const char *name : followNames)
+        if (!input[name].isNull() && !input[name].is<uint16_t>())
+          error = "invalid_behavior";
+      if (!input["follow_mode"].isNull())
+        s.followMode = input["follow_mode"].as<uint16_t>();
+      if (!input["follow_minutes"].isNull())
+        s.followMinutes = input["follow_minutes"].as<uint16_t>();
       const char *names[] = {"sleep_after_s", "dim_percent",
                              "history_mode",  "voice_mode",
                              "autonomy_mode", "autonomy_interval_s"};

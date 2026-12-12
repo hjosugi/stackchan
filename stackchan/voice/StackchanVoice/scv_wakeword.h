@@ -46,7 +46,8 @@ struct WakeSpeech {
   int16_t* preroll = nullptr;  // 直前の音（mono、マイク設定の増幅後）の輪
   int head = 0, filled = 0, loud = 0, voiced = 0;
   bool capturing = false;
-  size_t captured = 0;  // recBuffer に貯めたサンプル数
+  size_t captured = 0;   // recBuffer に貯めたサンプル数
+  size_t voicedEnd = 0;  // 最後に声と数えた塊の終わり（送るときはここから少しだけ残す）
   uint32_t silentMs = 0, loudest = 0;
   int forced = 0;  // 調べ用: この塊数は声として扱う（シリアルの「wake send」）
   String speaker;
@@ -254,7 +255,7 @@ void wakeWordSerialTick() {
 void wakeSpeechReset() {
   wakeSpeech.head = wakeSpeech.filled = wakeSpeech.loud = wakeSpeech.voiced = 0;
   wakeSpeech.capturing = false;
-  wakeSpeech.captured = 0;
+  wakeSpeech.captured = wakeSpeech.voicedEnd = 0;
 }
 
 uint32_t chunkLevel(const int16_t* pcm, int samples) {
@@ -293,6 +294,7 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
       sp.captured += samples;
     }
     sp.voiced = sp.loud;
+    sp.voicedEnd = sp.captured;
     sp.silentMs = 0;
     sp.loudest = level;
     sp.speaker = speakerNow();
@@ -306,6 +308,7 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
   }
   if (loud) {
     ++sp.voiced;
+    sp.voicedEnd = sp.captured;
     sp.silentMs = 0;
     sp.loudest = std::max(sp.loudest, level);
   } else {
@@ -313,11 +316,12 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
   }
   if (sp.silentMs < settings.silenceMs && sp.captured + samples <= limit) return false;
   const bool enough = sp.voiced >= kSpeechMinChunks;
-  Serial.printf("SCV_VAD end ms=%u voiced_ms=%u loudest=%u send=%d\n", unsigned(sp.captured * 1000 / kSampleRate),
+  const size_t spoken = scv_mic::spokenSamples(sp.captured, sp.voicedEnd, kSampleRate);
+  Serial.printf("SCV_VAD end ms=%u sent_ms=%u voiced_ms=%u loudest=%u send=%d\n",
+                unsigned(sp.captured * 1000 / kSampleRate), unsigned(spoken * 1000 / kSampleRate),
                 unsigned(sp.voiced * samples * 1000 / kSampleRate), unsigned(sp.loudest), enough ? 1 : 0);
-  const size_t captured = sp.captured;
   wakeSpeechReset();
-  sp.captured = enough ? captured : 0;
+  sp.captured = enough ? spoken : 0;
   return enough;
 }
 

@@ -212,6 +212,21 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
  if(behavior.history_mode!==0 || behavior.sleep_after_s!==60 || behavior.dim_percent!==5 || behavior.voice_mode!==0)throw Error('Behavior settings');
+ // 0.7.4 までの本体は「呼ばれた後の会話」を返さない。既定値を送り、呼びかけを聞くまでは選べない。
+ if(behavior.follow_mode!==1 || behavior.follow_minutes!==3)throw Error('Follow defaults');
+ if(!await page.locator('#follow-mode').isDisabled())throw Error('Follow mode enabled without calls');
+ status={...status,plugins_mask:511|1024};
+ await page.waitForFunction(()=>!document.querySelector('#voice-mode option[value="3"]').disabled);
+ await page.selectOption('#voice-mode','3');
+ await page.waitForFunction(()=>!document.querySelector('#follow-mode').disabled && !document.querySelector('#follow-minutes').disabled);
+ await page.selectOption('#follow-mode','2');
+ if(!await page.locator('#follow-minutes').isDisabled())throw Error('Follow wait enabled for absolute follow');
+ await page.selectOption('#follow-mode','1');await page.selectOption('#follow-minutes','5');
+ await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
+ if(behavior.voice_mode!==3 || behavior.follow_mode!==1 || behavior.follow_minutes!==5)throw Error('Follow settings');
+ status={...status};delete status.plugins_mask;behavior={...behavior,voice_mode:0};
+ await page.waitForFunction(()=>document.querySelector('#voice-mode').value==='0');
  await page.waitForFunction(()=>document.querySelector('#memory-list').textContent.includes('画面検証用'));
  await page.waitForFunction(()=>document.querySelector('#self-state').textContent.includes('学習の速さ'));
  await page.selectOption('#memory-organize-mode','1');await page.waitForFunction(()=>document.querySelector('#memory-state').textContent.includes('整理のしかた'));

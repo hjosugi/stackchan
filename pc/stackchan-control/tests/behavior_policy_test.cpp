@@ -5,6 +5,7 @@
 #include "../../../stackchan/voice/StackchanVoice/scv_usage_policy.h"
 #include "../../../stackchan/voice/StackchanVoice/scv_voice_policy.h"
 #include <cstring>
+#include <initializer_list>
 
 int main() {
   using namespace scv_behavior;
@@ -22,6 +23,48 @@ int main() {
   assert(tapListens(3) && callListens(3));
   // The old call mode answered taps too, so a saved 2 becomes "both".
   assert(migratedVoiceMode(2) == 3 && migratedVoiceMode(1) == 1 && migratedVoiceMode(0) == 0);
+  // 呼ばれた後の会話: 0.7.4 までの保存（前の7項目）に足した2項目は、既定で応答継続・3分。
+  assert(kSettingsV1Bytes == 14 && sizeof(Settings) == 18);
+  assert(Settings{}.followMode == 1 && Settings{}.followMinutes == 3);
+  Settings follow;
+  for (uint16_t mode = 0; mode <= 2; ++mode) {
+    follow.followMode = mode;
+    assert(valid(follow));
+  }
+  follow.followMode = 3;
+  assert(!valid(follow));
+  follow = {};
+  for (uint16_t minutes : {1, 3, 5, 10}) {
+    follow.followMinutes = minutes;
+    assert(valid(follow));
+  }
+  for (uint16_t minutes : {0, 2, 30, 60}) {
+    follow.followMinutes = minutes;
+    assert(!valid(follow));
+  }
+  follow = {};
+  follow.voiceMode = 3;
+  Follow called = followStarted(1000);
+  assert(!following(Follow{}, follow, 1000));          // 呼ばれる前は名前が要る
+  assert(following(called, follow, 1000 + 179999));     // 返事の後3分は名前なし
+  assert(!following(called, follow, 1000 + 180000));
+  called.repliedAt = 1000 + 170000;                     // 続けて話すと、返事のたびに3分延びる
+  assert(following(called, follow, 1000 + 340000));
+  called.repliedAt = 1000 + kFollowLimitMs - 1000;      // 呼ばれてから60分で名前が要る状態へ戻る
+  assert(following(called, follow, 1000 + kFollowLimitMs - 1));
+  assert(!following(called, follow, 1000 + kFollowLimitMs));
+  follow.followMode = 2;                                // 絶対応答継続は時間で戻らない
+  assert(following(called, follow, 1000 + 5 * kFollowLimitMs));
+  follow.voiceMode = 1;                                 // 呼びかけを聞かない設定では続けない
+  assert(!following(called, follow, 1000));
+  follow.voiceMode = 2;
+  follow.followMode = 0;                                // 毎回名前で呼ぶ
+  assert(!following(followStarted(1000), follow, 1000));
+  follow.followMode = 1;
+  follow.followMinutes = 1;
+  const Follow wrapped = followStarted(UINT32_MAX - 1000);  // millis() が一周しても数える
+  assert(following(wrapped, follow, 58998));
+  assert(!following(wrapped, follow, 58999));
   assert(!idleExpired(29999, 0, 30));
   assert(idleExpired(30000, 0, 30));
   assert(!idleExpired(998, UINT32_MAX - 29000, 30));
