@@ -1,5 +1,6 @@
 """Allowlisted local packages and asynchronous, bounded update jobs."""
 import asyncio
+import contextlib
 from datetime import datetime, timezone
 import importlib.util
 import json
@@ -9,6 +10,8 @@ import re
 import signal
 import time
 import tomllib
+
+from protocol import validate_config
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('voice_package', ROOT / 'stackchan/voice/package-info.py')
@@ -169,9 +172,12 @@ class Packages:
                 if self.job['state'] == 'done' and 'bluetooth' not in self.job['plugins'] and self.controller.config['transport'] == 'ble':
                     # A BLE-free image must be reachable after the USB update.
                     self.controller.config = self.controller.config | {'transport': 'wifi'}
-                    address = (self.controller.last_status or {}).get('wifi_ip')
-                    if address:
-                        self.controller.config['wifi_host'] = address
+                    status = self.controller.last_status or {}
+                    address = status.get('wifi_ip')
+                    # Wi-Fi が切れていると本体は 0.0.0.0 を返す。使えない値は保存しない（次の起動で設定を読めなくなる）。
+                    if address and status.get('wifi_connected'):
+                        with contextlib.suppress(ValueError):
+                            self.controller.config = validate_config(self.controller.config | {'wifi_host': address})
                     voice.write_receipt(self.controller.config_path, self.controller.config)
                 self.controller.transport = self.controller.factory(self.controller.config)
                 self.controller.connected = False
@@ -197,8 +203,10 @@ class Packages:
                     if path.name == 'stackchan-remote-token':
                         secrets.append(line)
                     elif '=' in line and not line.startswith('#'):
-                        key, value = line.split('=', 1)
-                        if any(word in key for word in ('KEY', 'PASSWORD', 'SSID', 'SERIAL', 'DEEPSEEK_API')) and value:
+                        # 名前で選ばない（ルートの .env の OPENGO・RAPIDAPI はキーの名前に KEY を含まない）。
+                        # 8文字以上の値はすべて伏せる。接続先やモデル名が伏せられても、ログを読むのに困らない。
+                        value = line.split('=', 1)[1].strip().strip('\'"')
+                        if len(value) >= 8:
                             secrets.append(value)
         process = await asyncio.create_subprocess_exec(*arguments, cwd=ROOT, stdout=asyncio.subprocess.PIPE,
                                                         stderr=asyncio.subprocess.STDOUT, limit=1024 * 1024,
@@ -208,9 +216,10 @@ class Packages:
             async with asyncio.timeout(1800):
                 while line := await process.stdout.readline():
                     text = line.decode(errors='replace')
+                    # 色の制御文字で区切られた値も伏せられるよう、先に取り除く
+                    text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
                     for secret in sorted(secrets, key=len, reverse=True):
                         text = text.replace(secret, '[非公開]')
-                    text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
                     text = re.sub(r'(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}', '[機器ID]', text)
                     self.job['log'] = (self.job['log'] + text)[-12000:]
                     if time.monotonic() - last_save >= 1:

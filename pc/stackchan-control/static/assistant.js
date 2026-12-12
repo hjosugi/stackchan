@@ -15,7 +15,7 @@
   $('assistant-form').addEventListener('submit', async event => {
     event.preventDefault();
     try {
-      const name = $('assistant-name').value.trim();
+      const name = $('assistant-name').value.normalize('NFC').trim();  // PCも NFC にそろえて保存する
       let result = await api('/api/assistant', {name});
       for (let i = 0; i < 20 && result.save_state === 'pending'; i++) {
         await new Promise(resolve => setTimeout(resolve, 500));

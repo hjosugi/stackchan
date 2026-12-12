@@ -33,8 +33,8 @@ async function api(path, data) {
 function message(text, error = false) { $('message').textContent = text; $('message').classList.toggle('error', error); }
 function markOffline(error) {
   generation++;
-  micLoaded = false; micEditing = false;
-  screenLoaded = false; screenEditing = false; behaviorLoaded=false;
+  // 未保存の編集は残す（一時的な通信の失敗で消さない）。接続先の切り替えでは submit 側で消す。
+  micLoaded = false; screenLoaded = false; behaviorLoaded=false;
   connected = false; moving = false; holding = false; keys.clear();
   $('controls').disabled = true; $('connection').textContent = '未接続'; $('connection').classList.remove('online');
   $('face-home').disabled = true; $('face-stop').disabled = true;
@@ -45,13 +45,20 @@ function markOffline(error) {
   if (error) message(error.message, true);
   if (!chatting && !listening) chatState('本体に接続すると送信できます。');
 }
+let switchError = '';
+// 首の動作を導入していない構成では、サーボの準備を待たない
+function servoOk(status) { return !hasPlugin(3) || status.servo_ready; }
 function showStatus(status) {
   if (status.transport) selected = status.transport;
   devicePlugins = Number.isInteger(status.plugins_mask) ? status.plugins_mask : 511;
   const menuWasOpen = deviceMenuOpen;
   deviceMenuOpen = !!status.menu_open;
   if (hasPlugin(0)) initializeVoice(); else stopReading();
-  if (!connected && status.servo_ready) message(`${names[selected]}で接続しました。`);
+  if (!connected && switchError) {
+    // 切り替えに失敗した後の再接続。理由を消さず、今つながっている通信方法を選び直す。
+    message(`${names[selected]}で接続中です。切り替えられませんでした: ${switchError}`, true);
+    switchError = ''; $('transport').value = selected; modeFields();
+  } else if (!connected && servoOk(status)) message(`${names[selected]}で接続しました。`);
   if (!connected && !chatting && !listening) chatState(hasPlugin(0) ? 'テキストまたは音声で話しかけられます。' : 'テキストで話しかけられます。');
   connected = true;
   updateChatControls();
@@ -124,7 +131,7 @@ $('settings').addEventListener('submit', async (event) => {
   if (chatting || listening || switching || micSaving || screenSaving || behaviorSaving) return;
   stop();
   await chain;
-  switching = true; updateChatControls(); $('controls').disabled = true; $('connect').disabled = true;
+  switching = true; switchError = ''; updateChatControls(); $('controls').disabled = true; $('connect').disabled = true;
   micLoaded = false; micEditing = false; updateMicControls();
   screenLoaded = false; screenEditing = false; updateScreenControls();
   $('face-home').disabled = true;
@@ -134,8 +141,8 @@ $('settings').addEventListener('submit', async (event) => {
     const result = await api('/api/config', {transport: $('transport').value, wifi_host: $('wifi-host').value.trim(), ble_address: $('ble-device').value});
     selected = result.config.transport;
     switching = false; showStatus(result.status);
-    if (result.status.servo_ready) message(`${names[selected]}で接続しました。`);
-  } catch (error) { markOffline(error); }
+    if (servoOk(result.status)) message(`${names[selected]}で接続しました。`);
+  } catch (error) { markOffline(error); switchError = error.message; }
   finally { switching = false; updateChatControls(); $('connect').disabled = false; }
 });
 $('scan').addEventListener('click', async () => {
@@ -171,25 +178,26 @@ function point(event) {
   aim(-x, -y);
 }
 joystick.addEventListener('pointerdown', (event) => {
-  if (!connected || $('controls').disabled) return;
+  if (!connected || $('controls').disabled || event.button !== 0) return;
   joystick.setPointerCapture(event.pointerId); joystick.focus(); point(event);
 });
 joystick.addEventListener('pointermove', (event) => { if (joystick.hasPointerCapture(event.pointerId)) point(event); });
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) joystick.addEventListener(name, stop);
 for (const button of document.querySelectorAll('[data-yaw]')) {
-  button.addEventListener('pointerdown', (event) => { button.setPointerCapture(event.pointerId); aim(Number(button.dataset.yaw), Number(button.dataset.pitch)); });
+  button.addEventListener('pointerdown', (event) => { if (event.button !== 0) return; button.setPointerCapture(event.pointerId); aim(Number(button.dataset.yaw), Number(button.dataset.pitch)); });
+  button.addEventListener('blur', () => { if (holding) stop(); });  // キーを押したままフォーカスが移ったら止める
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, stop);
   button.addEventListener('keydown', (event) => { if (['Enter','Space'].includes(event.code)) { event.preventDefault(); aim(Number(button.dataset.yaw), Number(button.dataset.pitch)); } });
   button.addEventListener('keyup', (event) => { if (['Enter','Space'].includes(event.code)) stop(); });
 }
 window.addEventListener('keydown', (event) => {
   if (/INPUT|SELECT|TEXTAREA/.test(event.target.tagName)) return;
-  if (event.code === 'Space' && event.target.tagName !== 'BUTTON') { event.preventDefault(); stop(); return; }
+  if (event.code === 'Space' && !/BUTTON|SUMMARY|A/.test(event.target.tagName)) { event.preventDefault(); stop(); return; }
   if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.code) || !connected || $('controls').disabled || document.querySelector('[data-pane="control"]').hidden) return;
   event.preventDefault(); keys.add(event.code);
   aim(Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight')), Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')));
 });
-window.addEventListener('keyup', (event) => { if (keys.has(event.code)) stop(); });
+window.addEventListener('keyup', (event) => { if (keys.has(event.code) || (holding && ['Enter','Space'].includes(event.code))) stop(); });
 window.addEventListener('blur', () => { if(holding || moving) stop(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (holding || moving)) stop(); });
 window.addEventListener('pagehide', () => {
@@ -219,8 +227,9 @@ setInterval(async () => {
     $('wifi-host').value = result.config.wifi_host;
     if (result.config.ble_address) { $('ble-device').add(new Option('保存済みのStackchan', result.config.ble_address)); $('ble-device').value = result.config.ble_address; }
     modeFields();
-    showStatus(await api('/api/status'));
-    if (!$('controls').disabled) message(`${names[selected]}で接続しました。`);
+    const status = await api('/api/status');
+    showStatus(status);
+    if (servoOk(status)) message(`${names[selected]}で接続しました。`);
   } catch (error) { markOffline(error); }
 })();
 
@@ -258,15 +267,19 @@ function addMessage(speaker, text) {
   $('conversation').append(entry);
   $('conversation').scrollTop = $('conversation').scrollHeight;
 }
-function stopReading() { window.speechSynthesis?.cancel(); $('stop-reading').hidden = true; }
+let reading = null;
+function stopReading() { reading = null; window.speechSynthesis?.cancel(); $('stop-reading').hidden = true; }
 $('stop-reading').addEventListener('click', stopReading);
 if (!window.speechSynthesis) $('read-answer').disabled = true;
 function readAnswer(text, force = false) {
   if (!hasPlugin(0) || (!force && !$('read-answer').checked) || !window.speechSynthesis) return;
   stopReading();
-  const speech = new SpeechSynthesisUtterance(text); speech.lang = 'ja-JP';
-  speech.onend = () => { $('stop-reading').hidden = true; };
-  speech.onerror = () => { $('stop-reading').hidden = true; chatState('返事は表示しました。読み上げはこのブラウザーで開始できませんでした。', true); };
+  const speech = new SpeechSynthesisUtterance(text); speech.lang = 'ja-JP'; reading = speech;
+  speech.onend = () => { if (reading === speech) $('stop-reading').hidden = true; };
+  speech.onerror = (event) => {
+    if (reading !== speech || ['interrupted', 'canceled'].includes(event.error)) return;  // 止めた・次を読み始めた
+    $('stop-reading').hidden = true; chatState('返事は表示しました。読み上げはこのブラウザーで開始できませんでした。', true);
+  };
   $('stop-reading').hidden = false; window.speechSynthesis.speak(speech);
 }
 $('chat-form').addEventListener('submit', async (event) => {
@@ -286,9 +299,12 @@ $('chat-form').addEventListener('submit', async (event) => {
     addMessage('あなた', text); $('chat-input').value = '';
     chatState('Stackchanが考えています…');
     const deadline = Date.now() + 150000;
+    let misses = 0;  // 本体が返事を作っている間は Wi-Fi の応答が遅れることがある。数回の失敗では待つのをやめない
     while (true) {
       await new Promise(resolve => setTimeout(resolve, 1000));
-      const reply = await api('/api/chat');
+      let reply;
+      try { reply = await api('/api/chat'); misses = 0; }
+      catch (error) { if (++misses >= 5 || Date.now() > deadline) throw error; continue; }
       if (reply.chat_id !== job.chat_id) throw new Error('別の会話に切り替わりました。もう一度送信してください。');
       if (reply.chat_state === 'done') { addMessage('Stackchan', reply.answer); readAnswer(reply.answer); break; }
       if (reply.chat_state === 'error') throw new Error(reply.answer || '返事を作れませんでした。本体のWi-Fiと会話設定を確認してください。');
@@ -377,7 +393,9 @@ function micSaveState(result) {
   else if (result.save_state === 'pending') micState('保存待ち。録音・会話の終了後に保存します。');
   else micState('本体に保存済み。次の録音から反映します。');
 }
+let micReloadPending = false;  // 読み込み中に「読み直す」を押された
 async function refreshMic(force = false) {
+  if (micPolling && force) { micReloadPending = true; return; }
   if (!hasPlugin(0) || !connected || switching || micSaving || micPolling) return;
   micPolling = true;
   const version = generation, sequence = micSequence;
@@ -389,7 +407,7 @@ async function refreshMic(force = false) {
     micLoaded = true;
     if (force || !micEditing) { showMic(result); micEditing = false; micSaveState(result); }
   } catch (error) { micState(error.message, true); }
-  finally { micPolling = false; updateMicControls(); }
+  finally { micPolling = false; updateMicControls(); if (micReloadPending) { micReloadPending = false; refreshMic(true); } }
 }
 for (const [id, minimum, maximum, step, initial] of [['mic-silence',500,5000,250,1000],['mic-wait',1000,10000,1000,4000],['mic-maximum',4000,20000,1000,8000]]) {
   for(let value=minimum;value<=maximum;value+=step) $(id).add(new Option(`${value/1000}秒${value===initial?'（標準）':''}`,value));
@@ -651,11 +669,14 @@ function renderSelf(self) {
     ['反応から学んだ回数',`${self.rewards}回`]]:[['状態','本体を0.6以降に更新すると表示します。']];
   $('self-state').replaceChildren(...rows.map(([term,value])=>{const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=term;dd.textContent=value;row.append(dt,dd);return row;}));
 }
+let memoryStale=false;  // 読み込み中にページが選ばれた。読み終えたら選ばれたページを読み直す
 async function refreshMemory() {
-  if(!connected || switching || memoryPolling || memoryBusy || !hasPlugin(5))return;
-  memoryPolling=true;
+  if(!connected || switching || memoryBusy || !hasPlugin(5))return;
+  if(memoryPolling){memoryStale=true;return;}
+  memoryPolling=true;memoryStale=false;
   try {
     const data=await api('/api/memory?offset='+memoryOffset);
+    if(memoryStale)return;
     memoryOffset=data.offset||0;memoryPage=data.page||20;memoryCount=data.count||0;
     $('memory-usage').textContent=data.available===false?'本体の記憶領域を使えません。':`${memoryCount} / ${data.capacity}件${data.percent!=null?`（${data.percent}%）`:''}`;
     const ask=data.organize_mode==='ask';
@@ -680,7 +701,7 @@ async function refreshMemory() {
       }
     }
   }catch(error){$('memory-state').textContent=error.message;$('memory-state').classList.add('error');}
-  finally{memoryPolling=false;updateMemoryControls();}
+  finally{memoryPolling=false;updateMemoryControls();if(memoryStale)refreshMemory();}
 }
 async function changeMemory(action){
   if(memoryBusy || !connected)return;
@@ -795,10 +816,12 @@ async function restoreHistory() {
   historyLoading=true;const version=generation;
   try {
     const result=await api('/api/history');
-    if(version!==generation || chatting || $('conversation').querySelector('.chat-entry'))return;
+    if(version!==generation)return;  // 接続し直した。次の接続でもう一度読む
+    historyLoaded=true;
+    if(chatting || $('conversation').querySelector('.chat-entry'))return;
     for(const entry of result.entries || []){addMessage('あなた',entry.question);addMessage('Stackchan',entry.answer);}
-  } catch { /* Older firmware can still use the control page. */ }
-  finally{historyLoading=false;historyLoaded=true;}
+  } catch { historyLoaded=true; /* Older firmware can still use the control page. */ }
+  finally{historyLoading=false;}
 }
 setInterval(()=>{
   if(document.hidden)return;

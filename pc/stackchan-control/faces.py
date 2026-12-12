@@ -138,7 +138,8 @@ class Faces:
                     if (stable or self.current) and not await self.publish(target, stable):
                         name = stable = ''
                     self.current, self.previous, self.seen, self.error = stable, name, now, ''
-                except (ValueError, ClientError, OSError, RuntimeError, ImportError, TimeoutError, BleakError, EOFError):
+                # OpenCV の cv2.error（壊れた・巨大な JPEG）も含め、1回の失敗で照合を止めない
+                except Exception:
                     if self.current:
                         with contextlib.suppress(Exception):
                             await self.publish(target, '')

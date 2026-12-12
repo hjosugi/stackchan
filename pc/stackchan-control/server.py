@@ -459,15 +459,11 @@ def create_app(controller, public_hosts=()):
                                               if SERVICE in [uuid.lower() for uuid in advertisement.service_uuids]]})
 
     async def cleanup(app):
-        agent_watcher.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await agent_watcher
-        face_watcher.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await face_watcher
-        watcher.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await watcher
+        # 見張りが例外で止まっていても、更新の中断と本体への停止は必ず行う
+        for task in (agent_watcher, face_watcher, watcher):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
         await packages.close()
         await controller.close()
 

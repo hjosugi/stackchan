@@ -63,6 +63,9 @@ build_source="$M5_REPO_ROOT/.local/generated/voice/StackchanVoice"
 build_dir="$M5_REPO_ROOT/.local/build/voice"
 [[ -f $build_source/stackchan_voice_secrets.h ]] || die "生成済みsecretsが見つかりません。"
 
+# ビルドには数分かかる。その間に挿し替えた別の機器へ書き込まないよう、書き込む直前にも確かめる。
+verify_bound_device
+resolved_port=$(require_port_access)
 log "StackChan音声版を書き込みます: $resolved_port"
 python3 "$SCRIPT_DIR/package-info.py" verify-build
 upload_extra=()
