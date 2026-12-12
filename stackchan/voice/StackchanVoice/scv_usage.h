@@ -165,8 +165,7 @@ void showUsage(const String& question) {
 bool isUsageQuery(const String& q) {
   String s = q;
   s.toLowerCase();
-  return s.indexOf("usage") >= 0 || q.indexOf("使用量") >= 0 || q.indexOf("トークン") >= 0 ||
-         q.indexOf("いくら") >= 0 || q.indexOf("残高") >= 0;
+  return scv_usage::usageQuestion(s.c_str());
 }
 
 }  // namespace

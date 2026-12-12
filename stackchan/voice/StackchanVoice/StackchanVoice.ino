@@ -58,19 +58,21 @@ using namespace m5avatar;
 
 bool wifiStarted = false;
 void wifiTick() {
-  static bool wasConnected = false;
-  static uint32_t lastAttempt = 0;
+  static bool wasConnected = false, clockSet = false;
+  static uint32_t lastAttempt = 0, lastClockTry = 0;
   if (!wifiStarted) return;
   if (WiFi.status() != WL_CONNECTED) {
-    wasConnected = false;
+    wasConnected = clockSet = false;
     if (millis() - lastAttempt >= 30000) {
       lastAttempt = millis();
       WiFi.reconnect();
     }
     return;
   }
-  if (wasConnected) return;
-  wasConnected = true;
+  // 時計は configTime だけで合わせる。つながった直後に名前を引けなかったら、30秒ごとに引き直す
+  // （引き直さないと、次に Wi-Fi が切れるまで時刻が1970年のままで、記憶や使用量の日付が付かない）。
+  if (wasConnected && (clockSet || millis() - lastClockTry < 30000)) return;
+  lastClockTry = millis();
   // Core 3.3.8 can clear DNS callbacks outside the lwIP lock during HTTPS lookup
   // (arduino-esp32 #13055). Give SNTP a resolved address so it has no pending DNS.
   static String ntpAddress;
@@ -78,7 +80,10 @@ void wifiTick() {
   if (WiFi.hostByName("ntp.nict.jp", ntp) || WiFi.hostByName("pool.ntp.org", ntp)) {
     ntpAddress = ntp.toString();
     configTime(9 * 3600, 0, ntpAddress.c_str());  // JST。月次リセット判定用
+    clockSet = true;
   }
+  if (wasConnected) return;
+  wasConnected = true;
   Serial.printf("SCV_REMOTE_READY wifi=%s mdns=stackchan-voice.local\n", WiFi.localIP().toString().c_str());
 }
 

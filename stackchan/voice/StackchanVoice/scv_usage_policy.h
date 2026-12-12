@@ -1,7 +1,18 @@
 #pragma once
 #include <cstdint>
+#include <cstring>
 
 namespace scv_usage {
+// 本体の使用量を聞かれたか。text は英字を小文字にしたもの。
+// 「いくら」「トークン」「残高」だけでは決めない（「このりんごはいくら？」「いくらが好き」は会話へ回す）。
+inline bool usageQuestion(const char* text) {
+  if (strstr(text, "usage") || strstr(text, "使用量") || strstr(text, "利用量")) return true;
+  const bool amount = strstr(text, "いくら") || strstr(text, "トークン") || strstr(text, "残高") ||
+                      strstr(text, "料金") || strstr(text, "費用");
+  const bool spent = strstr(text, "使") || strstr(text, "つか") || strstr(text, "かか") || strstr(text, "api") ||
+                     strstr(text, "opencode") || strstr(text, "クレジット");
+  return amount && spent;
+}
 struct TokenRates {
   double input, cachedInput, output;  // USD per million tokens
   double cost(uint32_t in, uint32_t cached, uint32_t out) const {

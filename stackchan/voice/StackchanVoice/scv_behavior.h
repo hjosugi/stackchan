@@ -23,8 +23,9 @@ void noteActivity() {
   sleepRequested = false;
   autonomyPaused = true;
 }
-// 0.7.5 で「呼ばれた後の会話」を足して保存の大きさが変わったので、名前を変えた。
-// 0.7.4 までの behavior_v1 は前の7項目として読み、足した項目は既定値で補う。
+// 0.7.5 で「呼ばれた後の会話」を足したので、保存の名前を変えた。古い behavior_v1 は次のように読む。
+// 0.7.3 まで: 14バイト。前の7項目として読み、足した項目は既定値で補う。
+// 0.7.4: 18バイト。同じ並びで読み、呼ばれた後の時間を選べる分に合わせる。
 constexpr const char* kBehaviorKey = "behavior_v2";
 void loadBehavior() {
   scv_behavior::Settings value;
@@ -33,6 +34,10 @@ void loadBehavior() {
     prefs.getBytes(kBehaviorKey, &value, sizeof(value));
   } else if (prefs.getBytesLength("behavior_v1") == scv_behavior::kSettingsV1Bytes) {
     prefs.getBytes("behavior_v1", &value, scv_behavior::kSettingsV1Bytes);
+    save = true;
+  } else if (prefs.getBytesLength("behavior_v1") == scv_behavior::kSettings074Bytes) {
+    prefs.getBytes("behavior_v1", &value, scv_behavior::kSettings074Bytes);
+    value = scv_behavior::migrated074(value);
     save = true;
   }
   if (!scv_behavior::valid(value)) value = {};

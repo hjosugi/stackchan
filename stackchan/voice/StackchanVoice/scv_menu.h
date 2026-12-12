@@ -4,6 +4,7 @@
 namespace {
 std::atomic<bool> inMenu{false};
 int menuPage = 0, menuIndex = 0, usagePeriod = 0, memoryIndex = 0;
+uint32_t memoryDeleteId = 0;  // 削除の確認画面を開いたときに表示していた記憶
 bool menuResumeAutonomy = false;
 uint32_t lastProactiveMs = 0;
 void loadSettings() { lastProactiveMs = millis(); }
@@ -229,12 +230,13 @@ void menuClose(bool sleeping = false) {
   resetProactiveTimer();
   avatarFrameGate.resume();
   poseReset();
+  const bool resume = menuResumeAutonomy;
+  menuResumeAutonomy = false;  // 「今すぐ眠る」で閉じても、次にメニューを閉じたときに再開しない
   if (sleeping) {
     sleepRequested = true;
     behaviorTick(false);
   } else {
-    if (menuResumeAutonomy && behaviorSnapshot().autonomyMode) autonomyPaused = false;
-    menuResumeAutonomy = false;
+    if (resume && behaviorSnapshot().autonomyMode) autonomyPaused = false;
     say((micSaveError() || screenSaveError() || behaviorSaveFailed) ? "設定を保存できませんでした"
                                                                     : "せっていを ほぞんしたよ");
   }
@@ -250,19 +252,24 @@ void menuApply() {
     return;
   }
   auto behavior = behaviorSnapshot();
+  const auto shown = behavior;
+  // 項目を変えたときだけ保存する（ほかの画面へ進む行で、同じ設定を書き直さない）
+  auto commit = [&] {
+    if (memcmp(&behavior, &shown, sizeof(behavior))) updateBehavior(behavior);
+  };
   if (menuPage == 0) {
     if (menuIndex == 0) backendLocal = !backendLocal;
     if (menuIndex == 1 && scv_features::has(scv_features::Microphone))
       behavior.voiceMode = (behavior.voiceMode + 1) % (scv_features::has(scv_features::LiveVoice) ? 4 : 2);
     if (menuIndex == 2) behavior.historyMode = (behavior.historyMode + 1) % 3;
     if (menuIndex == 3) menuPage = kFollowPage;
-    updateBehavior(behavior);
+    commit();
   } else if (menuPage == kFollowPage) {
     const uint16_t minutes[] = {1, 3, 5, 10};
     const bool live = scv_features::has(scv_features::LiveVoice);
     if (menuIndex == 0 && live) behavior.followMode = (behavior.followMode + 1) % 3;
     if (menuIndex == 1 && live) behavior.followMinutes = nextChoice(behavior.followMinutes, minutes, 4);
-    if (menuIndex < 2) updateBehavior(behavior);
+    commit();
     if (menuIndex == 3) menuPage = 7;
   } else if (menuPage == 1 || menuPage == 3) {
     if (!scv_features::has(scv_features::Microphone)) return;
@@ -299,7 +306,7 @@ void menuApply() {
     if (menuIndex == 0) behavior.sleepEnabled = !behavior.sleepEnabled;
     if (menuIndex == 1) behavior.sleepAfter = nextChoice(behavior.sleepAfter, times, 5);
     if (menuIndex == 2) behavior.dimPercent = nextChoice(behavior.dimPercent, dims, 4);
-    updateBehavior(behavior);
+    commit();
     if (menuIndex == 3) {
       menuClose(true);
       return;
@@ -309,7 +316,7 @@ void menuApply() {
     if (menuIndex == 0)
       behavior.autonomyMode = (behavior.autonomyMode + 1) % (scv_features::has(scv_features::Motion) ? 3 : 2);
     if (menuIndex == 1) behavior.autonomyInterval = nextChoice(behavior.autonomyInterval, times, 5);
-    if (menuIndex < 2) updateBehavior(behavior);
+    commit();
     if (menuIndex == 2 && behavior.autonomyMode) {
       menuResumeAutonomy = !menuResumeAutonomy;
       resetProactiveTimer();
@@ -324,7 +331,7 @@ void menuApply() {
     if (menuPage == 11) {
       if (menuIndex == 0) {
         behavior.historyMode = behavior.historyMode == 2 ? 1 : 2;
-        updateBehavior(behavior);
+        commit();
       }
       if (menuIndex == 1) {
         menuPage = 12;
@@ -336,17 +343,23 @@ void menuApply() {
       if (menuIndex == 2) ++memoryIndex;
       if (menuIndex == 3) {
         std::lock_guard<std::mutex> guard(memoryMutex);
-        if (memIndex.count) menuPage = 13;
+        MemoryView view;
+        if (memIndex.count && memoryViewLocked(memoryIndex, view)) {
+          memoryDeleteId = view.id;
+          menuPage = 13;
+        }
       }
     } else {
       if (menuIndex == 2) {
+        // 確認中に整理や管理画面の削除で並びが変わったら、表示と違う記憶を消さずに一覧へ戻る。
         uint32_t id = 0;
         {
           std::lock_guard<std::mutex> guard(memoryMutex);
           MemoryView view;
           if (memoryViewLocked(memoryIndex, view)) id = view.id;
         }
-        if (id) forgetFact(id);
+        if (id && id == memoryDeleteId) forgetFact(id);
+        memoryDeleteId = 0;
         menuPage = 12;
       }
       if (menuIndex == 3) menuPage = 12;

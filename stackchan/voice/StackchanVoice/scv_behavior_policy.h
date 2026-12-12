@@ -14,11 +14,19 @@ struct Settings {
   uint16_t followMode = 1;
   uint16_t followMinutes = 3;  // 1, 3, 5, 10
 };
-// 0.7.4 までの保存形式は followMode より前の7項目（14バイト）。読み込むと後ろの項目は既定値になる。
+// 0.7.3 までの保存形式（behavior_v1）は followMode より前の7項目（14バイト）。読み込むと後ろの項目は既定値になる。
 constexpr size_t kSettingsV1Bytes = 7 * sizeof(uint16_t);
-static_assert(offsetof(Settings, followMode) == kSettingsV1Bytes, "0.7.4 の保存形式の後ろに足すこと");
+static_assert(offsetof(Settings, followMode) == kSettingsV1Bytes, "0.7.3 の保存形式の後ろに足すこと");
+// 0.7.4 は同じ behavior_v1 に、同じ位置で sessionMode（0〜2）と sessionMinutes（0, 3, 10, 30, 60）を足した18バイトを保存した。
+constexpr size_t kSettings074Bytes = 9 * sizeof(uint16_t);
+static_assert(sizeof(Settings) == kSettings074Bytes, "0.7.4 の保存形式と同じ並び");
 inline bool validFollowMinutes(uint16_t minutes) {
   return minutes == 1 || minutes == 3 || minutes == 5 || minutes == 10;
+}
+// 0.7.4 の呼ばれた後の時間を、選べる分（1, 3, 5, 10）に合わせる。並びと 0〜2 の意味は同じ。
+inline Settings migrated074(Settings s) {
+  if (!validFollowMinutes(s.followMinutes)) s.followMinutes = s.followMinutes > 10 ? 10 : 3;
+  return s;
 }
 inline bool valid(const Settings& s) {
   return s.sleepEnabled <= 1 &&

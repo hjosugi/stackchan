@@ -16,6 +16,12 @@ double chunkRms(const int16_t* p, size_t n) {
 
 // これより短い録音は物音として扱い、送らない。
 constexpr size_t kMinSpeechSamples = kSampleRate / 3;
+// 声と数えた時間がこれより短ければ物音（机をたたく音・コップを置く音は100 ms の塊1つ）。
+// 話し終わりの無音を残して送るので、録音の長さだけでは物音を見分けられない。
+constexpr uint32_t kMinVoicedMs = 200;
+// マイクを始めると約0.1秒は無音で、続く塊に RMS 約500 の音が出る（呼びかけの聞き取りで実測）。
+// この間は声の判定にも雑音の推定にも使わない。
+constexpr uint32_t kMicSettleMs = 500;
 
 // 一発話を録音。設定は録音開始時に固定し、変更は次の録音へ反映する。
 // announce=false は無告知（呼びかけのモデルを使えない本体の常時listen用）。声が無ければ0を返す。
@@ -39,6 +45,7 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
   }
   bool heard = false;
   size_t total = 0, voicedEnd = 0;  // voicedEnd: 最後に声と数えた塊の終わり
+  uint32_t voicedMs = 0, settleMs = kMicSettleMs;
   double loudest = 0;  // 記録用: 録音中でいちばん大きかった塊の RMS
   uint32_t silentMs = 0;
   uint32_t waitedMs = 0;
@@ -50,6 +57,11 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     while (M5.Mic.isRecording()) delay(1);
     for (size_t i = 0; i < kChunkSamples; ++i)
       recBuffer[total + i] = scv_mic::amplify(recBuffer[total + i], settings.gain);
+    if (settleMs) {
+      settleMs -= std::min(settleMs, chunkMs);
+      waitedMs += chunkMs;
+      continue;
+    }
     double rms = chunkRms(recBuffer + total, kChunkSamples);
     if (rms > loudest) loudest = rms;
     // 呼びかけの聞き取りと同じく、部屋の雑音に合わせた閾値を使う。話し始めた後は低い方で数える。
@@ -57,6 +69,7 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     const uint32_t level = heard ? scv_mic::speechContinue(start, micNoiseFloor) : start;
     if (!heard && rms <= start) micNoiseFloor = scv_mic::nextNoiseFloor(micNoiseFloor, uint32_t(rms));
     const bool voiced = rms > level;
+    if (voiced) voicedMs += chunkMs;
     if (voiced) {
       if (!heard) speaker = speakerNow();
       heard = true;
@@ -71,10 +84,11 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
     // Waiting for speech does not consume the speaking-time limit or STT audio.
     if (heard) total += kChunkSamples;
     if (voiced) voicedEnd = total;
-    M5.update();
+    // M5.update() は呼ばない。録音中はタッチを見ず、塊の間に I2C を読むと次の録音までの切れ目が延びる。
+    // 録り終えた後の loop とタップ処理が呼ぶ。
   }
   if (M5.Mic.isRunning()) M5.Mic.end();
-  const size_t spoken = heard ? scv_mic::spokenSamples(total, voicedEnd, kSampleRate) : 0;
+  const size_t spoken = heard && voicedMs >= kMinVoicedMs ? scv_mic::spokenSamples(total, voicedEnd, kSampleRate) : 0;
   Serial.printf("SCV_REC loudest_rms=%d threshold=%u noise=%u heard=%d samples=%u sent=%u\n", int(loudest),
                 unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor)), unsigned(micNoiseFloor),
                 heard ? 1 : 0, unsigned(heard ? total : 0), unsigned(spoken));
@@ -141,7 +155,8 @@ bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen,
   ScvJsonDocument req;
   req["model"] = ep.model;
   req["stream"] = false;
-  req["max_tokens"] = 256;
+  // Go のモデルは考えた分も出力に数える。20秒の長い発話と考える分が収まる量にする（使った分だけ課金）。
+  req["max_tokens"] = 512;
   if (const char* effort = scv_voice::openCodeEffort(ep.model)) req["reasoning_effort"] = effort;
   JsonObject message = req["messages"].to<JsonArray>().add<JsonObject>();
   message["role"] = "user";

@@ -41,8 +41,13 @@ bool askLlm(const String& question, bool hasSpeaker, String& answer) {
     showStatus("応答の解析に失敗", TFT_RED);
     return false;
   }
-  answer = doc["choices"][0]["message"]["content"].as<String>();
-  if (answer.isEmpty()) return false;
+  // as<String>() は null のとき「null」という文字を返す。文字でなければ空にする。
+  answer = doc["choices"][0]["message"]["content"] | "";
+  if (answer.isEmpty()) {
+    // 考える分で上限に達したモデルなど。返事が空のまま悲しい顔だけにしない。
+    showStatus("返事が空でした。もう一度話しかけてね。", TFT_RED);
+    return false;
+  }
   lastInputTokens = doc["usage"]["prompt_tokens"] | 0;
   lastOutputTokens = doc["usage"]["completion_tokens"] | 0;
   lastCachedTokens =
@@ -177,6 +182,7 @@ void answerCall() {
   const size_t samples = recordUtterance(true, speaker, 5000);
   if (samples < kMinSpeechSamples) {
     say("うん、なあに？");
+    followReplied();  // 声を待った5秒ぶんを、名前なしで話せる時間から引かない
     return;
   }
   answerRecording(samples, speaker);

@@ -203,6 +203,11 @@ String cloudFaceIdentify(bool asked) {
     return String();
   }
   if (!asked && scv_voice::faceStillKnown(millis(), faceKnownAt, faceKnown)) return faceKnownName;
+  if (!faceRepositoryReady) {
+    // RapidAPI 側の保管場所が消えていた。照合しても見つからないので、覚え直すまでクレジットを使わない。
+    if (asked) say("顔の保管場所が見つからないよ。顔を覚え直してね。");
+    return String();
+  }
   faceQuotaTick();
   if (!scv_voice::faceSearchAllowed(faceCredits, faceSearches)) {
     if (asked) say("今月の顔の照合回数を使い切ったよ。");
@@ -215,7 +220,11 @@ String cloudFaceIdentify(bool asked) {
   ScvJsonDocument result;
   const int status = facePostImage("/v1/search-face-in-repository", fields, 1, jpeg, jpegLen, result);
   free(jpeg);
-  if (status > 0) ++faceSearches;
+  // 画像を送り終えた後の失敗（応答の途中で切れた・応答が来ない）も、課金された回数として数え、
+  // 結果も同じ時間だけ使う（弱い Wi-Fi で毎回30秒待って送り直さない）。
+  const bool sent = status > 0 || status == HTTPC_ERROR_CONNECTION_LOST || status == HTTPC_ERROR_NO_HTTP_SERVER ||
+                    status == HTTPC_ERROR_READ_TIMEOUT;
+  if (sent) ++faceSearches;
   if (faceLastError.indexOf("exist") >= 0 && faceLastError.indexOf("already") < 0) faceRepositoryReady = false;
   String name, bestId;
   double best = 0;
@@ -232,7 +241,7 @@ String cloudFaceIdentify(bool asked) {
   Serial.printf("SCV_FACE search status=%d similarity=%.1f known=%d credits=%ld\n", status, best,
                 name.length() > 0, static_cast<long>(faceCredits));
   // 顔が映らなかった場合も、クレジットを節約するため同じ時間だけ結果を使う。
-  if (status > 0) {
+  if (sent) {
     faceKnown = true;
     faceKnownName = name;
     faceKnownAt = millis();
@@ -270,6 +279,11 @@ void cloudFaceEnroll(const String& name) {
     say("顔の保管場所を作れなかったよ。RapidAPIのキーと購読を確認してね。");
     return;
   }
+  if (!faceCallPossible()) {  // 保管場所を作った分で残りが尽きたら、保存は送らない
+    moodSad();
+    say("RapidAPIの今期のクレジットを使い切ったよ。");
+    return;
+  }
   say("カメラを見てね…");
   delay(1500);
   uint8_t* jpeg = nullptr;
@@ -285,7 +299,7 @@ void cloudFaceEnroll(const String& name) {
   int status = facePostImage("/v1/save-face-in-repository", fields, 3, jpeg, jpegLen, result);
   // 保管場所が消えていた場合は、作り直して1回だけやり直す。
   if (status == kFaceApiError && faceLastError.indexOf("exist") >= 0 && faceLastError.indexOf("already") < 0 &&
-      faceCallPossible() && faceCreateRepository()) {
+      faceCallPossible() && faceCreateRepository() && faceCallPossible()) {
     result.clear();
     status = facePostImage("/v1/save-face-in-repository", fields, 3, jpeg, jpegLen, result);
   }

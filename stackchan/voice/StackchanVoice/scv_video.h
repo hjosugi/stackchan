@@ -41,6 +41,10 @@ bool captureCameraJpeg(uint8_t** jpeg, size_t* length, bool fresh, int quality =
   *length = 0;
   if (!videoCameraReady) return false;
   std::lock_guard<std::mutex> guard(cameraMutex);
+  // 1枚だけの枠は、前に読んだ直後に撮った絵のまま残る。しばらく読んでいなければ撮り直す
+  // （映像を見ていないときの「今映っている顔を登録する」で、数分前の絵を使わない）。
+  static uint32_t readAt = 0;
+  if (millis() - readAt > 1000) fresh = true;
   camera_fb_t* frame = esp_camera_fb_get();
   if (frame && fresh) {
     esp_camera_fb_return(frame);
@@ -49,6 +53,7 @@ bool captureCameraJpeg(uint8_t** jpeg, size_t* length, bool fresh, int quality =
   if (!frame) return false;
   const bool encoded = frame2jpg(frame, quality, jpeg, length);
   esp_camera_fb_return(frame);
+  readAt = millis();
   if (encoded && *length) return true;
   free(*jpeg);
   *jpeg = nullptr;
@@ -92,6 +97,8 @@ esp_err_t videoRequest(httpd_req_t* request) {
     if (ready) {
       // Encode without the mutex: the drawing task takes it for every strip, so
       // holding it here froze the face (and say()) for the whole JPEG encode.
+      // readRectRGB は R,G,B の順、fmt2jpg の RGB888 は B,G,R の順で読む。並べ替えてから渡す。
+      for (size_t i = 0; i < size_t(320) * 240 * 3; i += 3) std::swap(videoFace[i], videoFace[i + 2]);
       fmt2jpg(videoFace, 320 * 240 * 3, 320, 240, PIXFORMAT_RGB888, 80, &jpeg, &length);
       std::lock_guard<std::mutex> guard(videoMutex);
       videoFrameState = FrameState::Idle;

@@ -53,6 +53,7 @@ class PacedBody : public Stream {
   static constexpr size_t kPaceAbove = 16 * 1024;  // これより大きい本文だけ少しずつ送る
   static constexpr size_t kDmaRoom = 4096;          // 一時領域2つと余裕
   static constexpr uint32_t kMaxWaitMs = 200;       // 1回に待つ上限。空かなくても送る
+  static constexpr uint32_t kMaxTotalWaitMs = 3000;  // 1回の送信で待つ合計の上限。断片化して空かないままでも長引かせない
   PacedBody(const uint8_t* data, size_t size) : data_(data), size_(size) {}
   int available() override { return int(size_ - pos_); }
   int read() override { return pos_ < size_ ? data_[pos_++] : -1; }
@@ -60,8 +61,9 @@ class PacedBody : public Stream {
   size_t write(uint8_t) override { return 0; }
   size_t readBytes(char* buffer, size_t length) override {
     const uint32_t started = millis();
+    const uint32_t limit = std::min(kMaxWaitMs, kMaxTotalWaitMs - std::min(waitedMs, kMaxTotalWaitMs));
     size_t room;
-    while ((room = heap_caps_get_largest_free_block(MALLOC_CAP_DMA)) < kDmaRoom && millis() - started < kMaxWaitMs)
+    while ((room = heap_caps_get_largest_free_block(MALLOC_CAP_DMA)) < kDmaRoom && millis() - started < limit)
       delay(2);
     if (const uint32_t waited = millis() - started) {
       waitedMs += waited;
@@ -83,9 +85,10 @@ class PacedBody : public Stream {
 
 int httpPostOnce(const Endpoint& ep, const char* contentType, const uint8_t* body, size_t len, String& out,
                  const HttpHeaders* extra, const char* const* collect, size_t collectCount, String* collected) {
-  HTTPClient http;
+  // HTTPClient のデストラクターは _client->stop() を呼ぶ。先に壊れないよう、通信路を先に作る（後に壊れる）。
   WiFiClientSecure secure;
   WiFiClient plain;
+  HTTPClient http;
   // ローカルはCPU推論で初回が遅い（モデル読込）ため長めに待つ。
   // HTTPClient accepts uint16_t: 90000 would wrap to 24464 ms.
   const uint16_t timeoutMs = ep.tls ? 30000 : 60000;
@@ -138,16 +141,21 @@ int httpPostOnce(const Endpoint& ep, const char* contentType, const uint8_t* bod
 
 // 生バイトをPOSTし本文を返す。戻り値がHTTPステータス。
 // collect: 読み取りたい応答ヘッダー名（RapidAPIの残り回数など）。値は collected へ。
-// 送り終える前に失敗したとき（接続できない・ヘッダーや本文を送れない）だけ、2回まで送り直す。
+// 送り終える前に失敗したとき（接続できない・ヘッダーや本文を送れない・本文用の1460バイトを取れない）だけ、2回まで送り直す。
 // 0.7.4 までは大きな録音が本文の途中で止まり（-3）、141 KB 以上の1回目は9回中6回失敗した。
 // PacedBody で少しずつ送るようにしてからは、192〜342 KB の11回がすべて1回目で届いた。
-// サーバーには届いていないので、送り直しても二重に処理・課金されない。応答待ちの失敗（-5 以降）は送り直さない。
+// 本文を送り終えていないのでサーバーは処理せず、送り直しても二重に処理・課金されない。
+// 送り終えた後の失敗（応答待ちの -4、-5、-11 など）は、サーバーが受け取ったかもしれないので送り直さない。
 int httpPost(const Endpoint& ep, const char* contentType, const uint8_t* body, size_t len,
              String& out, const HttpHeaders* extra = nullptr, const char* const* collect = nullptr,
              size_t collectCount = 0, String* collected = nullptr) {
   int status = httpPostOnce(ep, contentType, body, len, out, extra, collect, collectCount, collected);
-  for (int retry = 1; retry <= 2 && status >= HTTPC_ERROR_NOT_CONNECTED && status <= HTTPC_ERROR_CONNECTION_REFUSED;
-       ++retry) {
+  // -4（NOT_CONNECTED）は本文を送り終えた後の応答待ちで返るので、送り直さない。
+  auto unsent = [](int s) {
+    return (s >= HTTPC_ERROR_SEND_PAYLOAD_FAILED && s <= HTTPC_ERROR_CONNECTION_REFUSED) ||
+           s == HTTPC_ERROR_TOO_LESS_RAM;
+  };
+  for (int retry = 1; retry <= 2 && unsent(status); ++retry) {
     Serial.printf("SCV_HTTP retry=%d status=%d\n", retry, status);
     delay(300 * retry);  // Wi-Fi の受信・送信の領域が空くのを待つ
     status = httpPostOnce(ep, contentType, body, len, out, extra, collect, collectCount, collected);

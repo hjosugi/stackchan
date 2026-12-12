@@ -23,8 +23,21 @@ int main() {
   assert(tapListens(3) && callListens(3));
   // The old call mode answered taps too, so a saved 2 becomes "both".
   assert(migratedVoiceMode(2) == 3 && migratedVoiceMode(1) == 1 && migratedVoiceMode(0) == 0);
-  // 呼ばれた後の会話: 0.7.4 までの保存（前の7項目）に足した2項目は、既定で応答継続・3分。
-  assert(kSettingsV1Bytes == 14 && sizeof(Settings) == 18);
+  // 呼ばれた後の会話: 0.7.3 までの保存（前の7項目）に足した2項目は、既定で応答継続・3分。
+  assert(kSettingsV1Bytes == 14 && kSettings074Bytes == 18 && sizeof(Settings) == 18);
+  // 0.7.4 の sessionMode / sessionMinutes（3, 10, 30, 60、0 は無効）は同じ位置。分だけ選べる値に合わせる。
+  Settings saved074;
+  saved074.followMode = 2;
+  for (uint16_t minutes : {3, 10}) {
+    saved074.followMinutes = minutes;
+    assert(migrated074(saved074).followMinutes == minutes && migrated074(saved074).followMode == 2);
+  }
+  saved074.followMinutes = 30;
+  assert(migrated074(saved074).followMinutes == 10);
+  saved074.followMinutes = 60;
+  assert(migrated074(saved074).followMinutes == 10);
+  saved074.followMinutes = 0;
+  assert(migrated074(saved074).followMinutes == 3 && valid(migrated074(saved074)));
   assert(Settings{}.followMode == 1 && Settings{}.followMinutes == 3);
   Settings follow;
   for (uint16_t mode = 0; mode <= 2; ++mode) {
@@ -85,6 +98,12 @@ int main() {
   assert(batteryEstimate(4200) == 100);
   for (int mv = 3301; mv <= 4200; ++mv) assert(batteryEstimate(mv) >= batteryEstimate(mv - 1));
   using namespace scv_usage;
+  // 使用量の質問だけを本体で答え、ふつうの「いくら」は会話へ回す。
+  for (const char* asked : {"今日の使用量", "usage", "今月いくら使った？", "トークンをどれくらい使った",
+                            "apiの残高は", "いくらかかった？", "opencodeの料金"})
+    assert(usageQuestion(asked));
+  for (const char* chat : {"このりんごはいくら？", "いくらが好き", "トークンって何？", "銀行の残高", "電車の料金は？"})
+    assert(!usageQuestion(chat));
   assert(std::abs(DeepSeekRates.cost(1000000, 500000, 1000000) - 1.37) < 1e-9);
   assert(std::abs(TerraRates.cost(1000000, 500000, 1000000) - 5.525) < 1e-9);
   assert(std::abs(Gpt4oMiniRates.cost(1000000, 2000000, 1000000) - 0.675) < 1e-9);
@@ -143,6 +162,7 @@ int main() {
   assert(faceSearchAllowed(8, 0));
   assert(!faceSearchAllowed(7, 0));
   assert(!faceSearchAllowed(1000, kFaceMonthlySearchCap));
+  assert(kFaceMonthlySearchCap == 22);  // 無料の50クレジットから予備の6を引き、1回2クレジット
   assert(faceCallAllowed(-1) && faceCallAllowed(2) && !faceCallAllowed(1));
   assert(faceStillKnown(1000, 0, true));
   assert(!faceStillKnown(1000, 0, false));

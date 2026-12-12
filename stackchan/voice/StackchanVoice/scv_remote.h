@@ -51,7 +51,9 @@ void remoteChatTick() {
   bool remoteResult = false, expired = false;
   {
     std::lock_guard<std::mutex> lock(agentMutex);
-    expired = agentPhase != AgentPhase::Idle && millis() - agentStarted > 105000;
+    // 返事が届いた後は、メニューや会話で受け取りが遅れても時間切れにしない
+    expired = (agentPhase == AgentPhase::Queued || agentPhase == AgentPhase::Running) &&
+              millis() - agentStarted > 105000;
     if (agentPhase == AgentPhase::Answered || expired) {
       completed = expired ? "PCの管理アプリが応答しなかったよ。" : agentAnswer;
       action = expired ? "" : agentAction;

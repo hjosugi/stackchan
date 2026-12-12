@@ -152,15 +152,23 @@ bool wakeWordLoad() {
 }
 
 // 本体で呼びかけを聞けるか。初回だけモデルを探して確かめる。聞けなければ文字起こしで呼び名を探す。
+// モデルが無い・使えないときは再起動まで試さない（毎回の初期化で会話を止めない）。
+// 内部RAMが一時的に足りずに読めないだけなら、次の loop でまた試す（一度の不足で文字起こしに切り替えたままにしない）。
 bool wakeWordReady() {
   if (wakeWord.usable) return true;
   if (wakeWord.tried) return false;
-  wakeWord.tried = true;  // 失敗したら再起動まで試さない（毎回の初期化で会話を止めない）
-  wakeWordHeapLog("before");
-  wakeWord.models = esp_srmodel_init("model");
-  wakeWord.name = wakeWord.models ? esp_srmodel_filter(wakeWord.models, ESP_WN_PREFIX, "histackchan") : nullptr;
-  wakeWord.iface = wakeWord.name ? esp_wn_handle_from_name(wakeWord.name) : nullptr;
-  if (!wakeWord.iface || !wakeWordLoad()) return false;
+  if (!wakeWord.iface) {
+    wakeWordHeapLog("before");
+    wakeWord.models = esp_srmodel_init("model");
+    wakeWord.name = wakeWord.models ? esp_srmodel_filter(wakeWord.models, ESP_WN_PREFIX, "histackchan") : nullptr;
+    wakeWord.iface = wakeWord.name ? esp_wn_handle_from_name(wakeWord.name) : nullptr;
+    if (!wakeWord.iface) {
+      wakeWord.tried = true;
+      return false;
+    }
+  }
+  if (!wakeWordLoad()) return false;
+  wakeWord.tried = true;
   const int samples = wakeWord.iface->get_samp_chunksize(wakeWord.model);
   if (wakeWord.iface->get_samp_rate(wakeWord.model) != int(kSampleRate) ||
       wakeWord.iface->get_channel_num(wakeWord.model) != 1 || samples <= 0)

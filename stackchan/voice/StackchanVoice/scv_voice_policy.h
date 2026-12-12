@@ -101,7 +101,9 @@ inline const char* openCodeEffort(const char* model) {
 // failed ones included, uses 2. Keep enough for enrolling and deleting faces.
 constexpr int32_t kFaceCallCredits = 2;
 constexpr int32_t kFaceReserveCredits = 6;
-constexpr uint32_t kFaceMonthlySearchCap = 300;  // when RapidAPI omits its header
+// When RapidAPI omits its credits header, count searches instead: what the
+// free plan allows after the reserve, (50 - 6) / 2.
+constexpr uint32_t kFaceMonthlySearchCap = (50 - kFaceReserveCredits) / kFaceCallCredits;
 constexpr uint32_t kFaceRememberMs = 10 * 60 * 1000;
 constexpr double kFaceMinSimilarity = 90.0;
 constexpr size_t kFaceMaxPeople = 8;
