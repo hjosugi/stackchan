@@ -10,31 +10,44 @@ void memAppendSd(const String& line) {
   f.close();
 }
 
+// 古い行を消して最新 kMemMaxLines 行だけを残す。内部RAMは Wi-Fi・TLS で残り少ないので、全行を String で
+// 持たず、行を数えてから1行ずつ一時ファイルへ写して置き換える。
 void memTrim() {
   if (!sdReady || !SD.exists(kMemPath)) return;
   File f = SD.open(kMemPath, FILE_READ);
   if (!f) return;
-  String ring[kMemMaxLines];
-  size_t cnt = 0, head = 0;
-  bool over = false;
+  size_t lines = 0;
   while (f.available()) {
     String ln = f.readStringUntil('\n');
     ln.trim();
-    if (ln.length() == 0) continue;
-    ring[head] = ln;
-    head = (head + 1) % kMemMaxLines;
-    if (cnt < kMemMaxLines)
-      cnt++;
-    else
-      over = true;
+    if (ln.length()) ++lines;
   }
   f.close();
-  if (!over) return;  // 上限内ならそのまま
-  File w = SD.open(kMemPath, FILE_WRITE);
-  if (!w) return;
-  size_t start = head;  // overのとき head が最古の位置
-  for (size_t i = 0; i < cnt; ++i) w.println(ring[(start + i) % kMemMaxLines]);
+  if (lines <= kMemMaxLines) return;  // 上限内ならそのまま
+  const char* const tmpPath = "/dsv_mem.tmp";
+  f = SD.open(kMemPath, FILE_READ);
+  File w = SD.open(tmpPath, FILE_WRITE);
+  if (!f || !w) {
+    f.close();
+    w.close();
+    return;
+  }
+  size_t skip = lines - kMemMaxLines;
+  bool ok = true;
+  while (ok && f.available()) {
+    String ln = f.readStringUntil('\n');
+    ln.trim();
+    if (!ln.length()) continue;
+    if (skip) {
+      --skip;
+      continue;
+    }
+    ok = w.println(ln) == ln.length() + 2;
+  }
+  f.close();
   w.close();
+  if (ok && SD.remove(kMemPath)) SD.rename(tmpPath, kMemPath);
+  else SD.remove(tmpPath);
 }
 
 void memLog(const String& question, const String& answer) {
