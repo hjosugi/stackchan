@@ -2,7 +2,7 @@
 // 情報タブ: 本体の情報 (ファームウェア・電池・SD) と、期間別の使用量。読むだけで本体を起こさない。
 // 共通の状態 (connected・switching) は app.js。
 (() => {
-  const yenTokyo = 9 * 3600 * 1000;
+  const tokyoOffsetMs = 9 * 3600 * 1000;
   function setState(id, text, error) {
     $(id).textContent = text; $(id).classList.toggle('error', error);
   }
@@ -26,9 +26,9 @@
   }
 
   let usagePolling = false, usageSequence = 0;
-  // 期間の初めと終わり (YYYYMMDD)。今日は日本時間で数える。
+  // 期間の初めと終わり (YYYY-MM-DD)。今日は日本時間で数える。
   function usageRange() {
-    const today = new Date(Date.now() + yenTokyo), end = today.toISOString().slice(0, 10);
+    const today = new Date(Date.now() + tokyoOffsetMs), end = today.toISOString().slice(0, 10);
     today.setUTCHours(0, 0, 0, 0);
     switch ($('usage-period').value) {
       case 'today': break;
@@ -58,7 +58,7 @@
   $('usage-period').addEventListener('change', () => {
     usageSequence++; $('usage-dates').hidden = $('usage-period').value !== 'custom';
     if ($('usage-period').value === 'custom' && !$('usage-to').value) {
-      const today = new Date(Date.now() + yenTokyo).toISOString().slice(0, 10);
+      const today = new Date(Date.now() + tokyoOffsetMs).toISOString().slice(0, 10);
       $('usage-from').value = today; $('usage-to').value = today;
     }
     refreshUsage();

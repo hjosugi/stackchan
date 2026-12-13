@@ -138,6 +138,7 @@ $('settings').addEventListener('submit', async (event) => {
   stop();
   await chain;
   switching = true; switchError = ''; updateChatControls(); $('controls').disabled = true; $('connect').disabled = true;
+  $('face-home').disabled = true;
   callHooks(panels.switching);
   message('停止して接続先を確認しています…');
   try {
@@ -371,8 +372,9 @@ for (const button of document.querySelectorAll('[data-panel]')) button.addEventL
 });
 
 // ---- 起動 --------------------------------------------------------------------------
-updateChatControls();
-(async () => {
+// 各タブのファイル (defer) が panels へ登録してから始める。DOMContentLoaded は defer のスクリプトを
+// すべて実行した後に来る。先に始めると、URL の #launcher で開いたランチャーをすぐに読まない。
+async function connectFirst() {
   try {
     const result = await api('/api/config');
     selected = result.config.transport; $('transport').value = selected;
@@ -383,6 +385,10 @@ updateChatControls();
     showStatus(status);
     if (servoOk(status)) message(`${names[selected]}で接続しました。`);
   } catch (error) { markOffline(error); }
-})();
-const initialPane = [...document.querySelectorAll('[data-panel]')].find(button => `#${button.dataset.panel}` === location.hash);
-if (initialPane) initialPane.click();
+}
+document.addEventListener('DOMContentLoaded', () => {
+  updateChatControls();
+  connectFirst();
+  const initialPane = [...document.querySelectorAll('[data-panel]')].find(button => `#${button.dataset.panel}` === location.hash);
+  if (initialPane) initialPane.click();
+});

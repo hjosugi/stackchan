@@ -369,6 +369,15 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await phone.waitForTimeout(250);
  if(!commands.slice(touchStart).some(c=>c.op==='move')||commands.at(-1).op!=='stop')throw Error('Touch release must stop');
  await mobile.close();
- console.log(JSON.stringify({browser:'passed',transport_switches:2,pointer_and_keyboard_stop:true,late_status_and_video:true,observer:true,speech_lock:true,duplicate_submit:true,launcher:true,stable_tab_widths:[320,800,1200],text_scale:[1,2],page_errors:errors}));
+ // URL の #launcher で開いたら、3秒ごとの更新を待たずにランチャーを読む（各タブのファイルが登録してから開く）。
+ const linked=await browser.newPage();
+ linked.on('pageerror',error=>errors.push(error.message));
+ await linked.route('**/api/**',mockApi);
+ await linked.goto((process.env.STACKCHAN_UI_URL || 'http://127.0.0.1:8781')+'/#launcher');
+ await linked.locator('#firmware-package h3').waitFor({timeout:1500});
+ assert.equal(await linked.locator('[data-panel=launcher]').getAttribute('aria-pressed'),'true');
+ await linked.close();
+ if(errors.length) throw Error(errors.join('\n'));
+ console.log(JSON.stringify({browser:'passed',transport_switches:2,pointer_and_keyboard_stop:true,late_status_and_video:true,observer:true,speech_lock:true,duplicate_submit:true,launcher:true,launcher_link:true,stable_tab_widths:[320,800,1200],text_scale:[1,2],page_errors:errors}));
  } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exit(1)});
