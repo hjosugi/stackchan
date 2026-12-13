@@ -2,7 +2,7 @@
 
 [日本語](ja/stackchan-voice-firmware.md)
 
-AKFW 0.7.6 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
+AKFW 0.7.7 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
 
 ## Plugins
 

@@ -2,7 +2,7 @@
 
 [English](../stackchan-voice-firmware.md)
 
-AKFW 0.7.6 は M5Stack StackChan K151（CoreS3）で動きます。顔を表示し、吹き出しで答え、Wi-Fi か Bluetooth で[管理画面](stackchan-control.md)から操作します。返事はクラウドか LAN の LLM から受け取ります。本体のスピーカーは使いません。
+AKFW 0.7.7 は M5Stack StackChan K151（CoreS3）で動きます。顔を表示し、吹き出しで答え、Wi-Fi か Bluetooth で[管理画面](stackchan-control.md)から操作します。返事はクラウドか LAN の LLM から受け取ります。本体のスピーカーは使いません。
 
 ## プラグイン
 
