@@ -131,7 +131,8 @@ class Controller:
                         "chat_busy": "本体が返答中です。少し待ってから送信してください。",
                         "invalid_message": "会話は1回80文字以内で入力してください。",
                         "servo_unavailable": "本体のサーボを初期化できません。配線・電源を確認してください。",
-                        "feature_not_installed": "この機能は未導入です。ランチャーで選んで本体を更新してください。"}
+                        "feature_not_installed": "この機能は未導入です。ランチャーで選んで本体を更新してください。",
+                        "menu_open": "本体の設定メニューが開いています。とじてから試してください。"}
             message = messages.get(reply.get("error"), "本体が操作を受け付けませんでした。")
             # A key mismatch means this PC cannot use the device at all: keep it "not connected".
             raise ValueError(message) if reply.get("error") == "unauthorized" else DeviceRefused(message)

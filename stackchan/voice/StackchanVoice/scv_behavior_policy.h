@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include "scv_sensor_policy.h"
 
 namespace scv_behavior {
 struct Settings {
@@ -13,13 +14,21 @@ struct Settings {
   // 絶対応答継続は、呼ばれた後は時間で戻らない（音声入力の呼びかけをOFFにするか、再起動すると戻る）。
   uint16_t followMode = 1;
   uint16_t followMinutes = 3;  // 1, 3, 5, 10
+  // センサーで起きたことへの動作（0.7.6 から）。scv_sensor::Event の順に scv_sensor::Action を持つ。
+  // 頭をタッチすると起きて聞く。なでる・長くさわるとよろこぶ。ゆらすとおどろく。手をかざすと起きる。
+  uint16_t sensorActions[scv_sensor::kEventCount] = {scv_sensor::Listen,   scv_sensor::Happy, scv_sensor::Happy,
+                                                     scv_sensor::Surprise, scv_sensor::Wake,  scv_sensor::None,
+                                                     scv_sensor::None};
 };
 // 0.7.3 までの保存形式（behavior_v1）は followMode より前の7項目（14バイト）。読み込むと後ろの項目は既定値になる。
 constexpr size_t kSettingsV1Bytes = 7 * sizeof(uint16_t);
 static_assert(offsetof(Settings, followMode) == kSettingsV1Bytes, "0.7.3 の保存形式の後ろに足すこと");
 // 0.7.4 は同じ behavior_v1 に、同じ位置で sessionMode（0〜2）と sessionMinutes（0, 3, 10, 30, 60）を足した18バイトを保存した。
+// 0.7.5 の behavior_v2 も同じ18バイト。読み込むとセンサーの動作は既定値になる。
 constexpr size_t kSettings074Bytes = 9 * sizeof(uint16_t);
-static_assert(sizeof(Settings) == kSettings074Bytes, "0.7.4 の保存形式と同じ並び");
+constexpr size_t kSettingsV2Bytes = kSettings074Bytes;
+static_assert(offsetof(Settings, sensorActions) == kSettingsV2Bytes, "0.7.5 の保存形式の後ろに足すこと");
+static_assert(sizeof(Settings) == kSettingsV2Bytes + scv_sensor::kEventCount * sizeof(uint16_t), "詰め物なし");
 inline bool validFollowMinutes(uint16_t minutes) {
   return minutes == 1 || minutes == 3 || minutes == 5 || minutes == 10;
 }
@@ -27,6 +36,11 @@ inline bool validFollowMinutes(uint16_t minutes) {
 inline Settings migrated074(Settings s) {
   if (!validFollowMinutes(s.followMinutes)) s.followMinutes = s.followMinutes > 10 ? 10 : 3;
   return s;
+}
+inline bool validSensorActions(const Settings& s) {
+  for (uint16_t action : s.sensorActions)
+    if (action >= scv_sensor::kActionCount) return false;
+  return true;
 }
 inline bool valid(const Settings& s) {
   return s.sleepEnabled <= 1 &&
@@ -36,7 +50,7 @@ inline bool valid(const Settings& s) {
          s.historyMode <= 2 && s.voiceMode <= 3 && s.autonomyMode <= 2 &&
          (s.autonomyInterval == 15 || s.autonomyInterval == 30 || s.autonomyInterval == 60 ||
           s.autonomyInterval == 180 || s.autonomyInterval == 300) &&
-         s.followMode <= 2 && validFollowMinutes(s.followMinutes);
+         s.followMode <= 2 && validFollowMinutes(s.followMinutes) && validSensorActions(s);
 }
 // Voice input: a tap starts listening, a call ("Hi, Stack Chan") starts listening, or both.
 inline bool tapListens(uint16_t voiceMode) { return voiceMode & 1; }

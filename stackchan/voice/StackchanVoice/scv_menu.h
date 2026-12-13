@@ -17,11 +17,14 @@ const char* kAutonomyLabels[] = {"OFF", "表情のみ", "表情と首"};
 const char* kFollowLabels[] = {"毎回名前で呼ぶ", "応答継続", "絶対応答継続"};
 // 会話タブの「呼ばれた後の会話・自律動作へ」から開く。0〜10 と記憶の 11〜13 の次の番号。
 constexpr int kFollowPage = 14;
+// 自律動作の「センサーの動作へ」から開く。15 に頭の3つ、16 にほかの4つ。
+constexpr int kSensorPage = 15, kSensorPage2 = 16;
+bool sensorAvailable(int event);  // scv_sensors.h
 bool memoryPage(int page) { return page >= 11 && page <= 13; }
 int menuTab(int page) {
   if (memoryPage(page)) return 4;
   switch (page) {
-    case 0: case 7: case kFollowPage: return 0;
+    case 0: case 7: case kFollowPage: case kSensorPage: case kSensorPage2: return 0;
     case 1: case 3: return 1;
     case 2: case 6: return 2;
     default: return 3;  // 情報: 4, 5, 8, 9, 10
@@ -127,7 +130,16 @@ void drawMenuPanel() {
         (!scv_features::has(scv_features::Autonomy) ? "未導入" : kAutonomyLabels[behavior.autonomyMode]);
     rows[1] = String("間隔: ") + behavior.autonomyInterval + "秒";
     rows[2] = autonomyPaused && !menuResumeAutonomy ? "自律動作を再開する" : "自律動作を一時停止する";
-    rows[3] = "首は正面付近で小さく動く";
+    rows[3] = "センサーの動作へ";
+  } else if (menuPage == kSensorPage || menuPage == kSensorPage2) {
+    // 頭のタッチ・ゆれ・手かざし・明るさ。触るたびに次の動作へ。
+    const int first = menuPage == kSensorPage ? 0 : 3;
+    for (int i = 0; i < 4 && first + i < scv_sensor::kEventCount; ++i) {
+      const int event = first + i;
+      rows[i] = String(scv_sensor::kEventLabels[event]) + ": " +
+                (sensorAvailable(event) ? scv_sensor::kActionLabels[behavior.sensorActions[event]] : "センサーなし");
+    }
+    if (menuPage == kSensorPage) rows[3] = "ほかのセンサーへ";
   } else if (menuPage == 8) {
     rows[0] = String(pluginIndex + 1) + "/11 " + kPluginNames[pluginIndex];
     rows[1] = String("選択: ") + ((pluginSelection & (1 << pluginIndex)) ? "ON" : "OFF");
@@ -202,7 +214,9 @@ void drawMenuPanel() {
   for (int i = 0; i < kMenuCount; ++i) {
     int y = kMenuRowsY0 + i * kMenuRowH;
     bool readOnly = (menuPage == 4 && i == 0) || (menuPage == 10 && i < 4) ||
-                    (menuPage == 5 && i > 0 && i < 4) || (menuPage == 7 && i == 3) ||
+                    (menuPage == 5 && i > 0 && i < 4) ||
+                    (menuPage == kSensorPage && i < 3 && !sensorAvailable(i)) ||
+                    (menuPage == kSensorPage2 && i < 4 && !sensorAvailable(3 + i)) ||
                     (menuPage == 8 && i == 0) || (menuPage == 9 && i < 3) ||
                     ((menuPage == 12 || menuPage == 13) && i < 2) ||
                     (menuPage == kFollowPage && (i == 2 || (i < 2 && !scv_features::has(scv_features::LiveVoice))));
@@ -320,6 +334,18 @@ void menuApply() {
     if (menuIndex == 2 && behavior.autonomyMode) {
       menuResumeAutonomy = !menuResumeAutonomy;
       resetProactiveTimer();
+    }
+    if (menuIndex == 3) menuPage = kSensorPage;
+  } else if (menuPage == kSensorPage || menuPage == kSensorPage2) {
+    const int event = (menuPage == kSensorPage ? 0 : 3) + menuIndex;
+    if (menuPage == kSensorPage && menuIndex == 3) {
+      menuPage = kSensorPage2;
+    } else if (event < scv_sensor::kEventCount && sensorAvailable(event)) {
+      // 導入していない機能を使う動作（音声なしの「起きて聞く」など）は飛ばす。
+      uint16_t& action = behavior.sensorActions[event];
+      do action = (action + 1) % scv_sensor::kActionCount;
+      while (installedSensorAction(action) != action);
+      commit();
     }
   } else if (menuPage == 8) {
     if (menuIndex == 1) togglePlugin();

@@ -24,7 +24,21 @@ int main() {
   // The old call mode answered taps too, so a saved 2 becomes "both".
   assert(migratedVoiceMode(2) == 3 && migratedVoiceMode(1) == 1 && migratedVoiceMode(0) == 0);
   // 呼ばれた後の会話: 0.7.3 までの保存（前の7項目）に足した2項目は、既定で応答継続・3分。
-  assert(kSettingsV1Bytes == 14 && kSettings074Bytes == 18 && sizeof(Settings) == 18);
+  assert(kSettingsV1Bytes == 14 && kSettings074Bytes == 18 && kSettingsV2Bytes == 18);
+  // 0.7.6 でセンサーの動作を後ろに足した。0.7.5 までの18バイトを読むと既定値になる。
+  assert(sizeof(Settings) == 18 + 2 * scv_sensor::kEventCount);
+  {
+    const Settings fresh;
+    assert(fresh.sensorActions[scv_sensor::HeadTap] == scv_sensor::Listen);
+    assert(fresh.sensorActions[scv_sensor::HeadStroke] == scv_sensor::Happy);
+    assert(fresh.sensorActions[scv_sensor::Shake] == scv_sensor::Surprise);
+    assert(fresh.sensorActions[scv_sensor::RoomDark] == scv_sensor::None);
+    Settings bad;
+    bad.sensorActions[scv_sensor::RoomBright] = scv_sensor::kActionCount;
+    assert(!valid(bad));
+    bad.sensorActions[scv_sensor::RoomBright] = scv_sensor::Speak;
+    assert(valid(bad));
+  }
   // 0.7.4 の sessionMode / sessionMinutes（3, 10, 30, 60、0 は無効）は同じ位置。分だけ選べる値に合わせる。
   Settings saved074;
   saved074.followMode = 2;

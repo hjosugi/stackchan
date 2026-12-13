@@ -116,7 +116,7 @@
         <h2 id="behavior-title">眠り方・会話のモード</h2>
         <form id="behavior-form"><fieldset id="behavior-fields" disabled>
           <legend class="sr-only">本体の動作設定</legend>
-          <label for="voice-mode">本体の音声入力</label><select id="voice-mode"><option value="0">OFF</option><option value="1">タップで聞く</option><option value="2">呼びかけで聞く</option><option value="3">タップと呼びかけで聞く</option></select>
+          <label for="voice-mode">本体の音声入力</label><select id="voice-mode"><option value="0">OFF</option><option value="1">画面のタップで聞く</option><option value="2">呼びかけで聞く</option><option value="3">画面のタップと呼びかけで聞く</option></select>
           <p class="hint">「スタックチャン、今日は何曜日？」のように本体の呼び名から話しかけます。「ハイ、スタックチャン」は本体の中で聞き取ります。呼び名だけで呼べるように、話し声は毎回音声認識へ送ります。答えるのは、呼び名で始まるときと、呼ばれた後に名前なしで答える間だけです。</p>
           <label for="follow-mode">呼ばれた後の会話</label><select id="follow-mode"><option value="0">毎回名前で呼ぶ</option><option value="1" selected>応答継続</option><option value="2">絶対応答継続</option></select>
           <label for="follow-minutes">応答継続で名前なしに待つ時間</label><select id="follow-minutes"><option value="1">1分</option><option value="3" selected>3分</option><option value="5">5分</option><option value="10">10分</option></select>
@@ -126,7 +126,7 @@
           <label class="check-label"><input id="sleep-enabled" type="checkbox" checked>呼ばれないときは眠る</label>
           <label for="sleep-after">眠るまでの時間</label><select id="sleep-after"><option value="30">30秒</option><option value="60">1分</option><option value="180" selected>3分</option><option value="300">5分</option><option value="600">10分</option></select>
           <label for="sleep-dim">眠っているときの明るさ</label><select id="sleep-dim"><option value="5">5%</option><option value="10" selected>10%</option><option value="20">20%</option><option value="30">30%</option></select>
-          <p class="hint">タップ・会話・首の操作で起きます。声で起こすには「呼びかけ入力」を選びます。</p>
+          <p class="hint">画面のタップ・会話・首の操作で起きます。頭のタッチなどは「センサーの動作」で選びます。声で起こすには呼びかけで聞く設定にします。</p>
           <label for="autonomy-mode">自律動作</label><select id="autonomy-mode"><option value="0">OFF</option><option value="1">表情のみ</option><option value="2">表情と首</option></select>
           <label for="autonomy-interval">動く間隔</label><select id="autonomy-interval"><option value="15">15秒</option><option value="30">30秒</option><option value="60" selected>1分</option><option value="180">3分</option><option value="300">5分</option></select>
           <p class="hint">自律動作を導入し、保存後に「自律動作を再開する」を押します。手動操作・スリープ・再起動で一時停止します。</p>
@@ -134,6 +134,18 @@
         </fieldset></form>
         <div class="actions mic-actions"><button class="pure-button" id="sleep-now" type="button" disabled>今すぐ眠る</button><button class="pure-button" id="wake-now" type="button" disabled>起こす</button><button class="pure-button" id="autonomy-resume" type="button" disabled>自律動作を再開する</button><button class="pure-button" id="autonomy-pause" type="button" disabled>自律動作を一時停止する</button></div>
         <p id="behavior-state" class="hint" role="status">本体の接続待ち</p>
+      </section>
+      <section class="remote-info" aria-labelledby="sensor-title">
+        <h2 id="sensor-title">センサーの動作</h2>
+        <p class="hint">頭のタッチ、本体のゆれ、顔の前の手、部屋の明るさで本体がすることを選びます。</p>
+        <form id="sensor-form"><fieldset id="sensor-fields" disabled>
+          <legend class="sr-only">センサーで起きたことと動作</legend>
+          <div id="sensor-list"></div>
+          <p class="hint">「試す」は本体に保存済みの動作で動きます。</p>
+          <button id="sensor-save" type="submit" class="pure-button primary">センサーの動作を保存する</button>
+        </fieldset></form>
+        <dl class="device-info" aria-label="センサーの値"><div><dt>頭のタッチ</dt><dd id="sensor-head">—</dd></div><div><dt>加速度</dt><dd id="sensor-accel">—</dd></div><div><dt>近接・明るさ</dt><dd id="sensor-light">—</dd></div><div><dt>最後に反応したこと</dt><dd id="sensor-last">—</dd></div></dl>
+        <p id="sensor-state" class="hint" role="status">本体の接続待ち</p>
       </section>
       <section class="remote-info" aria-labelledby="memory-title">
         <h2 id="memory-title">覚えていること</h2>

@@ -51,6 +51,7 @@ using namespace m5avatar;
 #include "scv_plugin.h"        // 本体で選んだ構成をPCへ渡す
 #include "scv_menu.h"          // 設定/自発/メニュー
 #include "scv_conversation.h"  // 返事（LLM）と、タップ・呼びかけ・名前なしの続きの会話
+#include "scv_sensors.h"       // 頭のタッチ・ゆれ・手かざし・明るさで、選んだ動作をする
 #include "scv_remote.h"        // Wi-Fi / BLE遠隔操作（音声処理とは別タスク）
 #include "scv_video.h"         // 本体の顔とカメラを認証付きHTTPで配信
 #include "scv_cloudface.h"     // PCなしの顔照合（RapidAPI、任意）
@@ -123,6 +124,7 @@ void setup() {
   loadConversation();
   sdReady = SD.begin();
   hardwareBegin(); hardwareTick(true);
+  sensorsBegin();
   loadMemory(); memoryTick();  // 長期記憶と、きぶんなど自分のパラメーター
   randomSeed(esp_random());  // 気まぐれ用の乱数を実機ごとにばらす
 
@@ -150,15 +152,18 @@ void setup() {
     showStatus("Wi-Fiに再接続中。Bluetoothで操作できます。", TFT_RED);
     return;
   }
-  const uint16_t voice = behaviorSnapshot().voiceMode;
+  // 話し始め方を案内する。頭のタッチで聞く設定なら頭、そうでなく画面のタップで聞くなら画面。
+  const auto behavior = behaviorSnapshot();
+  const uint16_t voice = behavior.voiceMode;
+  String ways;
+  if (voice && headReady && behavior.sensorActions[scv_sensor::HeadTap] == scv_sensor::Listen)
+    ways = "あたまを さわる";
+  else if (scv_behavior::tapListens(voice))
+    ways = "がめんを タッチする";
   // 呼び名だけで呼べる（文字起こしで探す）。本体の中では「ハイ、スタックチャン」も聞き取る。
-  const String call = String("「") + robotName() + "」と よんでね。";
-  const String howToTalk = voice == 3 ? "タッチか" + call
-                         : voice == 2 ? call
-                         : voice == 1 ? String("タッチして はなしてね。")
-                                      : String();
-  say(voice ? String("こんにちは（") + (backendLocal ? "local" : "cloud") + "）。" + howToTalk + "ながおしで せってい。"
-            : String("こんにちは。ながおしで せっていを ひらくよ。"));
+  if (scv_behavior::callListens(voice)) ways += String(ways.isEmpty() ? "「" : "か、「") + robotName() + "」と よぶ";
+  say(ways.isEmpty() ? String("こんにちは。ながおしで せっていを ひらくよ。")
+                     : "こんにちは。" + ways + "と はなせるよ。ながおしで せってい。");
 }
 
 void loop() {
@@ -179,6 +184,7 @@ void loop() {
   autonomyTick();
 
   voiceTick();
+  sensorTick();
 
   if (M5.Touch.getCount() > 0) {
     loopStage = "touch";

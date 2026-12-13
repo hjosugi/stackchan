@@ -14,6 +14,19 @@ let memoryPolling=false, memoryBusy=false, memorySignature="";
 let infoPolling=false, usagePolling=false, historyLoaded=false, historyLoading=false;
 const hasPlugin = bit => !!(devicePlugins & (1 << bit));
 let screenLoaded = false, screenEditing = false, screenSaving = false, screenPolling = false, screenSequence = 0;
+// センサーの動作（0.7.6 の本体から）。並びは本体の scv_sensor_policy.h と同じ。
+const sensorEvents=[['head_tap','頭をタッチ'],['head_stroke','頭をなでる'],['head_hold','頭を長くさわる（1.5秒）'],['shake','本体をゆらす'],
+  ['hand_over','顔の前に手をかざす'],['room_dark','部屋が暗くなる（10秒）'],['room_bright','部屋が明るくなる（3秒）']];
+const sensorActions=['なにもしない','起きて聞く','起きる','よろこぶ','おどろく','眠る','ことばで返す'];
+let sensorEditing=false, sensorTesting=false, sensorPolling=false, sensorValue=null;
+for(const [index,[key,label]] of sensorEvents.entries()){
+  const row=document.createElement('div'), name=document.createElement('label'), select=document.createElement('select'), test=document.createElement('button');
+  name.htmlFor=select.id=`sensor-action-${index}`;name.textContent=label;
+  for(const [value,text] of sensorActions.entries())select.add(new Option(text,value));
+  test.type='button';test.className='pure-button';test.textContent='試す';test.dataset.sensorTest=key;
+  test.setAttribute('aria-label',`${label}を試す`);
+  row.append(name,select,test);$('sensor-list').append(row);
+}
 
 async function api(path, data) {
   const controller = new AbortController();
@@ -367,7 +380,7 @@ for (const button of document.querySelectorAll('[data-panel]')) button.addEventL
   for (const tab of document.querySelectorAll('[data-panel]')) tab.setAttribute('aria-pressed', String(tab === button));
   history.replaceState(null, '', `#${button.dataset.panel}`);
   if (button.dataset.panel === 'launcher') refreshPackages();
-  if (button.dataset.panel === 'settings-panel') { refreshMic(); refreshScreen(); refreshBehavior(); refreshMemory(); }
+  if (button.dataset.panel === 'settings-panel') { refreshMic(); refreshScreen(); refreshBehavior(); refreshMemory(); refreshSensors(); }
   if (button.dataset.panel === 'info') { refreshInfo(); refreshUsage(); }
 });
 
@@ -718,6 +731,7 @@ const behaviorFields={sleep_after_s:'sleep-after',dim_percent:'sleep-dim',histor
 const followHint=$('follow-hint').textContent;
 function behaviorState(text,error=false) { $('behavior-state').textContent=text; $('behavior-state').classList.toggle('error',error); }
 function updateBehaviorControls() {
+  updateSensorControls();
   $('behavior-fields').disabled=!connected || switching || behaviorSaving || !behaviorLoaded;
   for(const option of $('voice-mode').options) option.disabled=Number(option.value)>0 && (!hasPlugin(0) || (Number(option.value)>=2 && !hasPlugin(10)));
   for(const option of $('history-mode').options) option.disabled=(option.value==='1' && !hasPlugin(7)) || (option.value==='2' && !hasPlugin(5));
@@ -733,6 +747,7 @@ function updateBehaviorControls() {
 }
 function showBehavior(value) {
   behaviorValue=value; behaviorLoaded=true;
+  showSensorActions(value);
   if(!behaviorEditing) {
     for(const [key,id] of Object.entries(behaviorFields)) if(value[key]!==undefined) $(id).value=value[key];
     $('sleep-enabled').checked=value.sleep_enabled;
@@ -761,6 +776,58 @@ for(const [id,op] of [['sleep-now','sleep'],['wake-now','wake'],['autonomy-resum
   behaviorSaving=true;updateChatControls();
   try {showBehavior(await api('/api/command',{op}));setTimeout(refreshBehavior,500);}
   catch(error){behaviorState(error.message,true);}finally{behaviorSaving=false;updateChatControls();}
+});
+const sensorSupported=()=>Array.isArray(behaviorValue?.sensor_actions);
+function sensorState(text,error=false){$('sensor-state').textContent=text;$('sensor-state').classList.toggle('error',error);}
+function updateSensorControls(){
+  $('sensor-fields').disabled=!connected || switching || behaviorSaving || !behaviorLoaded || !sensorSupported();
+  // 起きて聞くは音声、ことばで返すはAI会話を導入した本体だけ。
+  for(const [index] of sensorEvents.entries())for(const option of $(`sensor-action-${index}`).options)
+    option.disabled=(option.value==='1' && !hasPlugin(0)) || (option.value==='6' && !hasPlugin(4));
+  for(const button of document.querySelectorAll('[data-sensor-test]'))button.disabled=sensorTesting || sensorEditing || deviceMenuOpen;
+}
+function showSensorActions(value){
+  if(!Array.isArray(value.sensor_actions)){
+    sensorState('本体のファームウェアを0.7.6以降に更新すると選べます。');updateSensorControls();return;
+  }
+  if(!sensorEditing){
+    value.sensor_actions.forEach((action,index)=>{$(`sensor-action-${index}`).value=action;});
+    sensorState(value.save_state==='error'?'本体への保存に失敗しました。もう一度保存してください。':'本体に保存済み。',value.save_state==='error');
+  }
+  updateSensorControls();
+}
+function sensorAge(ms){return ms<60000?`${Math.round(ms/1000)}秒前`:`${Math.round(ms/60000)}分前`;}
+function showSensorReadings(data){
+  sensorValue=data;
+  $('sensor-head').textContent=data.head_ready?`前 ${data.head[0]}・中 ${data.head[1]}・後ろ ${data.head[2]}`:'センサーが見つかりません';
+  $('sensor-accel').textContent=data.imu_ready?`${Number(data.accel_g).toFixed(2)} G`:'センサーが見つかりません';
+  $('sensor-light').textContent=data.light_ready?`近接 ${data.proximity}・明るさ ${Number(data.lux).toFixed(1)} lux`:'センサーが見つかりません';
+  const event=sensorEvents.find(([key])=>key===data.last_event);
+  $('sensor-last').textContent=event?`${event[1]} → ${sensorActions[data.last_action] ?? '—'}（${sensorAge(data.last_event_age_ms)}）`:'まだありません';
+}
+async function refreshSensors(){
+  if(!connected || switching || sensorPolling || !sensorSupported())return;
+  sensorPolling=true;const version=generation;
+  try{const data=await api('/api/command',{op:'sensors'});if(version===generation)showSensorReadings(data);}
+  catch(error){sensorState(error.message,true);}finally{sensorPolling=false;}
+}
+$('sensor-form').addEventListener('input',()=>{sensorEditing=true;sensorState('変更は未保存です。');updateSensorControls();});
+$('sensor-form').addEventListener('submit',async event=>{
+  event.preventDefault();if(!connected || behaviorSaving || !behaviorLoaded || !sensorSupported())return;
+  // 眠り方などは本体に保存済みの値のまま、センサーの動作だけを変える。
+  const values={sleep_enabled:behaviorValue.sleep_enabled};
+  for(const key of Object.keys(behaviorFields))if(behaviorValue[key]!==undefined)values[key]=behaviorValue[key];
+  values.sensor_actions=sensorEvents.map((_,index)=>Number($(`sensor-action-${index}`).value));
+  behaviorSaving=true;updateChatControls();
+  try{const result=await api('/api/behavior',values);sensorEditing=false;showBehavior(result);}
+  catch(error){sensorState(error.message,true);}finally{behaviorSaving=false;updateChatControls();}
+});
+$('sensor-list').addEventListener('click',async event=>{
+  const key=event.target.dataset?.sensorTest;
+  if(!key || !connected || sensorTesting)return;
+  sensorTesting=true;updateSensorControls();
+  try{showSensorReadings(await api('/api/command',{op:'sensor_test',event:key}));sensorState('本体で試しました。');setTimeout(refreshSensors,800);}
+  catch(error){sensorState(error.message,true);}finally{sensorTesting=false;updateSensorControls();}
 });
 function bytesLabel(value) {
   const gib=1024**3;return value>=gib?`${(value/gib).toFixed(1)} GiB`:`${(value/1024**2).toFixed(1)} MiB`;
@@ -825,7 +892,7 @@ async function restoreHistory() {
 }
 setInterval(()=>{
   if(document.hidden)return;
-  if(!document.querySelector('[data-pane="settings-panel"]').hidden){refreshBehavior();refreshMemory();}
+  if(!document.querySelector('[data-pane="settings-panel"]').hidden){refreshBehavior();refreshMemory();refreshSensors();}
   if(!document.querySelector('[data-pane="info"]').hidden){refreshInfo();refreshUsage();}
 },5000);
 const initialPane = [...document.querySelectorAll('[data-panel]')].find(button => `#${button.dataset.panel}` === location.hash);

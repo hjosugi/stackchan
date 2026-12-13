@@ -23,15 +23,25 @@ void noteActivity() {
   sleepRequested = false;
   autonomyPaused = true;
 }
-// 0.7.5 で「呼ばれた後の会話」を足したので、保存の名前を変えた。古い behavior_v1 は次のように読む。
-// 0.7.3 まで: 14バイト。前の7項目として読み、足した項目は既定値で補う。
-// 0.7.4: 18バイト。同じ並びで読み、呼ばれた後の時間を選べる分に合わせる。
-constexpr const char* kBehaviorKey = "behavior_v2";
+// 項目を足すたびに保存の名前を変える。古い保存は次のように読み、足した項目は既定値で補う。
+// 0.7.5 の behavior_v2: 18バイト。センサーの動作は既定値（0.7.6 から）。
+// 0.7.3 までの behavior_v1: 14バイト。前の7項目として読む。
+// 0.7.4 の behavior_v1: 18バイト。同じ並びで読み、呼ばれた後の時間を選べる分に合わせる。
+constexpr const char* kBehaviorKey = "behavior_v3";
+// 導入していない機能を使う動作は、近い動作に置き換える。
+uint16_t installedSensorAction(uint16_t action) {
+  if (action == scv_sensor::Listen && !scv_features::has(scv_features::Microphone)) return scv_sensor::Wake;
+  if (action == scv_sensor::Speak && !scv_features::has(scv_features::AiChat)) return scv_sensor::Happy;
+  return action;
+}
 void loadBehavior() {
   scv_behavior::Settings value;
   bool save = false;
   if (prefs.getBytesLength(kBehaviorKey) == sizeof(value)) {
     prefs.getBytes(kBehaviorKey, &value, sizeof(value));
+  } else if (prefs.getBytesLength("behavior_v2") == scv_behavior::kSettingsV2Bytes) {
+    prefs.getBytes("behavior_v2", &value, scv_behavior::kSettingsV2Bytes);
+    save = true;
   } else if (prefs.getBytesLength("behavior_v1") == scv_behavior::kSettingsV1Bytes) {
     prefs.getBytes("behavior_v1", &value, scv_behavior::kSettingsV1Bytes);
     save = true;
@@ -55,6 +65,7 @@ void loadBehavior() {
   if (!scv_features::has(scv_features::Memory) && value.historyMode == 2)
     value.historyMode = scv_features::has(scv_features::History) ? 1 : 0;
   if (!scv_features::has(scv_features::History) && value.historyMode == 1) value.historyMode = 0;
+  for (uint16_t& action : value.sensorActions) action = installedSensorAction(action);
   behaviorSettings = value;
   awakeBrightness = M5.Display.getBrightness();
   noteActivity();
@@ -62,6 +73,8 @@ void loadBehavior() {
   autonomyPaused = true;
 }
 bool updateBehavior(const scv_behavior::Settings& value) {
+  for (uint16_t action : value.sensorActions)
+    if (action != installedSensorAction(action)) return false;
   if (!scv_behavior::valid(value) || (value.voiceMode && !scv_features::has(scv_features::Microphone)) ||
       (scv_behavior::callListens(value.voiceMode) && !scv_features::has(scv_features::LiveVoice)) ||
       (value.autonomyMode && !scv_features::has(scv_features::Autonomy)) ||
@@ -87,6 +100,8 @@ void behaviorJson(JsonObject out) {
   out["autonomy_interval_s"] = s.autonomyInterval;
   out["follow_mode"] = s.followMode;
   out["follow_minutes"] = s.followMinutes;
+  JsonArray actions = out["sensor_actions"].to<JsonArray>();
+  for (uint16_t action : s.sensorActions) actions.add(action);
   out["autonomy_paused"] = autonomyPaused.load();
   out["asleep"] = asleep.load();
   out["revision"] = behaviorRevision;

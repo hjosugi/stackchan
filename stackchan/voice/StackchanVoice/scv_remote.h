@@ -169,6 +169,18 @@ String remoteRequest(const char *body, size_t size) {
         s.followMode = input["follow_mode"].as<uint16_t>();
       if (!input["follow_minutes"].isNull())
         s.followMinutes = input["follow_minutes"].as<uint16_t>();
+      // センサーの動作（0.7.6 から）。送られなければ今の値を保つ。
+      if (!input["sensor_actions"].isNull()) {
+        JsonArrayConst actions = input["sensor_actions"].as<JsonArrayConst>();
+        if (actions.isNull() || actions.size() != scv_sensor::kEventCount)
+          error = "invalid_behavior";
+        else
+          for (size_t i = 0; i < scv_sensor::kEventCount; ++i) {
+            if (!actions[i].is<uint16_t>())
+              error = "invalid_behavior";
+            s.sensorActions[i] = actions[i].as<uint16_t>();
+          }
+      }
       const char *names[] = {"sleep_after_s", "dim_percent",
                              "history_mode",  "voice_mode",
                              "autonomy_mode", "autonomy_interval_s"};
@@ -186,6 +198,14 @@ String remoteRequest(const char *body, size_t size) {
       s.autonomyInterval = input["autonomy_interval_s"].as<uint16_t>();
       if (!error && !updateBehavior(s))
         error = "invalid_behavior";
+    } else if (op == "sensor_test") {
+      // 管理画面の「試す」。本体のメニュー中は動かさない。
+      if (inMenu)
+        error = "menu_open";
+      else if (!queueSensorTest(input["event"].as<const char *>()))
+        error = "invalid_sensor_event";
+    } else if (op == "sensors") {
+      // Read only.
     } else if (op == "sleep") {
       autonomyPaused = true;
       sleepRequested = true;
@@ -346,6 +366,8 @@ String remoteRequest(const char *body, size_t size) {
         memoryJson(output.as<JsonObject>(), input["index"] | 0u);
       else if (op == "device_update" || op == "device_update_ack")
         pluginRequestJson(output.as<JsonObject>());
+      else if (op == "sensors" || op == "sensor_test")
+        sensorsJson(output.as<JsonObject>());
       else if (behaviorOperation)
         behaviorJson(output.as<JsonObject>());
       else if (screenOperation) {

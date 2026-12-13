@@ -105,6 +105,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  let behavior={sleep_enabled:true,sleep_after_s:180,dim_percent:10,history_mode:2,voice_mode:0,autonomy_mode:0,autonomy_interval_s:60,save_state:'saved',asleep:false,autonomy_paused:true};
  let memories=[{entry_id:1,text:'画面検証用の記憶',kind:'preference',manual:false,updated:1796210000,mentions:1,strength:80,importance:40}], memoryPosts=0, organizeMode=0;
  let display={font_size:12,bubble_width:160,scroll_speed:38,save_state:'saved'};
+ let sensors={head_ready:true,imu_ready:true,light_ready:false,head:[0,2,0],accel_g:1.01,proximity:0,lux:0,last_event:'',last_action:0,last_event_age_ms:0,event_counts:[0,0,0,0,0,0,0]};
  const catalog=require('node:fs').readFileSync('stackchan/voice/plugins.json','utf8');
  const plugins={catalog:JSON.parse(catalog),selected:JSON.parse(catalog).filter(p=>p.default!==false).map(p=>p.id),installed:JSON.parse(catalog).filter(p=>p.bit<9).map(p=>p.id)};
  await page.addInitScript(()=>{
@@ -159,6 +160,10 @@ async function checkAppearanceAndVideo(browser, mockApi) {
    else if(path==='/api/command'){
      const command=request.postDataJSON(); commands.push(command);
      if(['sleep','wake','autonomy_resume','autonomy_pause'].includes(command.op)) {behavior.asleep=command.op==='sleep';await route.fulfill({json:behavior});return;}
+     if(command.op==='sensors'||command.op==='sensor_test'){
+       if(command.op==='sensor_test')sensors={...sensors,last_event:command.event,last_action:behavior.sensor_actions[0],last_event_age_ms:0};
+       await route.fulfill({json:sensors});return;
+     }
      if(command.op==='stop' && holdStop){holdStop=false;heldStop=route;return;}
      if(command.op==='move'||command.op==='home') status={...status,active:true,reason:'moving'};
      if(command.op==='stop') status={...status,active:false,reason:'stopped'};
@@ -225,6 +230,19 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
  if(behavior.voice_mode!==3 || behavior.follow_mode!==1 || behavior.follow_minutes!==5)throw Error('Follow settings');
+ // 0.7.5 までの本体はセンサーの動作を返さない。更新を促し、選べない。
+ if(!await page.locator('#sensor-save').isDisabled())throw Error('Sensor actions enabled on old firmware');
+ behavior={...behavior,sensor_actions:[1,3,3,4,2,0,0]};
+ await page.waitForFunction(()=>!document.querySelector('#sensor-fields').disabled && document.querySelector('#sensor-action-0').value==='1');
+ await page.waitForFunction(()=>document.querySelector('#sensor-head').textContent.includes('中 2') && document.querySelector('#sensor-light').textContent.includes('見つかりません'));
+ await page.selectOption('#sensor-action-2','5');
+ if(!await page.locator('[data-sensor-test=head_tap]').isDisabled())throw Error('Sensor test allowed with unsaved actions');
+ await page.click('#sensor-save');
+ await page.waitForFunction(()=>document.querySelector('#sensor-state').textContent==='本体に保存済み。');
+ if(behavior.sensor_actions.join()!=='1,3,5,4,2,0,0' || behavior.history_mode!==0 || behavior.voice_mode!==3 || behavior.follow_minutes!==5)throw Error('Sensor actions: '+JSON.stringify(behavior));
+ await page.click('[data-sensor-test=head_tap]');
+ await page.waitForFunction(()=>document.querySelector('#sensor-last').textContent.startsWith('頭をタッチ → 起きて聞く'));
+ if(!commands.some(c=>c.op==='sensor_test' && c.event==='head_tap'))throw Error('Sensor test command');
  status={...status};delete status.plugins_mask;behavior={...behavior,voice_mode:0};
  await page.waitForFunction(()=>document.querySelector('#voice-mode').value==='0');
  await page.waitForFunction(()=>document.querySelector('#memory-list').textContent.includes('画面検証用'));

@@ -42,9 +42,19 @@ class ValidationTests(unittest.TestCase):
         for key, value in [('sleep_enabled', 1), ('sleep_after_s', 0), ('dim_percent', 100), ('history_mode', 3),
                            ('voice_mode', True), ('voice_mode', 4), ('autonomy_mode', -1), ('autonomy_interval_s', 1),
                            ('follow_mode', 3), ('follow_mode', True), ('follow_minutes', 0), ('follow_minutes', 60),
-                           ('follow_minutes', '3')]:
+                           ('follow_minutes', '3'), ('sensor_actions', [1, 3, 3, 4, 2, 0]),
+                           ('sensor_actions', [1, 3, 3, 4, 2, 0, 7]), ('sensor_actions', [1, 3, 3, 4, 2, 0, True]),
+                           ('sensor_actions', '1334200')]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 control.validate_command(valid | {key: value})
+        sensors = valid | {'sensor_actions': [1, 3, 3, 4, 2, 5, 6]}
+        self.assertEqual(control.validate_command(sensors), sensors)
+        self.assertEqual(control.validate_command({'op': 'sensor_test', 'event': 'head_tap'}),
+                         {'op': 'sensor_test', 'event': 'head_tap'})
+        self.assertEqual(control.validate_command({'op': 'sensors'}), {'op': 'sensors'})
+        for event in (None, 'head', 0):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                control.validate_command({'op': 'sensor_test', 'event': event})
         self.assertEqual(control.validate_command({'op': 'usage', 'from': 20240229, 'to': 20240301})['from'], 20240229)
         for values in [{'from': 20260229}, {'from': True}, {'from': 20261301}, {'from': 20261202, 'to': 20261101}]:
             with self.subTest(values=values), self.assertRaises(ValueError):
@@ -59,6 +69,14 @@ class ValidationTests(unittest.TestCase):
             binary = Path(directory) / 'behavior-policy-test'
             subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
                             str(BASE / 'tests/behavior_policy_test.cpp'), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
+    @unittest.skipUnless(shutil.which('g++'), 'C++ compiler unavailable')
+    def test_head_touch_shake_hand_and_room_light_events(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'sensor-policy-test'
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                            str(BASE / 'tests/sensor_policy_test.cpp'), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True, timeout=10)
 
     @unittest.skipUnless(shutil.which('g++'), 'C++ compiler unavailable')

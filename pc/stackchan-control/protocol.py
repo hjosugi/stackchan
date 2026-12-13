@@ -34,6 +34,9 @@ def validate_config(data):
 
 
 MEMORY_CAPACITY = 8192  # AKFW 0.6: fixed slots in the device's memory area
+# 本体の scv_sensor_policy.h と同じ順番。
+SENSOR_EVENTS = ('head_tap', 'head_stroke', 'head_hold', 'shake', 'hand_over', 'room_dark', 'room_bright')
+SENSOR_ACTIONS = ('none', 'listen', 'wake', 'happy', 'surprise', 'sleep', 'speak')
 
 
 def validate_command(data):
@@ -42,7 +45,7 @@ def validate_command(data):
     op = data.get("op")
     if op not in ("move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "screen_settings", "screen_config",
                   'assistant_settings', 'assistant_config', 'hardware', 'usage', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize', 'memory_summary',
-                  'memory_config', 'brain'):
+                  'memory_config', 'brain', 'sensors', 'sensor_test'):
         raise ValueError("未対応の操作です。")
     result = {"op": op}
     if op == 'assistant_config':
@@ -65,6 +68,17 @@ def validate_command(data):
             if type(data[name]) is not int or data[name] not in allowed:
                 raise ValueError('動作設定は画面の選択肢から選んでください。')
             result[name] = data[name]
+        # センサーの動作（0.7.6 の本体から）。SENSOR_EVENTS の順に動作の番号。
+        if 'sensor_actions' in data:
+            actions = data['sensor_actions']
+            if (not isinstance(actions, list) or len(actions) != len(SENSOR_EVENTS)
+                    or any(type(action) is not int or not 0 <= action < len(SENSOR_ACTIONS) for action in actions)):
+                raise ValueError('センサーの動作は画面の選択肢から選んでください。')
+            result['sensor_actions'] = list(actions)
+    if op == 'sensor_test':
+        if data.get('event') not in SENSOR_EVENTS:
+            raise ValueError('試すセンサーを選んでください。')
+        result['event'] = data['event']
     if op == 'usage':
         for name in ('from', 'to'):
             value = data.get(name, 0)
