@@ -205,6 +205,13 @@ int main() {
   assert(!actionAllowed(1499, 0, true, Happy) && actionAllowed(1500, 0, true, Happy));
   assert(!actionAllowed(14999, 0, true, Speak) && actionAllowed(15000, 0, true, Speak));
   assert(actionAllowed(1000, UINT32_MAX - 500, true, Happy));
+
+  // 言う言葉: 前回と同じ行は続けない。初めて（last = -1）はそのまま。範囲外の乱数も行の中に収める。
+  assert(nextLine(5, -1, 3) == 3 && nextLine(5, 2, 4) == 4);
+  assert(nextLine(5, 3, 3) == 4 && nextLine(5, 4, 4) == 0);
+  assert(nextLine(1, 0, 0) == 0 && nextLine(5, -1, 7) == 2 && nextLine(0, -1, 0) == 0);
+  for (int last = 0; last < 5; ++last)
+    for (int roll = 0; roll < 5; ++roll) assert(nextLine(5, last, roll) != last);
   for (int i = 0; i < kEventCount; ++i) assert(strlen(kEventKeys[i]) && strlen(kEventLabels[i]) && strlen(kEventPrompts[i]));
   for (int i = 0; i < kActionCount; ++i) assert(strlen(kActionLabels[i]));
 }

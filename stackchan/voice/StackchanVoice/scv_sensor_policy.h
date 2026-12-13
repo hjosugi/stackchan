@@ -26,6 +26,12 @@ constexpr uint32_t kActionGapMs = 1500, kSpeakGapMs = 15000;
 inline bool actionAllowed(uint32_t now, uint32_t last, bool everRan, uint16_t action) {
   return !everRan || now - last >= (action == Speak ? kSpeakGapMs : kActionGapMs);
 }
+// 動作で言う言葉を count 通りから選ぶ。roll は 0〜count-1 の乱数。前回（last）と同じなら次の行にする。
+inline int nextLine(int count, int last, int roll) {
+  if (count <= 0) return 0;
+  roll = ((roll % count) + count) % count;
+  return count > 1 && roll == last ? (roll + 1) % count : roll;
+}
 
 // ---- 頭のタッチ（前・中・後ろの3か所） ------------------------------------------
 // タッチ: 離したとき。長くさわる: 押さえて kHoldMs たったとき。なでる: 前と後ろの端を、真ん中を

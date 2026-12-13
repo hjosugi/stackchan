@@ -8,6 +8,16 @@ namespace {
 // 選んだ動作をする。動作した時刻は loop だけが持つ。
 uint32_t sensorActedAt[scv_sensor::kEventCount] = {};
 bool sensorActed[scv_sensor::kEventCount] = {};
+// 同じ動作をした時刻（起きたことをまたいで）。頭をさわろうとした手が顔の前を通ると、手かざしと頭の
+// タッチが続けて起きる。どちらも「起きる」なら、最初の1回だけ答える。
+uint32_t sensorActionAt[scv_sensor::kActionCount] = {};
+bool sensorActionRan[scv_sensor::kActionCount] = {};
+
+// 前回と違う1行を選ぶ。last は動作ごとに持つ。
+const char* sensorLine(const char* const* lines, int count, int& last) {
+  last = scv_sensor::nextLine(count, last, random(count));
+  return lines[last];
+}
 
 // 「ことばで返す」: 起きたことを LLM に伝えて、ひとことで反応する。
 void sensorSpeak(int event) {
@@ -38,21 +48,25 @@ void sensorListen() {
   }
 }
 
-// 「起きる」: 眠っていれば起こして、起きていれば振り向く。
+// 「起きる」: 眠っていれば「おはよう」と起きて、起きていれば「なに？」と振り向く。それぞれ5通り。
 void sensorWake(bool wasAsleep) {
+  static const char* const kMorning[] = {"おはよう！", "ふあぁ…おはよう", "おきたよ！", "んん…よんだ？", "あ、おはよう！"};
+  static const char* const kAwake[] = {"なに？", "ん？", "どうしたの？", "よんだ？", "はーい！"};
+  static int lastMorning = -1, lastAwake = -1;
   if (wasAsleep) {
     moodHappy();
-    say("おはよう！", 3000);
+    say(sensorLine(kMorning, 5, lastMorning), 3000);
   } else {
     moodListening();
-    say("ん？", 2000);
+    say(sensorLine(kAwake, 5, lastAwake), 2500);
   }
 }
 
 void sensorHappy() {
   static const char* const kLines[] = {"えへへ", "うれしいな", "ふふっ"};
+  static int last = -1;
   moodHappy();
-  say(kLines[random(3)], 3000);
+  say(sensorLine(kLines, 3, last), 3000);
   nod(2);
 }
 
@@ -98,13 +112,21 @@ void sensorAct(int event, uint16_t action) {
   }
 }
 
-// 動作の間を守って sensorAct を呼ぶ。試すときは間を空けずに動かす。
+// 動作の間を守って sensorAct を呼ぶ。同じ起きたことでも、別の起きたことの同じ動作でも、間を空ける。
+// 試すときは間を空けずに動かす。
 void sensorRun(int event, bool tested) {
+  using namespace scv_sensor;
   const uint16_t action = behaviorSnapshot().sensorActions[event];
   const uint32_t now = millis();
-  if (!tested && !scv_sensor::actionAllowed(now, sensorActedAt[event], sensorActed[event], action)) return;
+  const bool repeated = action != None && action < kActionCount &&
+                        !actionAllowed(now, sensorActionAt[action], sensorActionRan[action], action);
+  if (!tested && (repeated || !actionAllowed(now, sensorActedAt[event], sensorActed[event], action))) return;
   sensorActedAt[event] = now;
   sensorActed[event] = true;
+  if (action < kActionCount) {
+    sensorActionAt[action] = now;
+    sensorActionRan[action] = true;
+  }
   sensorAct(event, action);
 }
 

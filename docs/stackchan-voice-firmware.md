@@ -94,13 +94,13 @@ Each sensor event runs one action. Set them on the device (長押し → 会話 
 | --- | --- |
 | なにもしない | Nothing |
 | 起きて聞く | Wakes and records speech, like a screen tap. Needs voice input |
-| 起きる | Wakes with 「おはよう！」. If awake, looks up with 「ん？」 |
+| 起きる | Wakes with 「おはよう！」 or a similar line. If awake, looks up with 「なに？」 or a similar line. Five lines each, never the same one twice in a row |
 | よろこぶ | Happy face and a nod |
 | おどろく | Surprised face, 「わっ！」 |
 | 眠る | Goes to sleep |
 | ことばで返す | The LLM replies to the event in one line. Needs AI chat |
 
-- The same event acts at most once every 1.5 s; ことばで返す at most once every 15 s.
+- The same event acts at most once every 1.5 s; ことばで返す at most once every 15 s. The same action from a different event waits as long too, so a hand that passes the face on its way to the head gets one answer.
 - Events are ignored while the device menu is open.
 - Touch, shake and hand events that waited more than 5 s behind other work are dropped. Light events and 試す are kept.
 - Lux is measured through the front window, so room light reads only a few lux.

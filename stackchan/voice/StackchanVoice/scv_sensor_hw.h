@@ -42,7 +42,9 @@ class LightSensor : public m5::I2C_Device {
   }
 };
 
-Si12T headSensor(SI12T_Type_High, SI12T_Sensitivity_Level_4);  // StackChan-BSP と同じ感度
+// 感度は StackChan 量産ファームウェア（1.4.3 の hal_head_touch.cpp）と同じ Low・3（0x33、値が小さいほど敏感）。
+// StackChan-BSP の例の High・4（0xCC）では、頭のカバーごしに触れても反応しなかった。
+Si12T headSensor(SI12T_Type_Low, SI12T_Sensitivity_Level_3);
 LightSensor lightSensor;
 bool headReady = false, imuReady = false, lightReady = false;
 constexpr uint32_t kHeadPollMs = 20, kImuPollMs = 20, kLightPollMs = 100;
