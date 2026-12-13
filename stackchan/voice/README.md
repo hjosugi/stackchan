@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-Source of AKFW 0.7.7 for the M5Stack StackChan K151 (CoreS3). How to use it: [AKFW firmware](../../docs/stackchan-voice-firmware.md).
+Source of AKFW 0.7.8 for the M5Stack StackChan K151 (CoreS3). How to use it: [AKFW firmware](../../docs/stackchan-voice-firmware.md).
 
 ```sh
 task setup:stackchan       # writes .env (Wi-Fi, LLM, speech recognition, keys)

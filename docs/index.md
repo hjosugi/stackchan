@@ -2,7 +2,7 @@
 
 [日本語](ja/index.md)
 
-AKFW 0.7.7 is firmware for the M5Stack StackChan K151, with a PC admin page and a safe write procedure.
+AKFW 0.7.8 is firmware for the M5Stack StackChan K151, with a PC admin page and a safe write procedure.
 
 | Document | Covers |
 | --- | --- |
