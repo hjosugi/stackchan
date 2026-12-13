@@ -252,7 +252,7 @@ function addMessage(speaker, text) {
   label.textContent = speaker; body.textContent = text;
   entry.append(label, body);
   if (speaker === 'Stackchan' && hasPlugin(plugin.microphone) && window.speechSynthesis) {
-    const button = document.createElement('button'); button.className = 'pure-button'; button.type = 'button'; button.textContent = 'この返事を読み上げる';
+    const button = document.createElement('button'); button.className = 'secondary'; button.type = 'button'; button.textContent = 'この返事を読み上げる';
     button.addEventListener('click', () => readAnswer(text, true)); entry.append(button);
   }
   $('conversation').append(entry);

@@ -93,7 +93,7 @@
       }
       for (const action of item.actions) {
         const button = document.createElement('button'); button.type = 'button';
-        button.className = 'pure-button';
+        button.className = 'secondary';
         button.textContent = action.label; button.disabled = packageBusy || !result.local_operator;
         button.addEventListener('click', () => runPackage(item.id, action.id)); actions.append(button);
       }

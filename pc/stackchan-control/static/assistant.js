@@ -39,7 +39,7 @@
       for (const name of data.names) {
         const item = document.createElement('li'), button = document.createElement('button');
         item.append(document.createTextNode(name + '　'));
-        button.className = 'pure-button'; button.type = 'button'; button.textContent = '登録を削除';
+        button.className = 'secondary'; button.type = 'button'; button.textContent = '登録を削除';
         button.setAttribute('aria-label', name + 'の登録を削除');
         button.onclick = () => { if (confirm(name + 'の顔と呼び名の登録を削除しますか？')) change('delete', name); };
         item.append(button); $('people-list').append(item);

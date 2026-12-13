@@ -132,7 +132,7 @@
       const row = document.createElement('div'), name = document.createElement('label'), select = document.createElement('select'), test = document.createElement('button');
       name.htmlFor = select.id = `sensor-action-${index}`; name.textContent = label;
       for (const [value, text] of sensorActionLabels.entries()) select.add(new Option(text, value));
-      test.type = 'button'; test.className = 'pure-button'; test.textContent = '試す'; test.dataset.sensorTest = key;
+      test.type = 'button'; test.className = 'secondary'; test.textContent = '試す'; test.dataset.sensorTest = key;
       test.setAttribute('aria-label', `${label}を試す`);
       row.append(name, select, test); $('sensor-list').append(row);
     }
@@ -315,7 +315,7 @@
           text.textContent = entry.text; note.className = 'hint'; note.textContent = memoryNote(entry);
           // 削除は2回押して確定する。1回目で確認の文言に変える。
           let confirming = false;
-          remove.className = 'pure-button'; remove.type = 'button'; remove.textContent = '削除を選ぶ';
+          remove.className = 'secondary'; remove.type = 'button'; remove.textContent = '削除を選ぶ';
           remove.addEventListener('click', () => {
             if (!confirming) { confirming = true; remove.textContent = 'この記憶を削除する'; return; }
             changeMemory({action: 'delete', entry_id: entry.entry_id});
