@@ -1,54 +1,41 @@
-# 復旧とUSBトラブル対応
+# Recovery
 
-## まず切り分ける
+[日本語](ja/recovery.md)
 
-USB列挙の失敗とファームウェア故障を混同しません。`error -71`やHubの再接続が見える場合は次の順で確認します。
+## USB problems first
 
-1. データ通信対応USB-Cケーブルの差し直し・交換。
-2. PCへ直結し、外付けHubや延長を外す。
-3. 別のPC側USBポートを試す。
-4. `task device:detect`でHubとESP32-S3が継続して見えるか確認する。
-5. 安定後にだけポート権限、ブートローダー、Flashを調べる。
+Do not mistake a USB enumeration failure for broken firmware. If you see `error -71` or repeated reconnects:
 
-## Download Mode
+1. Reseat or replace the USB-C data cable.
+2. Connect directly to the PC, without a hub or extension.
+3. Try another USB port on the PC.
+4. Run `task device:detect` until the same device shows up steadily.
 
-[M5Stack公式StackChan文書](https://docs.m5stack.com/en/StackChan/)に従い、Resetボタンを内部の緑LEDが点灯するまで長押しして離すとダウンロードモードへ入ります。目安は約3秒です。
+## Download mode
 
-これは本体をリセットします。頭部と台座の周囲を空け、通常起動へ戻ったときのサーボ動作に備えてから行います。モーター部を手で無理に回してはいけません。Y軸の推奨範囲は5〜85度です。
+Hold the Reset button on the bottom until the green LED lights (about 3 s), then release ([M5Stack StackChan docs](https://docs.m5stack.com/en/StackChan/)). This resets the device; keep the head clear.
 
-## 全Flashバックアップからの復旧
+## Restore a full-flash backup
 
-バックアップ作成時と同じ実機を接続し、一時ACLを付けます。
+Connect the same device the backup came from.
 
-```bash
+```sh
 task device:detect
-./scripts/grant-port-access.sh
-./scripts/restore-flash.sh --allow-flash \
-  .local/backups/stackchan/<UTC時刻>/flash-16777216.bin
+task device:grant
+./scripts/restore-flash.sh --allow-flash .local/backups/stackchan/<UTC time>/flash-16777216.bin
 ```
 
-復旧スクリプトは次を確認してから全Flashを書き戻します。
+The script checks that the USB serial, VID:PID and port match `.env`, that the file is under `.local/backups/`, that its SHA-256 matches, and that its size equals the flash size. Do not unplug during the write.
 
-- `.env`で固定したUSBシリアル、VID:PID、ポートが現在の実機と一致する。
-- バックアップがリポジトリ内の`.local/backups/`にある。
-- 保存済みSHA-256が一致する。
-- ファイルサイズが選択製品のFlash容量と一致する。
+## No backup
 
-書込み中はUSBと電源を抜かないでください。復旧後の再起動では手を離し、可動域外から確認します。
+If the flash has not been overwritten yet, make a backup first. Otherwise restore the official firmware with M5Burner:
 
-## バックアップがない場合
+1. Get M5Burner from the [M5Stack StackChan docs](https://docs.m5stack.com/en/StackChan/).
+2. Connect the base's USB-C with a data cable and enter download mode.
+3. Search `StackChan` with `Only Official` on, `Download` the image, check the port, then `Burn`.
+4. Press Reset and check the screen, servos, audio and Wi-Fi.
 
-Flashを消去・上書きする前なら、何もせずバックアップを優先します。既に工場版を失い、バックアップもない場合は次の公式経路を使います。
+## Secure Boot or Flash Encryption
 
-1. [M5Stack公式StackChan文書](https://docs.m5stack.com/en/StackChan/)からM5Burnerを入手する。
-2. 台座側USB-Cをデータ対応ケーブルで接続する。
-3. Resetを緑LED点灯まで長押しし、ダウンロードモードへ入る。
-4. M5Burnerで`StackChan`を検索し、`Only Official`を有効にする。
-5. 公式イメージを`Download`してから、対象ポートを確認して`Burn`する。
-6. 完了後にResetを押し、画面、サーボ、音声、Wi-Fiを確認する。
-
-公開StackChanソースは配布済み版より遅れる場合があるため、公式M5Burnerイメージと同一とはみなしません。
-
-## セキュリティ機能が有効な場合
-
-Secure BootやFlash Encryptionが有効なら、読出せたrawイメージを一般的な復旧用バックアップとみなせません。このリポジトリのバックアップスクリプトは検出時に中止します。eFuse設定を変更したり、保護を解除しようとしてはいけません。
+If either is on, a raw image is not a usable backup and the scripts abort. Do not change eFuses.

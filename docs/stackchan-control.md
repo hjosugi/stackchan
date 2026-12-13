@@ -1,470 +1,170 @@
-# StackChanAKFM 管理画面の使い方
+# Admin page
 
-PCまたはスマートフォンのブラウザーから、Stackchanと会話し、顔・カメラを見ながら首を操作します。
-サーバーはStackchanの近くにあるPCで動かします。iPhoneにサーバーを立てたり、専用アプリをApp Storeへ公開したりする必要はありません。
+[日本語](ja/stackchan-control.md)
 
-対応する本体ファームは[AKFW](stackchan-voice-firmware.md)です。
-公式版・コミュニティ版は通信方式が異なるため、この管理画面へは接続できません。
-0.3.0の初期構成は音声OFFです。テキスト会話・顔・カメラ・首の操作を使い、必要になってからランチャーで音声機能を追加します。
+StackChanAKFM is the admin page for [AKFW](stackchan-voice-firmware.md). It runs on a PC near the StackChan and talks to the device over Wi-Fi or Bluetooth. Open it in a PC or phone browser. The UI is in Japanese; labels below are quoted as shown.
 
-## PCで起動する
+## Start
 
-本体へ対応ファームを書き込んだリポジトリ環境で実行します。Python 3.11以上と`uv`が必要です。
+Needs Python 3.11 or later and `uv`, in the repository where the firmware was built.
 
-```bash
-task stackchan:control
+```sh
+task stackchan:control             # http://127.0.0.1:8781
 ```
 
-[PCの管理画面](http://127.0.0.1:8781)を開きます。
-依存ライブラリは`uv.lock`の固定値で導入されます。停止は起動したターミナルで`Ctrl+C`です。
-USBは書き込み時に使用します。操作時はWi-FiまたはBluetoothで通信します。
+Dependencies come from `uv.lock`. To add it to the Linux app list and run it as a systemd user service:
 
-## 画面の切り替え
-
-| 場所 | 操作 | 表示 |
-| --- | --- | --- |
-| 映像欄 | 顔を見る | 本体ディスプレイへ描画した顔・吹き出し |
-| 映像欄 | カメラを見る | Stackchanから見える映像 |
-| 映像欄 | 映像を止める／再開する | 画像取得を停止・再開 |
-| 会話 | テキスト・音声入力、送信 | 自分とStackchanの会話 |
-| 操作 | ジョイスティック・ボタン | 首の操作と角度 |
-| 情報 | 電池・SD・期間の切り替え | 本体の実測値と期間別使用量 |
-| 設定 | Wi-Fi / Bluetooth | 本体への通信方法と接続先 |
-| ランチャー | アプリ・ファームの更新 | 版、更新状態、更新ログ |
-
-PCでは映像と会話を横に並べ、スマートフォンでは縦に並べます。
-会話を開いたまま、顔とカメラを切り替えられます。操作・設定に切り替えても映像欄は残ります。
-映像が取得できない場合は理由を表示し、古い映像を現在の映像として表示し続けないようにしています。
-
-「設定 → 管理画面の表示」で、このブラウザーの文字サイズを変更できます。本体の文字は「本体の吹き出し」で変更します。
-
-## 本体へ接続する
-
-### Wi-Fi
-
-1. 本体を設定済みのWi-Fiへ接続する。
-2. 管理画面の「設定」で「Wi-Fi」を選ぶ。
-3. 本体のLAN IPv4アドレスを入力する。名前解決が使える環境では`stackchan-voice.local`も指定できる。
-4. 「接続・切り替え」を押し、接続中の表示を確認する。
-
-IPアドレスは本体の起動ログ、ルーターの接続機器一覧、またはBluetooth接続で取得できます。
-`.local`名で接続できない場合はIPアドレスを直接指定してください。
-
-### Bluetooth
-
-1. サーバーを動かすPCのBluetoothを有効にする。
-2. 「設定」で「Bluetooth」を選び、「近くのStackchanを検索」を押す。
-3. `Stackchan Remote`を選び、「接続・切り替え」を押す。
-
-Bluetoothの接続元はPCです。iPhoneのブラウザーが本体と直接BLE接続する必要はありません。
-機器が複数見つかった場合は識別表示を確認して選びます。LinuxではBlueZと、そのユーザーから利用できるBluetoothアダプターが必要です。
-
-通信の切り替え時は旧接続で停止してから新接続を試します。成功した設定のみ
-`.local/stackchan-control/config.json`へ保存します。会話の返事を待つ間は切り替えを無効にします。
-
-顔・カメラの映像はWi-Fiで送ります。Bluetooth選択時も、本体のWi-Fi IPを取得できれば映像を併用します。
-Wi-Fiが届かない状態でBluetoothだけを使う場合、首の操作はできますが映像は受信できません。
-LLMへの問い合わせにも本体のWi-Fiが必要です。
-
-## テキストで会話する
-
-1. 「会話」を開く。
-2. 話しかける言葉を80文字以内で入力する。
-3. 「送信する」を押す。
-4. Stackchanの返事が、本体の吹き出しと管理画面に表示される。
-
-「今日の使用量」「バッテリーの残量」「SDの空き容量」「本体情報」「使えるプラグイン」を尋ねると、外部のLLMを呼ばずに実測値・導入構成から答えます。数字を推測するAIの回答にはしません。
-案内や本体情報の吹き出しは10秒で消えて通常の顔へ戻ります。通常のAIの返事は30秒表示します。
-使用量は返事の下に常時表示せず、「情報」画面で確認します。
-「会話を新しくする」は直近の会話文脈と画面の履歴を消します。記憶とSDの会話ログは別です。
-
-本体の設定メニューが開いている間は会話が待機します。「とじる」で顔へ戻してください。
-現在のファームではメニューが開いていることを管理画面にも表示し、新しい会話の送信を無効にします。
-
-## 音声で会話する
-
-音声入力と読み上げは初期構成で無効です。使うときは「ランチャー」で「タップして音声入力」を選び、「USBで本体に書き込む」を押します。
-声で呼んで話しかける場合は「ライブ音声会話」も追加し、「設定」の「本体の音声入力」で聞き始めるきっかけを選びます。
-
-| 本体の音声入力 | 聞き始めるきっかけ |
-| --- | --- |
-| タップで聞く | 画面をタップしたとき |
-| 呼びかけで聞く | 本体の呼び名（「スタックチャン」など）か「ハイ、スタックチャン」と呼んだとき。タップでは聞かない |
-| タップと呼びかけで聞く | どちらでも |
-
-「ハイ、スタックチャン」は、esp-sr の WakeNet9 が本体の中で聞き取ります。呼ばれると顔が聞く姿勢になり、続けて話した言葉を音声認識へ送ります。呼び名だけで呼べるように、本体は同じマイクの音から話し声を切り出し、話し終わるたびに音声認識へ送ります。文字起こしの先頭が呼び名なら（前に「ハイ」「ねえ」などがあってもよい）、続く言葉に答えます。呼び名で始まらない声には答えませんが、音声認識のサービスには届きます。物を置く音のような0.2秒未満の音は送りません。話し終わりの無音は0.3秒だけ残して送ります。同時に話して聞く双方向ストリーミングや、本体からの音声出力には対応していません。
-
-呼ばれた後（タップで話した後も）に名前を省けるかは、「設定 → 眠り方・会話のモード」の「呼ばれた後の会話」で選びます。本体では長押しで設定を開き、「会話 → 呼ばれた後の会話・自律動作へ」で変えられます。
-
-| 呼ばれた後の会話 | 名前なしで答える間 |
-| --- | --- |
-| 毎回名前で呼ぶ | なし。毎回、呼び名から話しかけます |
-| 応答継続（初期値） | 返事の後、待つ時間（1・3・5・10分。初期値3分）以内に話したとき。呼ばれてから60分たつと、また名前が要ります |
-| 絶対応答継続 | 呼ばれた後はずっと。音声入力を呼びかけなしにするか、再起動すると戻ります |
-
-名前なしで答える間は、テレビや周りの会話も含めて、聞き取れた話し声すべてに答えます。そのぶん会話のサービスへ送る回数が増えます。
-
-本体が返事を取りにインターネットとやり取りしている間は、呼びかけを聞きません。本体の内部メモリーが足りないため、その間は呼びかけのモデルを手放します。やり取りが終わると読み直し、2秒ほどで再び聞き始めます。
-
-### 画面のマイクボタン
-
-「音声で入力」を押し、マイクを許可して話します。認識された文章を確認し、「送信する」を押します。
-日本語のWeb Speech APIを使います。利用可否はブラウザー・OS設定に依存します。
-SafariではSiriの音声認識機能を使用します。[WebKitの説明](https://webkit.org/blog/11648/new-webkit-features-in-safari-14-1/)
-
-PCの`localhost`はこの画面でマイク機能を有効にできます。
-スマートフォンで画面のマイクボタンを使う場合は、HTTPS接続と対応ブラウザーが必要です。
-HTTPのTailscale IPで開いた場合は、このボタンを無効にしてキーボードの音声入力を案内します。
-
-### iPhoneのキーボードのマイク
-
-入力欄をタップし、iPhoneのキーボードにある音声入力のマイクを使います。
-文章を確認して「送信する」を押します。この方法は管理画面のマイクボタンが使えない場合にも使えます。
-
-### 返事を読み上げる
-
-「返事をこの端末で読み上げる」にチェックすると、受信した返事をPC・スマートフォンの音声合成で読み上げます。
-自動再生できないブラウザーでは、返事の下の「この返事を読み上げる」を押します。
-停止は「読み上げを止める」です。音が出るのはブラウザーを開いている端末で、本体スピーカーではありません。
-
-## 話し相手の登録と本体の呼び名
-
-1. PCで初回に `python3 pc/stackchan-control/face_models.py` を実行します。公式の YuNet と SFace を取得し、SHA-256 を照合します。`task stackchan:control` で管理アプリを起動します。
-2. このPCの管理画面で「設定」→「話し相手の登録」を開きます。本人が本体カメラの近くで正面を向き、一人だけが映った状態で、敬称を除いた呼び名を入力して「今映っている顔を登録する」を押します。登録後はブラウザーを閉じても、PCの管理サーバーが動いていれば照合します。
-3. 登録した人が続けて映ると「話し相手」に名前が表示されます。不一致、複数人、候補が近い場合は名前を付けません。通信が途切れると本体は約4秒で名前を失効させます。誰がカメラの前にいるかを使うため、離れた場所の発話者を声で識別する機能とは異なります。
-4. 「本体の呼び名」に好きな名前を入力して保存します。呼び名は返事の中の名乗りに使います。「スタックチャン、おはよう」「スタックチャン、今何時？」のように、呼び名から話しかけます。呼び名を変えたときは新しい名前で呼びます（「ハイ、スタックチャン」は名前を変えても使えます）。時刻・日付には本体の時計を使います。タップで聞く設定なら、眠っている本体も1回のタップで起きて聞き始めます。
-
-登録した人が一人でもいれば、カメラで話し相手を照合します。照合を止めるには、全員の「登録を削除」を押します。削除すると、その人の特徴量と名前が消えます。顔画像はメモリ上で処理し、呼び名と128次元の特徴量だけをPCの `.local/stackchan-control/faces.json`（所有者のみ読み書き可）に保存します。特徴量は別撮りの顔とも比較できる個人データです。顔画像・特徴量をクラウドへ送らず、名前の差し込みも本体で行います。顔の特徴量は設定の共有やGitバックアップに含めないでください。
-
-PCを使わずに名前を呼ぶ場合は、RapidAPI の顔照合を有効にし、本体に「顔を覚えて、なまえ」と話すか、この画面の「会話」に同じ言葉を入力します。カメラ画像を RapidAPI へ送る点が、この画面での登録と異なります。手順は[ファームウェアの説明](stackchan-voice-firmware.md)の「PC なしで話し相手を名前で呼ぶ」を参照してください。
-
-呼びかけの聞き取りに使うモデルは、書き込み時に本体の model 領域へ送ります。モデルを読めない場合だけ、0.5 までと同じく発話を音声認識へ送り、文字起こしの先頭で呼び名を判定します。このとき呼びかけ以外の発話も送られます。返事は本体の吹き出しに表示され、管理画面で送った会話はブラウザーの読み上げも選べます。
-
-### PCのChatGPT（Codex）に頼む
-
-PCの管理アプリを起動し、PCの公式 Codex CLI に ChatGPT でログインしておきます。`codex login status` で確認できます。StackChan で「スタックちゃん、パソコン、今日の予定の立て方を教えて」と呼びかけるか、管理アプリの「会話」に「パソコン、3たす5は？」と入力してください。「パソコン」の後ろに読点か空白が必要です。「パソコンのおすすめは？」のように続けて話すと、ふつうの会話として扱います。通常の音声認識・通常のAI会話は設定済みのプロバイダーを使います。「パソコン、」で始めた依頼だけが PC の Codex の利用枠を使います。
-
-PCは依頼文、本体の電池残量、PCの日時を渡し、1回の依頼ごとに CLI を終了します。返事は本体の吹き出しに表示します。明示的に頼める操作は本体のスリープと復帰です。PC上で任意のコマンドを実行させる機能はありません。PCが停止している場合や利用枠に達した場合は本体に案内を表示します。サブスクのトークンを本体・設定リポジトリに移す操作は不要です。[公式の認証方法](https://developers.openai.com/codex/auth)・[非対話での実行](https://developers.openai.com/codex/noninteractive)
-
-## 本体のマイクを調整する
-
-「設定」の「本体のマイク」で値を選び、「マイク設定を保存する」を押します。
-Wi-Fi・Bluetoothのどちらでも設定できます。PCやiPhoneのマイクは端末側で調整してください。
-音声プラグインが未導入の場合、この設定は無効です。
-
-| 項目 | 範囲 | 標準値・使い方 |
-| --- | --- | --- |
-| 録音音量 | 50〜300%、25%刻み | 100%。小さな声を増幅する。上げすぎると音が割れる |
-| 声の検出感度 | 低い〜高いの5段階 | 標準。高くすると小さな声も拾うが、周囲の音にも反応する |
-| 話し終わりを待つ時間 | 0.5〜5秒、0.25秒刻み | 1秒。言葉の途中で録音が終わる場合は長くする |
-| 話し始めを待つ時間 | 1〜10秒、1秒刻み | 4秒。声が出るまで待ち、無音なら録音を終える |
-| 1回の録音上限 | 4〜20秒、1秒刻み | 8秒。話し始めを待つ時間は含めない |
-
-「標準値に戻す」は入力値を戻します。「マイク設定を保存する」で本体へ反映します。
-「本体の設定を読み直す」は編集中の値を本体の現在値へ戻します。
-本体側で変更した値も定期的に取得します。編集中の入力は自動で上書きしません。
-
-設定は本体のNVSへ保存し、再起動後も保持します。録音中の設定は固定し、変更は次の録音から使います。
-本体が録音・会話中の場合は「保存待ち」と表示し、処理が終わって保存されたことを確認してから電源を切ってください。
-設定の保存に失敗した場合はエラーを表示するので、再度保存してください。
-
-本体画面では700ms長押し → 上部の「マイク」で音量・感度を、「録音時間の設定へ」で3種類の時間を変更できます。
-項目をタップするたびに値が進み、最大値の次は最小値へ戻ります。変更ごとに保存し、「とじる」で顔へ戻ります。
-
-## 吹き出しと文字を調整する
-
-「設定」の「本体の吹き出し」で選び、「表示設定を保存する」を押します。
-
-| 項目 | 選択肢 | 標準値 |
-| --- | --- | --- |
-| 文字サイズ | 12・16・20・24px | 12px |
-| 吹き出しの幅 | 160・220・280px | 160px |
-| 文字が流れる速さ | ゆっくり・標準・速い | 標準 |
-
-本体では画面を700ms長押しし、上部の「表示」で同じ設定を変更します。
-設定は本体へ保存され、再起動後も残ります。長い返事は設定した幅の中で横へ流れます。
-管理画面の顔映像でも、変更後の吹き出しを確認できます。
-
-## 首を操作する
-
-「正面に戻す」は較正済みの左右0度・上下0度を目標にします。サーボの静止誤差を考慮し、読出し値が両軸とも目標から3度以内なら到達と判定します。
-
-「操作」を開き、ジョイスティックをドラッグするか方向ボタンを押し続けます。
-手を離すと停止します。キーボードでは矢印キー、停止はスペースキーです。
-入力欄で文章を書いている間や「会話」「設定」を開いている間は、矢印キーで首を動かしません。
-
-左右はStackchan自身から見た向きです。正面から向き合うと自分の左右と逆になります。
-「正面に戻す」は左右0度・上下0度（本体の較正済みの正面）へ移動します。速度は5〜45度/秒で調節できます。
-表示角度はサーボから読み取った値です。
-
-ページを離れる・別のタブへ切り替える・通信が切れると停止します。
-ブラウザーからの動作指令が900ms途絶えた場合は、本体の停止タイマーも働きます。
-正面復帰と停止のボタンは映像の下にもあり、会話画面からも押せます。下方向の操作は正面の0度までです。
-
-## 操作画面の設計で参考にしたもの
-
-2026-12-02に公式資料とGitHubの実装説明を確認し、この画面に必要な操作へ絞って反映しました。
-
-| 参考 | この画面への反映 |
-| --- | --- |
-| [RobotControl（GitHub）](https://github.com/esimkowitz/RobotControl) | カメラを見ながらタッチ・矢印キーで操作する構成 |
-| [Robot Web Controller（GitHub）](https://github.com/ArseniAliakseichyk/robot-web-controller) | 操作画面と設定画面の分離、接続・機器状態の表示 |
-| [Foxglove Teleop](https://docs.foxglove.dev/docs/visualization/panels/teleop) | 方向操作、明示的な停止、手を離したときの停止 |
-| [W3C Pointer Cancellation](https://www.w3.org/WAI/WCAG22/Understanding/pointer-cancellation.html) | ポインターの解放・キャンセル・フォーカス喪失時に継続操作を解除 |
-
-ジョイスティックは現在角度からの相対操作です。中心付近には小さな不感帯があり、触れただけで別の角度へ向かいません。
-停止・正面復帰は機能名を文字で表示し、接続状態も色だけで区別しません。
-主要ボタンは高さ44 CSS px以上、入力はキーボードでも操作可能にしています。
-320 CSS px幅と通常幅で、文字を200%に拡大したときも折り返して操作できることを検証します。
-GitHubの参考プロジェクトをインストールする構成ではなく、このファーム用の管理画面へ操作パターンを取り入れています。
-
-## iPhone・外出先からTailscaleで開く
-
-PCとスマートフォンを同じTailnetに接続します。PCとStackchanの電源を入れたままにしてください。
-`task stackchan:control`はループバックと、そのPCのTailscale IPv4で待ち受けます。
-LAN全体や公開インターネットに向けた待ち受けではありません。
-
-起動時に表示された次の形式のURLを、スマートフォンのSafari等で開きます。
-
-```text
-http://<PCのTailscale IPv4>:8781
+```sh
+./pc/stackchan-control/launch.sh --install-shortcut
+systemctl --user stop stackchan-control     # stop the service
 ```
 
-このHTTP URLでテキスト会話、キーボードの音声入力、顔・カメラ、首の操作を利用できます。
-アプリ独自のアカウント機能はなく、アクセス範囲はTailscale側の機器・利用者・アクセスルールで管理します。
+## Layout
 
-接続先（IPアドレス・Bluetooth機器）の変更と、ファームの更新・データの取得は、このPCで開いた管理画面（`http://127.0.0.1:8781`）からだけ行えます。
-Tailscale経由の画面では、保存済みの接続先でのWi-Fi／Bluetooth切り替え、会話、映像、首の操作を利用できます。
-本体との通信キーは設定した接続先へ送られるため、遠隔の画面から送信先を変えたり、PCでの書き込みを始めたりできないようにしています。
-Tailscale Serve経由のアクセスも遠隔として扱います。
+The video panel shows 顔を見る (the device screen) or カメラを見る (the camera). The tabs are:
 
-### 画面のマイクボタン用にHTTPSを使う
+| Tab | Use |
+| --- | --- |
+| 会話 | Text and voice conversation |
+| 操作 | Neck joystick and angles |
+| 設定 | Connection, name, people, sleep and modes, sensor actions, memory, microphone, speech bubble |
+| 情報 | Battery, SD card, firmware version, usage by period |
+| ランチャー | Plugins, firmware build and USB write, PC app and docs |
 
-PCで既存のServe設定を確認してから、空いているHTTPSポートを使います。
+## Connect
 
-```bash
+1. Open 設定 → 通信設定.
+2. Wi-Fi: enter the device's LAN IPv4 address or `stackchan-voice.local`. Bluetooth: press 近くのStackchanを検索 and pick `Stackchan Remote`.
+3. Press 接続・切り替え.
+
+The old connection stops before the new one is tried. Only a working setting is saved to `.local/stackchan-control/config.json`. Video always uses Wi-Fi; with Bluetooth only, the neck and settings work without video. The LLM also needs the device's Wi-Fi.
+
+## Conversation
+
+Type up to 80 characters and press 送信する. The reply appears on the device and here. Usage, battery, SD, version and plugin questions are answered from device data without the LLM. 会話を新しくする clears the recent context; memories and the SD log stay. Sending waits while the device menu is open.
+
+- 音声で入力 uses the browser's Web Speech API. It needs `localhost` or HTTPS. Over plain HTTP, use the phone keyboard's dictation.
+- 返事をこの端末で読み上げる reads replies aloud in the browser, not on the device.
+- A message starting with 「パソコン、」 goes to the official Codex CLI on the PC, signed in with ChatGPT (`codex login status`). Codex sees the request, the battery level and the PC's date. It can ask the device to sleep or wake, nothing else. Other chat uses the configured LLM.
+
+## Settings
+
+| Section | Sets |
+| --- | --- |
+| 管理画面の表示 | Text size of this browser |
+| 本体の呼び名 | The device's name, used when calling it |
+| 話し相手の登録 | People recognized by the camera (below) |
+| 眠り方・会話のモード | Voice input, follow-up, history, sleep, autonomy |
+| センサーの動作 | What each sensor event does (below) |
+| 覚えていること | Memories: browse, delete, organize |
+| StackChan のいまの状態 | Mood, energy, curiosity and learning weights the device updates itself |
+| 本体のマイク | Gain, sensitivity, recording times |
+| 本体の吹き出し | Font size, bubble width, scroll speed |
+
+### Sleep and modes
+
+| Setting | Choices (default) |
+| --- | --- |
+| 本体の音声入力 | OFF, 画面のタップで聞く, 呼びかけで聞く, 画面のタップと呼びかけで聞く (OFF) |
+| 呼ばれた後の会話 | 毎回名前で呼ぶ, 応答継続, 絶対応答継続 (応答継続) |
+| 応答継続で名前なしに待つ時間 | 1, 3, 5, 10 minutes (3) |
+| 会話の保存 | 保存しない, 履歴のみ, 履歴と記憶 (履歴と記憶) |
+| 呼ばれないときは眠る | on/off (on) |
+| 眠るまでの時間 | 30 s, 1, 3, 5, 10 minutes (3 minutes) |
+| 眠っているときの明るさ | 5, 10, 20, 30% (10%) |
+| 自律動作 | OFF, 表情のみ, 表情と首 (OFF) |
+| 動く間隔 | 15 s, 30 s, 1, 3, 5 minutes (1 minute) |
+
+- Voice input needs タップして音声入力; calls need ライブ音声会話. Follow-up is described in [AKFW firmware](stackchan-voice-firmware.md#talk-to-it).
+- Sleep dims the screen and narrows the eyes. A screen tap, a chat, neck control or a sensor action wakes it. Reading info or video does not.
+- 保存しない keeps the conversation in RAM only. 履歴のみ saves the last 4 turns. 履歴と記憶 also learns memories. Changing the mode does not delete saved data.
+- Autonomy starts only after 自律動作を再開する. Manual control, conversation, sleep and restart pause it. The neck moves only near home, within ±8° yaw and 0–6° pitch.
+
+### Sensor actions
+
+Pick an action for each event and press センサーの動作を保存する. Events, actions and defaults are listed in [AKFW firmware](stackchan-voice-firmware.md#sensor-actions).
+
+- 試す runs the saved action on the device. It is disabled while there are unsaved changes or the device menu is open.
+- The readings show 頭のタッチ (front, middle, back, 0–3), 加速度 (G), 近接・明るさ (raw proximity and lux) and 最後に反応したこと (last event, its action and when).
+- 起きて聞く is available with the voice-input plugin, ことばで返す with AI chat.
+
+### Memory
+
+With 履歴と記憶, the device keeps up to 8192 memories in its `memory` partition and passes only related ones to the LLM. A memory is saved only if its text appears in what the user said. Recalling strengthens a memory; time weakens it. Emotional, new or surprising topics start stronger. 「覚えて」 memories never fade and are never organized away. During sleep, similar memories merge and weak small ones are forgotten.
+
+| Above 75% | Result |
+| --- | --- |
+| 本体が自分で整理する（60%まで） (default) | Removes the least valuable memories down to 60% |
+| 整理するか確認する | Notifies on the device and here; 今すぐ記憶を整理する reduces to 60%. When full, no new memories are added |
+
+The list shows 20 memories at a time. 削除を選ぶ, then この記憶を削除する deletes one. The device's 記憶 tab offers the same.
+
+### Microphone
+
+| Setting | Range | Default |
+| --- | --- | --- |
+| 録音音量 | 50–300%, step 25 | 100% |
+| 声の検出感度 | 5 levels | 標準 |
+| 話し終わりを待つ時間 | 0.5–5 s, step 0.25 | 1 s |
+| 話し始めを待つ時間 | 1–10 s | 4 s |
+| 1回の録音上限 | 4–20 s | 8 s |
+
+Settings apply from the next recording and survive restarts. 本体の設定を読み直す discards unsaved edits.
+
+### Speech bubble
+
+| Setting | Choices | Default |
+| --- | --- | --- |
+| 文字サイズ | 12, 16, 20, 24 px | 12 px |
+| 吹き出しの幅 | 160, 220, 280 px | 160 px |
+| 文字が流れる速さ | ゆっくり, 標準, 速い | 標準 |
+
+Long replies scroll sideways inside the bubble. Guidance messages disappear after 10 s; LLM replies after 30 s.
+
+## People and names
+
+1. Run `python3 pc/stackchan-control/face_models.py` once. It fetches YuNet and SFace and checks their SHA-256.
+2. Open 設定 → 話し相手の登録 on this PC. With one person facing the camera, enter the name without honorifics and press 今映っている顔を登録する.
+3. While a registered person is in view, the device adds their name to the conversation. No name is used for a mismatch, several faces or a close call. The name expires about 4 s after the link drops.
+
+Only the name and a 128-dimension feature vector are saved, to `.local/stackchan-control/faces.json` (owner-only). Images are not stored or sent to the cloud. 登録を削除 removes a person; with nobody registered, matching stops. For matching without a PC, see [PC-less face matching](stackchan-voice-firmware.md#pc-less-face-matching).
+
+## Neck
+
+Drag the joystick on 操作, hold a direction button, or use the arrow keys; Space stops. Releasing stops. 正面に戻す returns to the calibrated 0°, 0°. Left and right are from StackChan's point of view. Hiding the page, switching tabs or losing the connection stops the neck; the device also stops 900 ms after the last command. Use one browser at a time to move the neck.
+
+## Info and usage
+
+情報 shows battery (estimated from the INA226 voltage), charge state, SD capacity and the firmware version. Usage covers input, cached input and output tokens, speech-recognition seconds and AI calls, by today, 7 days, this month, 30 days or a date range (Japan time). The device keeps 32 days of daily records.
+
+## Remote access with Tailscale
+
+`task stackchan:control` also listens on the PC's Tailscale IPv4. Open `http://<PC Tailscale IPv4>:8781` from a device on the same tailnet. Access is controlled by Tailscale; the app has no accounts. The browser microphone button needs HTTPS:
+
+```sh
 tailscale serve status
 tailscale serve --bg --https=8443 http://127.0.0.1:8781
 ```
 
-表示された`https://<PC名>.<Tailnet名>.ts.net:8443`を開きます。
-初回に「Serve is not enabled」と有効化URLが出た場合は、Tailnet管理者がそのURLで有効化する必要があります。
-有効化前はHTTPS URLを使用できません。HTTP URLとキーボードの音声入力は別に利用できます。
+Remote pages can chat, watch video, move the neck and switch between saved connections. Changing the connection target, updating firmware and registering faces work only on `http://127.0.0.1:8781`. For another host name, run `./pc/stackchan-control/run.sh --tailscale --public-host <hostname>`.
 
-ServeはTailnet内でサービスを提供します。公開用のFunnelはこの構成では使用しません。
-[Tailscale Serveの公式説明](https://tailscale.com/docs/features/tailscale-serve)
+## Launcher and plugins
 
-管理画面サーバーはPCのTailscale DNS名を自動で許可します。
-別のホスト名が必要な場合は`./pc/stackchan-control/run.sh --tailscale --public-host <hostname>`で指定します。
+ランチャー manages the firmware, the PC app and these docs. In 本体に入れる機能, tick plugins or pick a preset (音声なし, 音声あり, 顔と首); dependencies follow. USBで本体に書き込む builds and writes; PCでビルドのみ only builds. Updates use the sources in this working folder.
 
-## つながらない・返事がないとき
+Before writing, the neck stops and control pauses. The same device and backup checks as `task stackchan:flash:run` apply. A successful write is recorded in `.local/packages/stackchan-voice.json`. 更新ログを見る shows the log with device IDs and secrets masked.
 
-| 表示・症状 | 確認すること |
+Plugins can also be chosen on the device: 情報 → プラグインの選択・導入へ, then この構成をPCで導入する with the device on USB and this app running. The PC builds and writes it. The request runs once; retry from the device after a failure.
+
+## Troubleshooting
+
+| Symptom | Check |
 | --- | --- |
-| 管理画面が開かない | PCでサーバーが起動しているか、PCがスリープしていないか |
-| 外出先だけ開かない | PCとスマートフォン両方のTailscale接続、Tailnetのアクセスルール |
-| 本体に接続できない | 本体の電源、通信方法、IPアドレス。名前が使えない場合はIPを直接入力 |
-| Bluetoothで見つからない | PCのBluetooth、LinuxのBlueZ、本体が他のPCに接続中でないか |
-| 通信キーが一致しない | 本体を書き込んだ環境の`.local/stackchan-remote-token`を使っているか |
-| サーボを初期化できない | 本体の電源・配線。確認後に再起動。起動時の操作を無効にした理由を調べる |
-| 顔が受信できない | 本体の設定メニューを閉じる。本体のWi-Fiと8081番への到達を確認 |
-| カメラが受信できない | 対応ファーム、Wi-Fi、本体のカメラ初期化。再起動後に再試行 |
-| マイクボタンが押せない | 音声プラグインの導入、HTTPSまたはlocalhost、対応ブラウザー。キーボードの音声入力も使用可能 |
-| マイクが拒否される | Safari等のサイト別マイク権限、Siri・音声入力の設定 |
-| 考えたまま返事がない | 本体の設定メニューを閉じる。Wi-Fi、APIキー、残高、localサーバーを確認 |
-| LLMエラー | 本体のcloud/localモードと接続先を確認 |
-
-複数のブラウザーから同時に首を操作すると、最後に届いた操作が反映されます。操作する画面は一つにしてください。
-
-## ドキュメントを読む・更新する
-
-管理画面の「ランチャー」から「説明書を更新する」「説明書を開く」を選べます。
-
-```bash
-task docs:build
-mkdocs serve --dev-addr 127.0.0.1:8001
-```
-
-ビルド結果は`.local/site/`です。文書のソースは`docs/stackchan-control.md`と`docs/stackchan-voice-firmware.md`にあります。
-ローカルビルドはGitHub Pagesへの公開操作を含みません。
-
-## ランチャーでアプリとファームを更新する
-
-Linuxでは次のコマンドでアプリ一覧に「StackChanAKFM 管理画面」を登録し、画面を開けます。
-
-```bash
-./pc/stackchan-control/launch.sh --install-shortcut
-```
-
-以後はアプリ一覧、または`./pc/stackchan-control/launch.sh`から起動します。
-管理画面はsystemdのユーザーサービスで動き、ターミナルを閉じても続きます。
-スマートフォンから使う間も、このPCを起動したままにしておきます。
-
-「ランチャー」では次のパッケージを管理します。
-
-| パッケージ | 操作 |
-| --- | --- |
-| AKFW ファームウェア | ビルド、本体へのUSB書き込み、版と更新状態の確認 |
-| StackChanAKFM 管理画面 | 会話画面を開く、固定版の依存関係を同期する、サービスを再起動する |
-| 使い方・ファームの説明 | MkDocsを生成し直す、説明書を開く |
-
-### 入れる機能を選ぶ
-
-「本体に入れる機能」で必要な項目にチェックします。
-「音声なし」が標準です。「音声あり」は音声入力を両方追加します。
-チェックの変更だけでは本体へ反映されません。「USBで本体に書き込む」を押すと、選んだ機能でビルドし、そのまま転送します。「PCでビルドのみ」はPCにファイルを作ります。
-依存する機能は同時に選ばれます。たとえばAI会話を外すと、その記憶・履歴・キャッシュ・音声入力も外れます。
-
-| プラグイン | 役割 |
-| --- | --- |
-| カメラ・Bluetooth接続・首の操作 | 必要な入出力だけを追加 |
-| AI会話 | 入力した文章をLLMへ送る |
-| 記憶 | 会話から覚えたことを本体の記憶領域に置き、関係する記憶を会話に使う |
-| 会話履歴 | 本体で直近4往復の文脈を保持 |
-| 回答キャッシュ | モデル・接続先・設定・会話文脈が同じ要求の回答をSDから再利用 |
-| プロンプトキャッシュ最適化 | 共通の指示を先頭にそろえ、API側のキャッシュを使いやすくする |
-| タップして音声入力 | 本体の録音・STTと、管理画面の音声操作を有効にする |
-| 自律動作 | 表情のみ／表情と小さな首の動作。追加後も設定・再開するまでOFF |
-| ライブ音声会話 | 呼びかけを待つモードを追加。追加後も設定で選ぶまでOFF |
-
-本体の顔・表示設定・Wi-Fi管理は基本機能です。未導入の機能は画面で無効と表示します。
-音声OFFでは本体マイクを初期化せず、録音バッファーも確保しません。
-現行のcloud音声機能は設定済みのSTT APIを使うため、音声モデル・キャラクター音声の追加ダウンロードはありません。
-API側のプロンプトキャッシュは提供元の判定に依存し、このプラグインでヒットを保証したりAPIのキャッシュ自体を無効化したりはできません。
-
-更新元はこのPCの作業フォルダーです。GitHubから新しいソースを取得する機能や、任意の外部パッケージを登録する機能は含みません。
-本体更新前に首を止め、更新中は操作・映像を休止します。USBは完了まで接続しておいてください。
-対象機器と全Flashバックアップの検証は通常の書き込みスクリプトと共通です。
-成功した書き込みだけを`.local/packages/stackchan-voice.json`に記録します。
-画面に表示されるソースの状態と、本体から取得した版を確認できます。
-失敗時には「更新ログを見る」を開きます。ログの機器IDや設定の秘密値は伏せられます。
-更新結果・ログはPC上に保存され、管理画面の再起動後も確認できます。中断した更新は成功と表示しません。
-管理画面の再起動予約中も別の更新を受け付けません。更新処理が失敗・中断した場合は、その子プロセスも終了させます。
-
-管理画面を停止する場合は`systemctl --user stop stackchan-control`を実行してください。
-
-## 検証する
-
-```bash
-task stackchan:control:test
-task check
-```
-
-ブラウザーテストはPlaywrightとChromiumを用意し、管理画面を起動してから実行します。
-
-```bash
-task stackchan:control:browser:test
-```
-
-既存のPlaywrightを使う場合は`PLAYWRIGHT_MODULE`にNodeモジュールのパス、`PLAYWRIGHT_CHROMIUM`にブラウザー実行ファイルを指定できます。
-画面の接続先を変える場合は`STACKCHAN_UI_URL`を設定します。
-このテストは本体のAPIをすべて模擬応答へ置き換え、実機を動かしたり書き込んだりしません。
-通信切替、ポインター・キー・タッチを離したときの停止、会話の二重送信防止、音声入力中の切替禁止、遅延応答、通信断、320px幅・文字200%拡大を確認します。
-ブラウザーの音声認識結果は模擬入力であり、実マイクやiPhone Safariの実機確認とは別です。
-
-## SDカード
-
-Stackchanの[公式microSD手順](https://docs.m5stack.com/ja/arduino/stackchan/sdcard)はFAT32形式を指定していますが、最大容量は明記していません。
-現在使用するArduino環境のFatFSは`FF_FS_EXFAT=0`で、exFATに対応していません。
-1TBカードの動作は未検証です。32GB以下のFAT32カードから確認する方針で、32GBを公式の最大値とは扱いません。
-
-
-## スリープと会話の保存
-
-「設定 → 眠り方・会話のモード」で変更し、「動作設定を保存する」を押します。
-本体では長押しで設定を開き、「表示 → スリープ設定へ」、または「会話 → 履歴」を使います。自律動作は「会話 → 呼ばれた後の会話・自律動作へ → 自律動作の設定へ」にあります。
-
-- スリープの初期値は無操作3分、明るさ10%。待ち時間は30秒・1分・3分・5分・10分、明るさは5・10・20・30%です。
-- 眠ると目を細め、バックライトを暗くします。電源断やdeep sleepには入りません。タップ、チャット、首の操作で起き、明るさを戻します。
-- 情報や映像を見ているだけでは起こしません。音声モードOFFでは呼びかけに反応しません。
-- 設定メニューは「とじる」で終了します。操作の途中で自動的に閉じません。
-
-| 保存モード | 新しい会話の扱い |
-| --- | --- |
-| 保存しない | 今の会話はRAM内だけ。SDへの会話ログ・回答キャッシュ・自動記憶を止める |
-| 履歴のみ | 直近4往復をNVSに保存。SD認識時は会話ログも保存。新しい記憶を学ばない |
-| 履歴と記憶 | 直近4往復の保存に加え、会話から選んだ情報と「覚えて」と頼まれた情報を次の返事に使う |
-
-保存モードの変更では既存の保存データを消しません。クラウドAPI事業者側の保持設定は別です。
-直近の履歴は再起動後・管理画面の再読み込み後にも復元します。BLEの応答上限に合わせ、画面へ復元する長い文章は省略される場合があります。
-
-## 自分で学ぶ記憶と整理
-
-「履歴と記憶」を選ぶと、通常のAI回答と同じ呼び出しで、今後役立つ好み・呼び名・習慣・できごとを選びます。
-保存する候補が今回のユーザー発言に実際に含まれることを本体で確認し、発言の抜粋を記憶します。
-推測した事実や生成した要約を、相手についての記憶にはしません。モデル自体の再訓練ではありません。
-
-記憶は本体の memory 領域（9 MB）に最大8192件まで置けます。SDカードは不要です。
-会話のたびに、質問に関係する記憶だけを選んで AI に渡します。関係の判定には、本体で計算する文字の並びのベクトル（128次元）を使います。
-
-覚え方と忘れ方は、生き物の記憶をまねています。
-
-| しくみ | 本体での動き |
-| --- | --- |
-| 忘却曲線 | 思い出しやすさは時間とともに下がる。ちょっとした話は数日、大事な話は数週間で薄れる |
-| 間隔効果 | 会話で思い出すたびに薄れにくくなる。忘れかけたころに思い出すほど強く残る |
-| 強く覚える手がかり | 感情が動いたこと・今までにない新しい話・予想外の反応は、覚えたときから強く残る |
-| 報酬 | 相手の反応（うれしそう・感謝なら＋、不満なら−）を AI が判定し、予想との差で学ぶ |
-| 好きな話題 | 反応がよかった返事に使った記憶は「好き」が上がり、思い出しやすくなる |
-| 整理（睡眠中） | 眠っている間に、似た記憶をまとめ、薄れた小さな記憶を忘れる |
-
-StackChan 自身の気持ちも記憶します。強く心が動いた会話では、AI が書いた短い気持ち（「ほめられて うれしかった」など）を自分の記憶として残し、次の会話で最近の気持ちとして思い出します。
-きぶん・テンション・こうきしんと、記憶の強さを決める重み（感情・新しさ・驚き、記憶の種類ごとの残しやすさ）は、報酬から本体が自分で更新します。予想が外れることが続くと学習が速くなります。きぶんとテンションは数時間、こうきしんは数日かけて落ち着きます。「設定 → StackChan のいまの状態」で値を確認できます。
-
-記憶が75%をこえたときの動きは「設定 → 覚えていること」で選べます。
-
-| 75%をこえたら | 動き |
-| --- | --- |
-| 本体が自分で整理する（既定） | 残す価値の低い記憶から60%まで減らす |
-| 整理するか確認する | 本体と管理画面で知らせる。「今すぐ記憶を整理する」で60%まで減らすか、そのまま使うかを選ぶ。満杯になると新しい記憶は増えない |
-
-残す価値は、思い出しやすさ・重要さ・思い出した回数・「好き」から決めます。「覚えて」と頼んだ記憶は、薄れず、整理でも消えません。
-
-「設定 → 覚えていること」で、新しい順に20件ずつ内容・種類・思い出しやすさを確認できます。「削除を選ぶ」で対象を確認し、「この記憶を削除する」を押します。
-整理そのものに追加のAI呼び出しは使いません。本体の「記憶」タブからも内容確認・整理・1件ごとの削除と、75%をこえたときの動きの切り替えができます。
-削除対象は次の会話に使う記憶であり、直近の会話やSDの過去ログは別です。SDログから削除済みの記憶を自動復元しません。0.5 までの記憶（最大8件）は、初回起動時に新しい記憶領域へ移します。
-
-## 情報と期間別の使用量
-
-「情報」画面で、電池・SDカード・ファームのバージョンを確認します。
-電池の%はK151のINA226による電圧から求めた目安です。電流から充電・放電を区別し、読めない値は「確認できません」と表示します。
-[公式の電池計測例](https://docs.m5stack.com/en/arduino/stackchan/battery)と同じ計測回路を使用します。
-
-SDは認識済みの場合に容量・使用量・空き容量を表示します。未認識を「空き0」として扱わず、自動フォーマットもしません。
-使用量は日本時間で、今日・直近7日・今月・直近30日・日付指定から選びます。
-入力・キャッシュ済み入力・出力トークン、音声認識秒数、クラウドAI呼び出し回数を確認できます。
-日別記録は直近32日分を本体NVSに保持します。更新以前の月次合計を日別に割り振ることはせず、期間の一部しか記録がないときは明示します。
-本体でも「情報 → 期間別の使用量」で4つの期間を切り替えられます。
-
-## 自律動作
-
-ランチャーで「自律動作」を選んで本体へ追加したあと、「設定」で表情のみ／表情と首、動く間隔を選びます。
-保存後に「自律動作を再開する」を押すと始まります。本体では「会話 → 呼ばれた後の会話・自律動作へ → 自律動作の設定へ」から選べます。
-首は正面付近にあるときだけ、左右±8度・上下0〜6度の小さな位置移動を行います。
-手動操作・会話・スリープ・再起動で一時停止し、勝手に再開しません。自律指令にも2.5秒の上限があります。
-
-## 本体からプラグインを導入する
-
-1. 本体をこのPCへUSB接続し、PCの管理サーバーを起動する。
-2. 本体の「情報 → プラグイン」で必要な機能をON/OFFにする。必要な依存機能も合わせて選ぶ。
-3. 「選んだ構成で導入する」を開き、USB接続と更新内容を確認して「この構成をPCで導入する」を押す。
-4. PCが要求を受け取り、選んだ構成をビルド・書き込みする。進捗・失敗理由は管理画面のランチャーで確認する。
-
-本体から開始するPC経由のUSB更新です。本体だけのWi-Fi OTAや、本体への任意プログラムのダウンロード実行には対応していません。
-更新要求は1回だけ受け付け、PC再起動後に同じ書き込みを繰り返しません。失敗時は本体側から明示的に再試行します。
-音声プラグインを入れただけではマイクを開始せず、会話設定で音声モードを選んでから使用します。
-
-## このPCのWi-Fiで応答が遅いとき
-
-本体だけでなく、PCからルーターへの応答も遅い場合はPC側の通信を確認します。
-今回のPCではWi-Fi省電力が有効な状態で応答に1秒以上かかることがあり、一時的に無効にすると改善しました。
-ファームのメモリー不足とは別の問題です。会話の送信を繰り返す前に、通信設定から再接続し、処理中の返事を確認してください。
-
-NetworkManagerを使うLinuxでは、現在の接続名を指定して一時的に変更できます。2行目でWi-Fiを接続し直します。
-
-```bash
-nmcli connection modify --temporary '現在の接続名' 802-11-wireless.powersave 2
-nmcli connection up '現在の接続名'
-```
-
-この試験では保存済みの接続設定を永続変更せず、実行中の設定だけを変えています。PCの再起動後は再確認してください。
+| Page does not open | The PC app is running and the PC is awake |
+| Cannot connect | Device power, transport and address. Use the IP if `.local` fails |
+| Bluetooth finds nothing | PC Bluetooth (BlueZ on Linux); no other PC connected |
+| 通信キーが一致しません | The device was built in this repository (`.local/stackchan-remote-token`) |
+| No face image | Close the device menu; check Wi-Fi and port 8081 |
+| Thinking but no reply | Close the device menu; check Wi-Fi, API key, balance or the local server |
+| Microphone button disabled | Voice-input plugin, HTTPS or localhost, browser support |
+| Slow replies over the PC's Wi-Fi | Turn off Wi-Fi power saving: `nmcli connection modify --temporary '<connection>' 802-11-wireless.powersave 2`, then `nmcli connection up '<connection>'` |

@@ -1,89 +1,43 @@
-# AKFW ファームウェア
+# AKFW source
 
-M5StackChan K151 (CoreS3) 用。顔（M5Stack-Avatar）を表示し、回答は大きさを調整できる吹き出しに出します。
-0.3.0の標準構成は音声OFFです。PC・スマートフォンからテキストで会話し、必要になってから音声入力を追加します。
-バックエンドはcloud / localの2プロファイルです。本体からの回答読み上げは未実装です。
+[日本語](README.ja.md)
 
-[MkDocsのファームウェア説明](../../docs/stackchan-voice-firmware.md)と[管理画面の使い方](../../docs/stackchan-control.md)も参照してください。
-
-## 操作
-
-PCの[リモコン管理画面](../../pc/stackchan-control/README.md)から、Wi-Fi／Bluetoothを選んで
-本体の首を左右・上下に操作できます。管理画面からテキスト・音声で会話し、顔とカメラの映像も確認できます。
-音声導入時の読み上げはブラウザー側で行います。映像取得には本体のWi-Fiが必要です。会話処理中も独立したタスクで操作を受け付けます。
-Tailscale経由では、Stackchanの近くにあるPCの同じ管理画面を使用します。
+Source of AKFW 0.7.6 for the M5Stack StackChan K151 (CoreS3). How to use it: [AKFW firmware](../../docs/stackchan-voice-firmware.md).
 
 ```sh
-task stackchan:build
-./stackchan/voice/flash.sh --allow-flash --replace-factory-firmware
-task stackchan:control
-# http://127.0.0.1:8781
+task setup:stackchan       # writes .env (Wi-Fi, LLM, speech recognition, keys)
+task stackchan:build       # build only
+task stackchan:build:ci    # build with the public example header
+task stackchan:flash:run   # write; needs the pinned device and a verified backup
 ```
 
-遠隔操作用キーはビルド時に`.local/stackchan-remote-token`へ生成し、再ビルドで維持します。
-本体と管理画面を同じリポジトリ環境で使用してください。キーはブラウザーへ送信しません。
-起動時は首を動かさず、操作を受け付けてから動かします。左右±60度・上下0〜75度に制限し、
-操作が900ms途絶えると停止します。本体の既存のサーボ較正値を読み、較正値の書換えは行いません。
+## Files
 
-| 操作 | 動作 |
+| File | Role |
 | --- | --- |
-| **画面を短タップ** | 音声入力導入時に録音→音声認識→テキスト回答。未導入なら追加方法を表示 |
-| 呼び名（「スタックチャン」など）か「ハイ、スタックチャン」と呼ぶ | ライブ音声会話を導入し、音声入力を「呼びかけ」か「タップと呼びかけ」にした場合に答える。「ハイ、スタックチャン」は本体の中で聞き取る。呼び名は話し声を音声認識へ送って探す |
-| **画面を長押し（700ms）** | 設定メニュー（**パネル表示**。項目をタッチで切替、「とじる」で保存） |
-| （電源ボタン） | 通常の電源（本ファームでは使用しない） |
-| 「◯◯っておぼえて」と発話 | その内容をFACTとして記憶（以後の返答に反映） |
-| 「顔を覚えて、◯◯」と発話 | RapidAPIの顔照合を有効にした場合、カメラの人を◯◯として登録 |
-| 「usage教えて」と発話 | 今月の使用量・概算コスト |
+| `VERSION` | Firmware version |
+| `plugins.json` | Plugin bits, names and dependencies |
+| `build.sh` | Generates `stackchan_voice_secrets.h` from `.env` and builds into `.local/build/voice/` |
+| `flash.sh` | Checks the device and backup, then writes the app and wake-word model |
+| `wake-model.py` | Fetches the pinned WakeNet9 model, checks SHA-256, packs the `model` partition |
+| `package-info.py` | Version, plugin mask, build and install records |
+| `patch-avatar.py`, `StackchanVoice/vendor/Balloon.h` | Patches applied to the pinned M5Stack_Avatar |
+| `lock.sh` | Serializes builds and writes |
 
-- 設定メニューは「会話」「マイク」「表示」「情報」「記憶」の5タブ。マイク設定は録音音量・感度・無音終了・発話開始待ち・録音上限を変更できます。
-- 表示設定は文字12/16/20/24px、吹き出し幅160/220/280px、横スクロール速度3段階。管理画面でも同じ値を変更できます。
-- マイク・ライブ音声会話は標準で未導入。ランチャーで選び、本体へ更新して追加します。ライブは追加後も本体側で開始するまでOFFです。
-- 回答が長いと吹き出し内を**電光掲示板のように横スクロール**して読める。
-- 考え中の視線、顔の傾き、うなずきはディスプレイ内の動きです。自律プラグインを追加すると、正面付近で小さく首を動かすモードも選べます。
-- 「記憶」プラグインは本体の memory 領域（9 MB）に最大8192件を置き、質問に関係する記憶だけを会話に使います。思い出すと強まり、使わないと薄れ、相手の反応から好きな話題や自分の気分を学びます。「会話履歴」プラグインは直近4往復を保持し、保存ONならNVSから復元して、質問の続きを扱います。
-- 返事は**カタカナ・ひらがなのみ**（小さい画面で読みやすく）。
-- ライブモードは録音とSTTを繰り返すため、cloudではSTT利用量が増えます。双方向の音声ストリーミングではありません。
-- 今後の予定・既知の制約（声の方向など）は [ROADMAP.md](ROADMAP.md)。
+`StackchanVoice/StackchanVoice.ino` is a single translation unit. It includes the `scv_*.h` modules in dependency order. Each `*_policy.h` is plain C++ with no Arduino dependency, tested on the PC by `pc/stackchan-control/tests/*_test.cpp`.
 
-| モード | 音声導入時のSTT | LLM |
-| --- | --- | --- |
-| cloud | セットアップで選んだ OpenCode Go、OpenAI、Deepgram、LAN の Whisper、または互換 API | セットアップで選んだ DeepSeek、OpenAI (GPT)、OpenCode Go |
-| local（既存の接続先用） | 指定した音声認識サーバー | 指定したOpenAI互換サーバー |
-
-- 使用量: cloud利用分のtoken/STT秒をNVSに積算。`usage教えて`と話すと今月の概算コストを表示。
-- 回答キャッシュ: 接続先と要求JSON全体を照合し、同じ設定・会話文脈の回答だけをSDから再利用します。最大64スロット、有効期限1時間です。
-- プロンプトキャッシュ最適化: 共通の指示を先頭へ配置します。APIが返したキャッシュ済み入力トークン数も管理画面へ表示します。ヒットはAPI側の判定に依存します。
-- 秘密情報: WiFi/APIキーは `stackchan/voice/.env`（Git管理外）に置き、build.shが `stackchan_voice_secrets.h` を生成する。
-
-## 使い方
-
-```sh
-# 1) Wi-Fi、会話先とキーを設定。GPT を使う場合は会話先で 2 を選ぶ
-task setup:stackchan
-
-# 2) ビルド（書込みなし）
-task stackchan:build
-# 例ヘッダだけで疎通確認するなら: task stackchan:build:ci
-
-# 3) 書込み（StackChanを1台に固定し、全Flashバックアップ確保後）
-task device:init && task device:select MODEL=stackchan
-task device:grant
-./stackchan/voice/flash.sh --allow-flash --replace-factory-firmware
-```
-
-## 注意
-
-- 書込みは `stackchan/voice/flash.sh` の安全ゲート（対象1台固定・全Flashバックアップmarker・
-  StackChan置換フラグ）を通過した場合のみ実行される。
-- cloudのTLSはCA証明書バンドルで検証します。起動後のNTP時刻同期が必要です。
-- 会話の概算単価は `scv_usage_policy.h`、音声認識の概算単価は `scv_globals.h` と `scv_usage.h` で設定します。
-
-0.6.0では cloud モードの会話先と本体マイクの音声認識先を個別に選べます。
-0.7.0では「ハイ、スタックチャン」を本体の中で聞き取り、タップ・呼びかけ・両方から聞き始めるきっかけを選べます。記憶は最大8192件になり、思い出すと強まり、使わないと薄れ、相手の反応から学びます。
-
-0.5.0では会話先に OpenCode Go を追加し、同じキーで本体マイクの文字起こしも行います。RapidAPI による PC なしの顔照合も選べます。
-0.5.1では、PCのChatGPT（Codex）に頼む合図を「エージェント、」から「パソコン、」に変えました。
-0.3.0ではスリープ、期間別使用量、電池・SD情報、履歴保存モード、会話からの自動記憶と整理を追加しました。
-0.3.1では、PCが自動で送る停止指令でスリープが解除される問題、顔画像の取得中に顔の描画が止まる問題、内容のない「おぼえて」に「記憶がいっぱい」と返す問題を修正しました。
-案内は10秒で消えます。本体からもプラグイン構成を選び、このPCでUSB更新を開始できます。
-詳しい操作と制約は[MkDocsの管理画面説明](../../docs/stackchan-control.md)を参照してください。
+| Module | Role |
+| --- | --- |
+| `scv_behavior*.h` | Sleep, voice input, follow-up, autonomy, sensor-action settings (NVS) |
+| `scv_sensor*.h` | Head touch, accelerometer, proximity and light; event detection and actions |
+| `scv_conversation.h` | Answers to text, taps, calls and follow-up speech |
+| `scv_audio.h`, `scv_mic*.h`, `scv_wakeword.h` | Recording, speech detection, WakeNet9 |
+| `scv_chat*.h`, `scv_http.h`, `scv_cache.h` | LLM requests, HTTPS, answer cache |
+| `scv_memory*.h`, `scv_personality.h` | Memories and mood |
+| `scv_menu.h` | Device menu |
+| `scv_display.h`, `scv_screen*.h`, `scv_render_policy.h` | Face, expressions, speech bubble |
+| `scv_assistant.h`, `scv_voice_agent.h` | Device name, speaker name, requests to Codex on the PC |
+| `scv_plugin.h`, `scv_features.h` | Plugin selection on the device, compiled-in plugins |
+| `scv_remote*.h` | Wi-Fi and BLE remote API, servos, autonomy |
+| `scv_video.h`, `scv_cloudface.h` | Face and camera images, RapidAPI face matching |
+| `scv_usage*.h`, `scv_device_info.h` | Usage ledger, battery and SD |

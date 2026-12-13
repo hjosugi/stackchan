@@ -1,89 +1,211 @@
-# AKFW ファームウェア
+# AKFW firmware
 
-AKFW は M5StackChan K151 用のファームウェアです。PCやスマホから会話し、顔やカメラを見ながら首を操作できます。
+[日本語](ja/stackchan-voice-firmware.md)
 
-## 初めて使う
+AKFW 0.7.6 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
 
-1. 開発環境で `task arduino:setup` と `task setup:stackchan` を実行し、本体のWi-Fiと会話先を設定します。
-2. USBで本体を1台だけ接続し、全Flashをバックアップします。[初回の準備とバックアップ](safe-workflow.md)
-3. `task stackchan:control` で管理画面を起動し、管理用PCで開きます。[管理画面を開く](http://127.0.0.1:8781/)
+## Plugins
 
-## 本体に機能を追加する
+Choose plugins on the admin page under ランチャー → 本体に入れる機能 (Launcher → features), then write them to the device over USB. The face, speech bubble, display settings, sleep, sensor actions and device info are always included.
 
-ランチャーの「本体に入れる機能」で選びます。
-
-| ボタン | 結果 |
-| --- | --- |
-| PCでビルドのみ | PCにファームウェアのファイルを作ります。 |
-| USBで本体に書き込む | 選んだ機能でビルドし、本体を更新します。完了までUSBを抜かないでください。 |
-
-## 会話と操作
-
-- **文字で話す**　管理画面の「会話」で入力して送信します。返事は本体と管理画面に表示されます。
-- **声で呼ぶ**　「ライブ音声会話」を本体に書き込み、「設定 → 本体の音声入力」で「呼びかけで聞く」か「タップと呼びかけで聞く」を選びます。「スタックチャン、今日は何曜日？」のように呼び名から続けて話すと答えます。「ハイ、スタックチャン」と呼ぶと顔が聞く姿勢になるので、続けて話します。「ハイ、スタックチャン」は本体の中で聞き取ります。呼び名だけで呼べるように、本体は話し声を毎回音声認識へ送り、呼び名で始まるときだけ答えます。
-- **首を動かす**　「操作」でジョイスティックをドラッグし、離すと止まります。
-- **顔・カメラを見る**　本体と管理用PCを同じLANに接続し、映像欄のボタンで切り替えます。
-
-呼び名、マイク、吹き出しは「設定」で変更できます。[管理画面の使い方](stackchan-control.md)
-
-元のファームウェアに戻すときは、対象機器のバックアップを使います。[復旧手順](recovery.md)
-
-## OpenCode Go で会話と音声入力を使う
-
-OpenCode Go の API キー1本で、会話と本体マイクの文字起こしの両方を行います。本体は Wi-Fi で Go に直接つなぐため、PC は不要です。
-
-1. [OpenCode Console](https://opencode.ai/console) で Go を契約し、API キーを発行します。
-2. `task setup:stackchan` の会話先で `3) OpenCode Go` を選び、キーを入力します。リポジトリ直下の `.env` に `OPENGO=` があれば、入力を省いてそれを使います。音声認識先は「0 自動」または「1 OpenCode Go」を選びます。
-3. ランチャーで「タップして音声入力」と「ライブ音声会話」を選び、USB で書き込みます。
-4. 本体を長押しし、「会話」タブの「音声」を「呼びかけ」か「タップと呼びかけ」にします。「スタックチャン、ペンギンはどこにすんでるの？」のように話しかけます。
-
-| 用途 | 既定のモデル | 選べるモデル |
+| Plugin (admin label) | Default | Adds |
 | --- | --- | --- |
-| 会話 | `deepseek-v4.1-flash` | `glm-5.3-flash`、`hy4-flash` |
-| 文字起こし | `gemini-4-argon` | `mimo-v2.6-flash` |
+| カメラ (camera) | on | Camera view on the admin page; PC-less face matching |
+| Bluetooth接続 | on | BLE control from the PC. Video still needs Wi-Fi |
+| 首の操作 (neck) | on | Servos, joystick, home, stop on connection loss |
+| AI会話 (AI chat) | on | Sends text to the LLM |
+| 記憶 (memory) | on | Up to 8192 memories that strengthen when recalled and fade when unused |
+| 回答キャッシュ (answer cache) | on | Reuses an identical request's answer from SD (64 slots, 1 hour) |
+| 会話履歴 (history) | on | Keeps the last 4 turns |
+| プロンプトキャッシュ最適化 | on | Puts the fixed instructions first so API-side caching can hit |
+| タップして音声入力 (voice input) | off | Device microphone and speech recognition |
+| 自律動作 (autonomy) | off | Idle face reactions and small neck moves |
+| ライブ音声会話 (live voice) | off | Wake word and calling by name. Needs voice input |
 
-モデルは `stackchan/voice/.env` の `OPENCODE_MODEL` と `OPENCODE_STT_MODEL` で変えます。`mimo-v2.6-flash` を使う場合は、Console の Go のページでモデルのアクセスを有効にしてください。無効のままだと、本体に「Goで音声認識のモデルが無効」と表示されます。
+Memory, answer cache, history, prompt cache and voice input need AI chat.
 
-- 録音は WAV のまま Go の音声入力対応モデルへ送り、文字起こしの文だけを返させます。ブラウザーの Web Speech API は使いません。
-- 呼びかけは本体の中で聞き取るため、Go へ送るのは呼ばれた後の言葉だけです。呼びかけのモデル（esp-sr の `wn9_histackchan_tts3`）は、ビルド時に固定版を取得して SHA-256 を照合し、書き込み時に本体の model 領域へ送ります。
-- 使用量は Go の利用枠に数えられます。本体の「使用量」と予算には、Go が実際に請求した金額だけを加えます。利用枠内は 0 ドルです。
-- Go はコーディングエージェント向けのサービスです。本体は `AKFW/<版>` の User-Agent と会話ごとのセッション ID を送ります。利用条件は [Go の説明](https://opencode.ai/docs/console/go/)を確認してください。
+## Set up, build and flash
 
-## 会話先と音声認識先を別々に選ぶ
+Connect only one StackChan by USB and keep the space around the head clear.
 
-`task setup:stackchan` の「本体マイクの音声認識」で、cloud モードで録音を送る先を選びます。変更後は「タップして音声入力」を含めてビルドし、本体に書き込みます。local モードに切り替えると音声認識と会話の両方が LAN 側に切り替わります。
+```sh
+nix develop
+task arduino:setup                 # pinned Arduino core and libraries in .local/
+task setup:stackchan               # Wi-Fi, LLM, speech recognition, keys, budget, face matching
+task device:init
+task device:select MODEL=stackchan
+task device:grant
+task device:backup:run             # full 16 MB flash backup with SHA-256
+task stackchan:build
+task stackchan:flash:run
+task stackchan:status              # compare version and build ID with the install record
+```
 
-| 選択 | 録音を送る先 | 設定 |
-| --- | --- | --- |
-| 0 自動（既定） | Go で会話する場合は Go、それ以外は既存の `STT_HOST` | 0.5.0 の接続先・モデルを引き継ぐ |
-| 1 OpenCode Go | Go の音声入力モデル | `OPENCODE_API_KEY` またはルートの `OPENGO`、`OPENCODE_STT_MODEL` |
-| 2 OpenAI | `gpt-transcribe` | `OPENAI_API_KEY` |
-| 3 Deepgram | Nova-3（日本語） | `DEEPGRAM_API_KEY` |
-| 4 LAN の Whisper | LAN 上の音声認識サーバー | `LOCAL_HOST`、`LOCAL_STT_PORT`、`LOCAL_STT_MODEL` |
-| 5 互換 API | HTTPS の `/v1/audio/transcriptions` | 本体用の `.env` で `STT_HOST`、`STT_MODEL`、そのサービスの `STT_API_KEY` を設定 |
+Settings go to `stackchan/voice/.env` (not tracked). The root `.env` may hold `OPENGO=` and `RAPIDAPI=`. `build.sh` generates `stackchan_voice_secrets.h` from them. `task stackchan:build:ci` compiles with the public example header only. Flashing stops unless the target device, the verified backup and both permission flags match. See [Safe device workflow](safe-workflow.md).
 
-たとえば会話先を OpenCode Go、音声認識先を Deepgram にすると、本体は録音を Deepgram に送り、文字起こしされた質問を Go に送ります。[Deepgram の録音ファイル API](https://developers.deepgram.com/docs/pre-recorded-audio)
+## Talk to it
 
-LAN の Whisper は本体から HTTP で接続します。日本語対応モデルを読み込んだサーバーを同じ LAN で起動し、`/v1/audio/transcriptions` で WAV の multipart 送信を受け付けるようにしてください。
-
-## PC なしで話し相手を名前で呼ぶ
-
-RapidAPI の [AI All-in-One](https://ai-engine.net/apis/all-in-one) を使い、PC なしで話し相手を名前で呼びます。カメラのプラグインが必要です。PC の管理画面での顔登録（[管理画面の説明](stackchan-control.md)の「話し相手の登録と本体の呼び名」）とは別の仕組みで、PC の照合結果がある間はそちらを優先します。
-
-1. RapidAPI で AI All-in-One を購読し、キーをリポジトリ直下の `.env` に `RAPIDAPI=` で置くか、`task setup:stackchan` で入力します。
-2. `task setup:stackchan` の最後の質問「顔照合を使う?」で `y` を選び、書き込みます。
-3. 登録する人がカメラの正面に一人で映った状態で、本体に話しかけます。
-
-| 話す言葉 | 動作 |
+| Input | Works when |
 | --- | --- |
-| 「顔を覚えて、ひろ」「ひろの顔を覚えて」 | 1.5 秒後のカメラ画像で登録する（最大8人） |
-| 「わたしはだれ？」 | その場で照合して答える |
-| 「ひろの顔を忘れて」 | その人の顔を RapidAPI と本体から消す |
-| 「顔をぜんぶ忘れて」 | RapidAPI の保管場所ごと消す |
+| Text on the admin page | AI chat is installed |
+| Tap the screen | 本体の音声入力 (voice input) is 画面のタップで聞く or 画面のタップと呼びかけで聞く |
+| Touch the head | The head-touch action is 起きて聞く (default) and voice input is not OFF |
+| Say the name, e.g. 「スタックチャン、今日は何曜日？」 | Live voice is installed and voice input includes 呼びかけ |
+| Say 「ハイ、スタックチャン」, then speak | Same as above |
 
-管理画面の「会話」に同じ言葉を入力しても動きます。本体マイクで会話を始めたときは、カメラ画像を1枚送って照合し、似ている度合いが 90 以上の人だけ名前を付けます。結果は10分間使い、続けて話しても照合し直しません。
+「ハイ、スタックチャン」 is detected on the device by esp-sr WakeNet9 (`wn9_histackchan_tts3`). The build fetches the model, checks its SHA-256, and the flash writes it to the `model` partition. To answer the name alone, the device sends every utterance to speech recognition and replies only when the text starts with the name. Sounds shorter than 0.2 s are not sent.
 
-- 無料プランは月50クレジットで、照合・登録・削除はどれも1回2クレジットです。失敗した呼び出しも数えられます。本体は RapidAPI が返す残りクレジットを読み、登録と削除の分として6クレジットを残した時点で照合を止めます。
-- RapidAPI へ送るのは、登録時と照合時のカメラ画像だけです。呼び名は送らず、本体で決めたランダムな ID で照合します。本体には写真を保存しません。保存するのは、その ID・呼び名・RapidAPI の顔 ID だけです。
-- 顔の特徴は RapidAPI 側に残ります。使わなくなったら「顔をぜんぶ忘れて」で消してください。
-- 写真と本人を見分ける生体検知はありません。名前を呼ぶためだけに使い、本人確認や解錠には使わないでください。
+After a call or a spoken conversation, 呼ばれた後の会話 (follow-up) decides whether the name is needed:
+
+| Follow-up | Answers without the name |
+| --- | --- |
+| 毎回名前で呼ぶ | Never |
+| 応答継続 (default) | Within 1, 3 (default), 5 or 10 minutes after each reply, up to 60 minutes after the call |
+| 絶対応答継続 | Until calls are turned off or the device restarts |
+
+While answering without the name, it replies to every voice it hears, including TV and nearby talk.
+
+The device answers these locally, without the LLM:
+
+| Say or type | Result |
+| --- | --- |
+| 「…って覚えて」 | Saves a pinned memory |
+| 「今日の使用量」「usage」 | Token and speech-recognition usage, estimated cost |
+| 電池・SD・本体情報・プラグインを尋ねる | Measured battery, SD space, version, installed plugins |
+| 「今何時」「今日は何日」 | Device clock |
+| 「パソコン、…」 | Sends the request to Codex on the PC ([admin page](stackchan-control.md)) |
+| 「顔を覚えて、なまえ」 | PC-less face registration (below) |
+
+## Sensor actions
+
+Each sensor event runs one action. Set them on the device (長押し → 会話 → 呼ばれた後の会話・自律動作へ → 自律動作の設定へ → センサーの動作へ) or on the admin page (設定 → センサーの動作).
+
+| Event (admin label) | Sensor | Detected when | Default |
+| --- | --- | --- | --- |
+| 頭をタッチ | Head touch (Si12T) | A short touch is released | 起きて聞く |
+| 頭をなでる | Head touch | Front, middle and back are touched in order, either way, within 0.1–1 s | よろこぶ |
+| 頭を長くさわる（1.5秒） | Head touch | The head is held for 1.5 s | よろこぶ |
+| 本体をゆらす | Accelerometer (BMI270) | Three swings of 0.7 G or more within 1.5 s. A drop also counts | おどろく |
+| 顔の前に手をかざす | Proximity (LTR-553ALS) | The reading rises 80 above its resting level | 起きる |
+| 部屋が暗くなる（10秒） | Light (LTR-553ALS) | 1 lux or less for 10 s | なにもしない |
+| 部屋が明るくなる（3秒） | Light | 3 lux or more for 3 s | なにもしない |
+
+| Action | Does |
+| --- | --- |
+| なにもしない | Nothing |
+| 起きて聞く | Wakes and records speech, like a screen tap. Needs voice input |
+| 起きる | Wakes with 「おはよう！」. If awake, looks up with 「ん？」 |
+| よろこぶ | Happy face and a nod |
+| おどろく | Surprised face, 「わっ！」 |
+| 眠る | Goes to sleep |
+| ことばで返す | The LLM replies to the event in one line. Needs AI chat |
+
+- The same event acts at most once every 1.5 s; ことばで返す at most once every 15 s.
+- Events are ignored while the device menu is open.
+- Touch, shake and hand events that waited more than 5 s behind other work are dropped. Light events and 試す are kept.
+- Lux is measured through the front window, so room light reads only a few lux.
+- Nothing triggers during the first second after boot, and the brightness at startup never triggers an event.
+- A sensor that is not found shows センサーなし on the device and センサーが見つかりません on the admin page.
+- The screen tap is set by 本体の音声入力, not here.
+
+## Device menu
+
+Hold the screen for 700 ms. Tap a row to change its value; the next value after the last returns to the first. とじる saves and returns to the face.
+
+| Tab | Rows |
+| --- | --- |
+| 会話 | LLM (cloud / local), voice input, history, follow-up → autonomy → sensor actions |
+| マイク | Gain, sensitivity, recording times, reset to defaults |
+| 表示 | Font size, bubble width, scroll speed → sleep settings, sleep now |
+| 情報 | Battery, SD, usage by period, plugin selection and install over the PC |
+| 記憶 | Memory on/off, browse and delete memories, organize now, what to do above 75% |
+
+## LLM and speech recognition
+
+`task setup:stackchan` chooses the cloud LLM and where device recordings go. The 会話先 row in the device menu switches between cloud and local (a LAN server).
+
+| LLM | Setup choice |
+| --- | --- |
+| DeepSeek | 1 |
+| OpenAI (GPT) | 2 |
+| OpenCode Go | 3 |
+| local | OpenAI-compatible server on the LAN (`LOCAL_HOST`, `LOCAL_LLM_PORT`) |
+
+| Speech recognition | Setup choice | Settings |
+| --- | --- | --- |
+| Automatic | 0 | OpenCode Go when chatting through Go, otherwise `STT_HOST` |
+| OpenCode Go | 1 | `OPENCODE_API_KEY` or root `OPENGO`, `OPENCODE_STT_MODEL` |
+| OpenAI | 2 | `OPENAI_API_KEY` (shared with GPT chat) |
+| Deepgram (Nova-3, Japanese) | 3 | `DEEPGRAM_API_KEY` |
+| Whisper on the LAN | 4 | `LOCAL_HOST`, `LOCAL_STT_PORT`, `LOCAL_STT_MODEL` |
+| Compatible API | 5 | `STT_HOST`, `STT_MODEL`, `STT_API_KEY` |
+
+The LAN server must accept a multipart WAV at `/v1/audio/transcriptions`. In local mode both chat and speech recognition use the LAN.
+
+OpenCode Go uses one key for chat and transcription. Models are set in `stackchan/voice/.env`:
+
+| Use | `.env` key | Default | Other models |
+| --- | --- | --- | --- |
+| Chat | `OPENCODE_MODEL` | `deepseek-v4.1-flash` | `glm-5.3-flash`, `hy4-flash` |
+| Transcription | `OPENCODE_STT_MODEL` | `gemini-4-argon` | `mimo-v2.6-flash` (enable it in the Go console first) |
+
+Cloud HTTPS checks certificates against the CA bundle, so the clock must sync over NTP after boot. The usage ledger adds only the cost Go actually charged. Answers get ［予算超過］ once the estimated monthly cost passes the budget set in setup.
+
+## PC-less face matching
+
+Uses the RapidAPI [AI All-in-One](https://ai-engine.net/apis/all-in-one) service and needs the camera plugin. Put the key in the root `.env` as `RAPIDAPI=` or enter it in setup, answer `y` to 顔照合を使う?, and flash.
+
+| Say | Result |
+| --- | --- |
+| 「顔を覚えて、なまえ」「なまえの顔を覚えて」 | Registers the person in front of the camera 1.5 s later (up to 8) |
+| 「わたしはだれ？」 | Matches now and answers |
+| 「なまえの顔を忘れて」 | Deletes that person on RapidAPI and the device |
+| 「顔をぜんぶ忘れて」 | Deletes the whole RapidAPI gallery |
+
+- When a spoken conversation starts, one camera image is matched. Only a similarity of 90 or more adds a name, and the result is reused for 10 minutes. A result from the PC admin page takes priority.
+- Each call costs 2 credits, failures included. The device stops matching when 6 credits remain for registration and deletion (free plan: 50 credits a month).
+- Only camera images are sent. Names stay on the device; RapidAPI sees a random ID.
+- There is no liveness check. Do not use it for authentication.
+
+## Neck
+
+- Yaw ±60°, pitch 0–75°, speed 5–45 °/s.
+- The neck does not move at boot. It moves only after a command.
+- It stops 900 ms after the last command from the admin page.
+- The firmware reads the factory servo calibration and never rewrites it.
+
+## Remote API
+
+The PC admin page is the client. Wi-Fi uses `POST /api/remote` on port 80 (mDNS `stackchan-voice.local`). Bluetooth uses the `Stackchan Remote` GATT service, one PC at a time. Requests and replies are JSON of 512 bytes or less and carry the 64-character token from `.local/stackchan-remote-token`. Face and camera images are served on port 8081 with the same token.
+
+| Group | Operations |
+| --- | --- |
+| Neck | `status`, `move`, `home`, `stop`, `heartbeat` |
+| Chat | `chat`, `chat_status`, `chat_reset`, `history` |
+| Settings | `behavior_settings`, `behavior_config` (optional `sensor_actions`, 7 values), `mic_settings`, `mic_config`, `screen_settings`, `screen_config`, `assistant_settings`, `assistant_config` |
+| State | `sleep`, `wake`, `autonomy_pause`, `autonomy_resume`, `hardware`, `usage` |
+| Sensors | `sensors` (readings and last event), `sensor_test` (runs the saved action for one event) |
+| Memory | `memory`, `memory_delete`, `memory_organize`, `memory_summary`, `memory_config`, `brain` |
+| PC | `speaker`, `agent_take`, `agent_reply`, `device_update`, `device_update_ack` |
+
+## Storage
+
+| Data | Place |
+| --- | --- |
+| Settings, history, usage ledger | NVS |
+| Memories | `memory` partition (9 MB, LittleFS) |
+| Wake-word model | `model` partition |
+| Conversation log, answer cache | SD card (FAT32), when mounted |
+
+Settings saved by earlier AKFW versions are carried over on first boot.
+
+## Known limitations
+
+- The device speaker is not used. The admin page can read replies aloud in the browser.
+- Calling by name sends every utterance to the speech-recognition service.
+- While the device fetches a reply over HTTPS, it does not listen for calls. Listening resumes about 2 s later.
+- There is no two-way voice streaming.
+- Organizing a nearly full memory blocks remote control while it runs.
+- A sleep request from the admin page is ignored while the device menu is open.
+- SD cards must be FAT32. exFAT is not supported.
+- Sensor thresholds are fixed in the firmware (`scv_sensor_policy.h`).

@@ -1,5 +1,5 @@
-site_name: AKFW 説明書
-site_description: AKFWのファームウェア、管理画面、安全な書き込み、復旧方法
+site_name: AKFW documentation
+site_description: AKFW firmware for StackChan K151, its admin page, safe flashing and recovery
 repo_url: https://github.com/hjosugi/stackchan
 repo_name: hjosugi/stackchan
 edit_uri: edit/main/docs/
@@ -9,15 +9,38 @@ site_dir: .local/site
 
 theme:
   name: mkdocs
-  locale: ja
+  locale: en
   favicon: img/stackchan-face.png
   navigation_depth: 3
   # highlight.jsはCDNから読み込まれる。説明書は管理画面と同じオリジンで配るため使わない。
   highlightjs: false
 
+nav:
+  - Home: index.md
+  - AKFW firmware: stackchan-voice-firmware.md
+  - Admin page: stackchan-control.md
+  - Safe device workflow: safe-workflow.md
+  - Recovery: recovery.md
+  - Verification: stackchan-verification.md
+  - Hardware: hardware-inventory.md
+  - Official firmware build: stackchan-factory.md
+  - Community firmware: community-firmware.md
+  - 日本語:
+      - 説明書: ja/index.md
+      - AKFW ファームウェア: ja/stackchan-voice-firmware.md
+      - 管理画面: ja/stackchan-control.md
+      - 安全な実機手順: ja/safe-workflow.md
+      - 復旧: ja/recovery.md
+      - 検証: ja/stackchan-verification.md
+      - ハードウェア: ja/hardware-inventory.md
+      - 公式ファームのビルド: ja/stackchan-factory.md
+      - コミュニティ版: ja/community-firmware.md
+
 plugins:
   - search:
-      lang: ja
+      lang:
+        - en
+        - ja
       indexing: full
 
 markdown_extensions:
