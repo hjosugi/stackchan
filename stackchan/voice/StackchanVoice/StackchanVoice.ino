@@ -32,6 +32,7 @@ using namespace m5avatar;
 // 複数の無名namespaceは同じ名前空間を共有するのでグローバルは相互に見える）。
 // 依存順（定義は使用より前）に include すること。
 #include "scv_globals.h"       // 定数・Endpoint表・小さなグローバル
+#include "scv_sensor_hw.h"      // 頭のタッチ・ゆれ・手かざし・明るさを別タスクで読み、起きたことをキューへ入れる
 #include "scv_mic.h"           // 本体・管理画面で共有するマイク設定
 #include "scv_screen.h"        // 吹き出し・文字サイズ
 #include "scv_display.h"       // say/showStatus/showAnswer と表情・モーション
@@ -51,11 +52,10 @@ using namespace m5avatar;
 #include "scv_plugin.h"        // 本体で選んだ構成をPCへ渡す
 #include "scv_menu.h"          // 設定/自発/メニュー
 #include "scv_conversation.h"  // 返事（LLM）と、タップ・呼びかけ・名前なしの続きの会話
-#include "scv_sensors.h"       // 頭のタッチ・ゆれ・手かざし・明るさで、選んだ動作をする
+#include "scv_sensors.h"       // キューから取り出した起きたことに、選んだ動作をする
 #include "scv_remote.h"        // Wi-Fi / BLE遠隔操作（音声処理とは別タスク）
 #include "scv_video.h"         // 本体の顔とカメラを認証付きHTTPで配信
 #include "scv_cloudface.h"     // PCなしの顔照合（RapidAPI、任意）
-
 
 bool wifiStarted = false;
 void wifiTick() {
@@ -145,7 +145,6 @@ void setup() {
   while (WiFi.status() != WL_CONNECTED && static_cast<int32_t>(deadline - millis()) > 0) delay(100);
   wifiTick();
 
-
   if (scv_features::has(scv_features::Memory)) memTrim();
   backendLocal = SCV_PREFER_LOCAL;  // 既定モード。実行中は上部タップで切替可。
   if (WiFi.status() != WL_CONNECTED) {
@@ -164,6 +163,51 @@ void setup() {
   if (scv_behavior::callListens(voice)) ways += String(ways.isEmpty() ? "「" : "か、「") + robotName() + "」と よぶ";
   say(ways.isEmpty() ? String("こんにちは。ながおしで せっていを ひらくよ。")
                      : "こんにちは。" + ways + "と はなせるよ。ながおしで せってい。");
+}
+
+// 画面に触れた（指が触れている間だけ loop から呼ぶ）。メニュー中は触った行を切り替える。メニューを
+// 閉じているときは、短く触ると話しかけるか起こし、700ms 押し続けると設定メニューを開く。
+void handleScreenTouch() {
+  loopStage = "touch";
+  const bool wasAsleep = asleep;
+  noteActivity(); behaviorTick(inMenu);
+  auto detail = M5.Touch.getDetail();
+
+  if (inMenu) {
+    // メニュー中: 触った項目を切替。「とじる」で保存して終了。
+    menuTouch(detail.x, detail.y);
+  } else {
+    // 画面を短タップ=話しかける / 長押し(700ms)=設定メニュー。
+    uint32_t pressStart = millis();
+    while (M5.Touch.getCount() > 0 && millis() - pressStart < 700) {
+      M5.update();
+      delay(10);
+    }
+    if (M5.Touch.getCount() > 0) {
+      inMenu = true;
+      menuPage = 0;
+      menuIndex = 0;
+      avatarFrameGate.pause();  // LCDや設定ロックを保持したままタスクを止めない
+      drawMenuPanel();
+    } else {
+      // 触った側へ顔を向けて話しかける。
+      g_listenGazeH = (160.0f - detail.x) / 160.0f * 0.6f;
+      if (wasAsleep) poseReset();
+      // 眠っていても、タップで話す設定なら起きてそのまま聞く（起こすだけのタップで話し声を捨てない）。
+      if (scv_features::has(scv_features::Microphone) && scv_behavior::tapListens(behaviorSnapshot().voiceMode))
+        handleInteraction();
+      else if (wasAsleep) say("");
+      else if (scv_behavior::callListens(behaviorSnapshot().voiceMode)) say(String("「") + robotName() + "」と よんでね。");
+      else { moodHappy(); say("ながおしで せっていを ひらけるよ。"); }
+    }
+  }
+
+  // 誤連打防止: 指を離すまで待つ
+  while (M5.Touch.getCount() > 0) {
+    M5.update();
+    delay(10);
+  }
+  delay(150);
 }
 
 void loop() {
@@ -186,47 +230,6 @@ void loop() {
   voiceTick();
   sensorTick();
 
-  if (M5.Touch.getCount() > 0) {
-    loopStage = "touch";
-    const bool wasAsleep=asleep;
-    noteActivity(); behaviorTick(inMenu);
-    auto detail = M5.Touch.getDetail();
-
-    if (inMenu) {
-      // メニュー中: 触った項目を切替。「とじる」で保存して終了。
-      menuTouch(detail.x, detail.y);
-    } else {
-      // 画面を短タップ=話しかける / 長押し(700ms)=設定メニュー。
-      uint32_t pressStart = millis();
-      while (M5.Touch.getCount() > 0 && millis() - pressStart < 700) {
-        M5.update();
-        delay(10);
-      }
-      if (M5.Touch.getCount() > 0) {
-        inMenu = true;
-        menuPage = 0;
-        menuIndex = 0;
-        avatarFrameGate.pause();  // LCDや設定ロックを保持したままタスクを止めない
-        drawMenuPanel();
-      } else {
-        // 触った側へ顔を向けて話しかける。
-        g_listenGazeH = (160.0f - detail.x) / 160.0f * 0.6f;
-        if (wasAsleep) poseReset();
-        // 眠っていても、タップで話す設定なら起きてそのまま聞く（起こすだけのタップで話し声を捨てない）。
-        if (scv_features::has(scv_features::Microphone) && scv_behavior::tapListens(behaviorSnapshot().voiceMode))
-          handleInteraction();
-        else if (wasAsleep) say("");
-        else if (scv_behavior::callListens(behaviorSnapshot().voiceMode)) say(String("「") + robotName() + "」と よんでね。");
-        else { moodHappy(); say("ながおしで せっていを ひらけるよ。"); }
-      }
-    }
-
-    // 誤連打防止: 指を離すまで待つ
-    while (M5.Touch.getCount() > 0) {
-      M5.update();
-      delay(10);
-    }
-    delay(150);
-  }
+  if (M5.Touch.getCount() > 0) handleScreenTouch();
   delay(10);
 }

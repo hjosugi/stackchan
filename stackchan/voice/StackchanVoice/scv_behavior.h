@@ -23,6 +23,11 @@ void noteActivity() {
   sleepRequested = false;
   autonomyPaused = true;
 }
+// 眠れる状態にする。画面は次の behaviorTick で暗くなる。眠っている間は自律動作も止まる。
+void requestSleep() {
+  autonomyPaused = true;
+  sleepRequested = true;
+}
 // 項目を足すたびに保存の名前を変える。古い保存は次のように読み、足した項目は既定値で補う。
 // 0.7.5 の behavior_v2: 18バイト。センサーの動作は既定値（0.7.6 から）。
 // 0.7.3 までの behavior_v1: 14バイト。前の7項目として読む。

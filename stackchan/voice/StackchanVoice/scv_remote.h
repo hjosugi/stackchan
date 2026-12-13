@@ -108,6 +108,28 @@ bool remoteTokenMatches(const char *supplied) {
   return diff == 0;
 }
 
+// 省略できる項目を読む。送られなければ今の値を保ち、値が uint16_t でなければ false。
+bool readOptionalUint16(JsonVariantConst input, const char *name, uint16_t &value) {
+  const JsonVariantConst field = input[name];
+  if (field.isNull()) return true;
+  if (!field.is<uint16_t>()) return false;
+  value = field.as<uint16_t>();
+  return true;
+}
+
+// センサーの動作（0.7.6 から）。起きたことの数だけ並んだ、動作の番号。送られなければ今の値を保つ。
+bool readSensorActions(JsonVariantConst input, uint16_t (&actions)[scv_sensor::kEventCount]) {
+  const JsonVariantConst field = input["sensor_actions"];
+  if (field.isNull()) return true;
+  const JsonArrayConst list = field.as<JsonArrayConst>();
+  if (list.isNull() || list.size() != scv_sensor::kEventCount) return false;
+  for (size_t i = 0; i < scv_sensor::kEventCount; ++i) {
+    if (!list[i].is<uint16_t>()) return false;
+    actions[i] = list[i].as<uint16_t>();
+  }
+  return true;
+}
+
 // Callbacks only change targets. All servo IO, including the deadman, has one
 // owner.
 String remoteRequest(const char *body, size_t size) {
@@ -159,28 +181,13 @@ String remoteRequest(const char *body, size_t size) {
       else if (op == "memory_organize")
         output["removed"] = organizeMemory();
     } else if (op == "behavior_config") {
-      // 0.7.4 までの管理アプリは「呼ばれた後の会話」を送らない。送られなければ今の値を保つ。
       scv_behavior::Settings s = behaviorSnapshot();
-      const char *followNames[] = {"follow_mode", "follow_minutes"};
-      for (const char *name : followNames)
-        if (!input[name].isNull() && !input[name].is<uint16_t>())
-          error = "invalid_behavior";
-      if (!input["follow_mode"].isNull())
-        s.followMode = input["follow_mode"].as<uint16_t>();
-      if (!input["follow_minutes"].isNull())
-        s.followMinutes = input["follow_minutes"].as<uint16_t>();
-      // センサーの動作（0.7.6 から）。送られなければ今の値を保つ。
-      if (!input["sensor_actions"].isNull()) {
-        JsonArrayConst actions = input["sensor_actions"].as<JsonArrayConst>();
-        if (actions.isNull() || actions.size() != scv_sensor::kEventCount)
-          error = "invalid_behavior";
-        else
-          for (size_t i = 0; i < scv_sensor::kEventCount; ++i) {
-            if (!actions[i].is<uint16_t>())
-              error = "invalid_behavior";
-            s.sensorActions[i] = actions[i].as<uint16_t>();
-          }
-      }
+      // 0.7.4 までの管理アプリは「呼ばれた後の会話」を、0.7.5 までの管理アプリはセンサーの動作を送らない。
+      // 送られなければ今の値を保つ。
+      if (!readOptionalUint16(input, "follow_mode", s.followMode) ||
+          !readOptionalUint16(input, "follow_minutes", s.followMinutes) ||
+          !readSensorActions(input, s.sensorActions))
+        error = "invalid_behavior";
       const char *names[] = {"sleep_after_s", "dim_percent",
                              "history_mode",  "voice_mode",
                              "autonomy_mode", "autonomy_interval_s"};
@@ -207,8 +214,7 @@ String remoteRequest(const char *body, size_t size) {
     } else if (op == "sensors") {
       // Read only.
     } else if (op == "sleep") {
-      autonomyPaused = true;
-      sleepRequested = true;
+      requestSleep();
     } else if (op == "wake") {
       noteActivity();
     } else if (op == "autonomy_pause") {
