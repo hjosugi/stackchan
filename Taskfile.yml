@@ -154,7 +154,7 @@ tasks:
     desc: 遠隔操作の入力検証・通信切替・API保護を検証する（実機操作なし）
     cmds:
       - uv run --project pc/stackchan-control --frozen python -m unittest discover -s pc/stackchan-control/tests -v
-      - node --check pc/stackchan-control/static/app.js
+      - for script in pc/stackchan-control/static/*.js; do node --check "$script"; done
 
   stackchan:control:browser:test:
     desc: 管理画面をブラウザーで検証（Playwrightが必要、実機への操作なし）

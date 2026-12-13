@@ -76,7 +76,9 @@ PY
 
 python3 "$M5_REPO_ROOT/scripts/check-markdown-links.py"
 
-node --check "$M5_REPO_ROOT/pc/stackchan-control/static/app.js"
+for script in "$M5_REPO_ROOT"/pc/stackchan-control/static/*.js; do
+  node --check "$script"
+done
 
 awk -F '\t' '
   /^#/ || NF == 0 { next }
