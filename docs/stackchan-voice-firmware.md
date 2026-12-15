@@ -86,7 +86,7 @@ Each sensor event runs one action. Set them on the device (長押し → 会話 
 | 頭をなでる | Head touch | Front, middle and back are touched in order, either way, within 0.1–1 s | よろこぶ |
 | 頭を長くさわる（1.5秒） | Head touch | The head is held for 1.5 s | よろこぶ |
 | 本体をゆらす | Accelerometer (BMI270) | Three swings of 0.7 G or more within 1.5 s. A drop also counts | おどろく |
-| 顔の前に手をかざす | Proximity (LTR-553ALS) | The reading rises 80 above its resting level | 起きる |
+| 顔の前に手をかざす | Proximity (LTR-553ALS) | Two readings in a row are 80 above the resting level | 起きる |
 | 部屋が暗くなる（10秒） | Light (LTR-553ALS) | 1 lux or less for 10 s | なにもしない |
 | 部屋が明るくなる（3秒） | Light | 3 lux or more for 3 s | なにもしない |
 

@@ -47,8 +47,6 @@ class LightSensor : public m5::I2C_Device {
 Si12T headSensor(SI12T_Type_Low, SI12T_Sensitivity_Level_3);
 LightSensor lightSensor;
 bool headReady = false, imuReady = false, lightReady = false;
-// 頭のタッチのレジスタ 0x02〜0x12（感度・CTRL・チャンネル・出力）を1秒ごとに読んだ値。
-constexpr uint8_t kHeadRegFirst = SI12T_SENSITIVITY1_ADDR, kHeadRegCount = SI12T_OUTPUT3_ADDR - kHeadRegFirst + 1;
 constexpr uint32_t kHeadPollMs = 20, kImuPollMs = 20, kLightPollMs = 100;
 
 // 管理画面に見せる値。センサーのタスクが値を写し、loop が最後に反応したことを書く。
@@ -56,7 +54,6 @@ struct SensorReadings {
   uint8_t head[3] = {0, 0, 0};  // 前・中・後ろ（0〜3）
   uint8_t headRaw = 0;          // 頭のタッチの出力（0x10）そのもの
   uint32_t headReads = 0, headErrors = 0;
-  uint8_t headRegs[kHeadRegCount] = {};
   float accelG = 0, lux = 0;
   uint16_t proximity = 0;
   int8_t lastEvent = -1;
@@ -79,8 +76,8 @@ uint32_t sensorStartedAt = 0;  // 頭のタッチは動き始めに基準を測�
 
 // 前回読んだ時刻と値、判定の状態。センサーのタスクだけが持つ。
 struct SensorSamples {
-  uint32_t headAt = 0, imuAt = 0, lightAt = 0, headRegsAt = 0;
-  uint8_t head[3] = {0, 0, 0}, headRaw = 0, headRegs[kHeadRegCount] = {};
+  uint32_t headAt = 0, imuAt = 0, lightAt = 0;
+  uint8_t head[3] = {0, 0, 0}, headRaw = 0;
   uint32_t headReads = 0, headErrors = 0;  // 読めた回数と読めなかった回数（読めないと頭は 0 のまま）
   float accelG = 0, lux = 0;
   uint16_t proximity = 0;
@@ -126,10 +123,6 @@ void pollHead(uint32_t now) {
     samples.head[2] = raw & 3;
   }
   sensorEmit(scv_sensor::headUpdate(headGesture, samples.head, now), now);
-  if (now - samples.headRegsAt >= 1000) {
-    samples.headRegsAt = now;
-    for (uint8_t i = 0; i < kHeadRegCount; ++i) headSensor.readRegister(kHeadRegFirst + i, &samples.headRegs[i], 1);
-  }
 }
 
 void pollImu(uint32_t now) {
@@ -165,7 +158,6 @@ void sensorsPoll() {
   sensorReadings.headRaw = samples.headRaw;
   sensorReadings.headReads = samples.headReads;
   sensorReadings.headErrors = samples.headErrors;
-  memcpy(sensorReadings.headRegs, samples.headRegs, kHeadRegCount);
   sensorReadings.accelG = samples.accelG;
   sensorReadings.proximity = samples.proximity;
   sensorReadings.lux = samples.lux;
@@ -204,9 +196,6 @@ void sensorsJson(JsonObject out) {
   out["head_raw"] = r.headRaw;
   out["head_reads"] = r.headReads;
   out["head_errors"] = r.headErrors;
-  char regs[kHeadRegCount * 2 + 1];
-  for (uint8_t i = 0; i < kHeadRegCount; ++i) snprintf(regs + i * 2, 3, "%02x", r.headRegs[i]);
-  out["head_regs"] = regs;  // 0x02 から順に16進2桁ずつ
   out["accel_g"] = roundf(r.accelG * 100) / 100;
   out["proximity"] = r.proximity;
   out["lux"] = roundf(r.lux * 10) / 10;

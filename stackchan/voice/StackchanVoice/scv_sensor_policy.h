@@ -121,14 +121,15 @@ inline bool shakeUpdate(ShakeDetector& s, float magnitudeG, uint32_t now) {
 }
 
 // ---- 顔に手をかざす（近接センサー、0〜2047） ---------------------------------------
-// 何もないときの値を少しずつ追い、そこから kNearDelta 上がったら手がかざされた。kFarDelta まで
-// 下がったら離れた。置き物などで kNearStayMs 近いままなら、それを新しい基準にする。
+// 何もないときの値を少しずつ追い、そこから kNearDelta 上がった値が kNearReads 回続いたら手がかざされた。
+// 上位ビットがすべて立った値（1793〜1799 など）が1回だけ読めることがあるので、1回では数えない。
+// kFarDelta まで下がったら離れた。置き物などで kNearStayMs 近いままなら、それを新しい基準にする。
 // 動き始めの kWarmupReads 回は測り終わっていないことがあるので、基準にするだけで数えない。
 constexpr uint16_t kNearDelta = 80, kFarDelta = 40;  // 何もないときは 0〜10 くらい
 constexpr uint32_t kNearStayMs = 10000, kHandCooldownMs = 2000;
-constexpr uint8_t kWarmupReads = 5;
+constexpr uint8_t kWarmupReads = 5, kNearReads = 2;
 struct Proximity {
-  uint8_t warmup = kWarmupReads;
+  uint8_t warmup = kWarmupReads, nearReads = 0;
   bool nearNow = false, firedOnce = false;
   float baseline = 0;
   uint32_t nearSince = 0, firedAt = 0;
@@ -149,6 +150,8 @@ inline bool proximityUpdate(Proximity& p, uint16_t raw, uint32_t now) {
     return false;
   }
   if (raw >= p.baseline + kNearDelta) {
+    if (++p.nearReads < kNearReads) return false;  // 基準はそのままで、次の読みを待つ
+    p.nearReads = 0;
     p.nearNow = true;
     p.nearSince = now;
     if (p.firedOnce && now - p.firedAt < kHandCooldownMs) return false;
@@ -156,6 +159,7 @@ inline bool proximityUpdate(Proximity& p, uint16_t raw, uint32_t now) {
     p.firedAt = now;
     return true;
   }
+  p.nearReads = 0;
   p.baseline += (float(raw) - p.baseline) * 0.05f;
   return false;
 }

@@ -153,14 +153,20 @@ int main() {
     uint32_t at = 0;
     assert(!proximityUpdate(start, 0, at += 100));
     for (int i = 0; i < 10; ++i) assert(!proximityUpdate(start, 300, at += 100));
-    assert(proximityUpdate(start, 450, at += 100));
+    assert(!proximityUpdate(start, 450, at += 100) && proximityUpdate(start, 450, at += 100));
     Proximity p;
     uint32_t now = 0;
     for (int i = 0; i < 50; ++i) assert(!proximityUpdate(p, 30 + i % 5, now += 100));
-    assert(proximityUpdate(p, 400, now += 100));
+    // 1回だけ跳ねた読み違いは数えない。
+    for (int i = 0; i < 20; ++i) {
+      assert(!proximityUpdate(p, 1795, now += 100));
+      assert(!proximityUpdate(p, 3, now += 100));
+    }
+    for (int i = 0; i < 30; ++i) assert(!proximityUpdate(p, 32, now += 100));
+    assert(!proximityUpdate(p, 400, now += 100) && proximityUpdate(p, 400, now += 100));
     for (int i = 0; i < 10; ++i) assert(!proximityUpdate(p, 400, now += 100));
     for (int i = 0; i < 30; ++i) assert(!proximityUpdate(p, 32, now += 100));
-    assert(proximityUpdate(p, 400, now += 100));
+    assert(!proximityUpdate(p, 400, now += 100) && proximityUpdate(p, 400, now += 100));
     // 置き物で近いままなら、それを基準にして数えなくなる。
     for (int i = 0; i < 120; ++i) assert(!proximityUpdate(p, 400, now += 100));
     assert(!p.nearNow);
@@ -169,9 +175,9 @@ int main() {
     Proximity q;
     now = 0;
     for (int i = 0; i < kWarmupReads; ++i) proximityUpdate(q, 30, now += 100);
-    assert(proximityUpdate(q, 400, now += 100));
+    assert(!proximityUpdate(q, 400, now += 100) && proximityUpdate(q, 400, now += 100));
     assert(!proximityUpdate(q, 30, now += 100));
-    assert(!proximityUpdate(q, 400, now += 100));
+    assert(!proximityUpdate(q, 400, now += 100) && !proximityUpdate(q, 400, now += 100));
   }
 
   // 照度: データシートの式。暗いと0、赤外ばかりも0。
