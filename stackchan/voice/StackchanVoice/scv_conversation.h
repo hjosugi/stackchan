@@ -179,7 +179,7 @@ void answerCall() {
   behaviorTick(false);
   followStart();
   String speaker;
-  const size_t samples = recordUtterance(true, speaker, 5000);
+  const size_t samples = recordUtterance(speaker, 5000);
   if (samples < kMinSpeechSamples) {
     say("うん、なあに？");
     followReplied();  // 声を待った5秒ぶんを、名前なしで話せる時間から引かない
@@ -191,7 +191,7 @@ void answerCall() {
 // 画面タップ=話す。少し待って声を録り、無音で自動確定。
 void handleInteraction() {
   String speaker;
-  const size_t samples = recordUtterance(true, speaker);
+  const size_t samples = recordUtterance(speaker);
   if (samples < kMinSpeechSamples) {
     // 声が入らなければ静かに待機へ戻す（会話とかぶるので反応は出さない）。
     poseReset();
@@ -205,33 +205,31 @@ void handleInteraction() {
 // 呼びかけを聞く。loop から毎回呼ぶ。
 // 本体の WakeNet が「ハイ、スタックチャン」を聞き取る。同じ音の流れで話し声も切り出し、話し終わったら
 // 文字起こしして先頭の呼び名（「スタックチャン」だけでもよい）を探す。呼ばれた後は「呼ばれた後の会話」の
-// 設定に従って、名前なしの話し声にも答える。モデルを読めないときは、0.5 までと同じく1回ずつ録音する。
+// 設定に従って、名前なしの話し声にも答える。モデルを読めないときも、声の切り出しは続ける。
 void voiceTick() {
   const auto settings = behaviorSnapshot();
   if (!scv_features::has(scv_features::LiveVoice) || !scv_behavior::callListens(settings.voiceMode)) {
     voiceFollow.active = false;
+    wakeWordRelease();
     return;
   }
   if (voiceFollow.active && !scv_behavior::following(voiceFollow, settings, millis())) {
     voiceFollow.active = false;
     Serial.println("SCV_FOLLOW end");
   }
-  if (inMenu || M5.Touch.getCount() > 0) return;
-  if (wakeWordReady()) {
-    const WakeEvent event = wakeWordListen();
-    if (event == WakeEvent::Call) {
-      loopStage = "answer";
-      answerCall();
-    } else if (event == WakeEvent::Speech) {
-      loopStage = "transcribe";
-      answerHeard(wakeSpeech.captured, wakeSpeech.speaker);
-    }
+  if (inMenu) {
+    wakeWordRelease();
     return;
   }
-  loopStage = "transcribe";
-  String speaker;
-  const size_t samples = recordUtterance(false, speaker);
-  if (samples >= kMinSpeechSamples) answerHeard(samples, speaker);
+  if (M5.Touch.getCount() > 0) return;
+  const WakeEvent event = wakeWordListen();
+  if (event == WakeEvent::Call) {
+    loopStage = "answer";
+    answerCall();
+  } else if (event == WakeEvent::Speech) {
+    loopStage = "transcribe";
+    answerHeard(wakeSpeech.captured, wakeSpeech.speaker);
+  }
 }
 
 }  // namespace

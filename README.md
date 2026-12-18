@@ -4,7 +4,7 @@
 
 AKFW is firmware for the M5Stack StackChan K151 (CoreS3). This repository holds the firmware, the PC admin page that controls it, and scripts that write it safely. The general M5Stack environment and Cardputer live in [hjosugi/m5stack](https://github.com/hjosugi/m5stack).
 
-AKFW 0.7.8 shows a face and answers in a speech bubble. You talk to it by text from a PC or phone, by tapping the screen, by touching its head, or by calling its name. Replies come from DeepSeek, OpenAI (GPT), OpenCode Go or an LLM on the LAN. Each sensor event — head tap, stroke or hold, a shake, a hand over the face, the room going dark or bright — runs an action you choose. Optional plugins add voice input, calling by name, memory, camera face matching and idle autonomy.
+AKFW 0.7.9 shows a face and answers in a speech bubble. You talk to it by text from a PC or phone, by tapping the screen, by touching its head, or by calling its name. Replies come from DeepSeek, OpenAI (GPT), OpenCode Go or an LLM on the LAN. Each sensor event — head tap, stroke or hold, a shake, a hand over the face, the room going dark or bright — runs an action you choose. Optional plugins add voice input, calling by name, memory, camera face matching and idle autonomy.
 
 ## Layout
 

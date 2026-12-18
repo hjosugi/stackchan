@@ -64,6 +64,14 @@ class ValidationTests(unittest.TestCase):
                 control.validate_command({'op': 'history', 'index': index})
 
     @unittest.skipUnless(shutil.which('g++'), 'C++ compiler unavailable')
+    def test_continuous_wake_audio_and_memory_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'wake-policy-test'
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                            str(BASE / 'tests/wake_policy_test.cpp'), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
+    @unittest.skipUnless(shutil.which('g++'), 'C++ compiler unavailable')
     def test_sleep_autonomy_and_daily_ledger(self):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / 'behavior-policy-test'

@@ -123,7 +123,6 @@ void behaviorTick(bool menuOpen) {
     }
   }
   const auto s = behaviorSnapshot();
-  if (!s.voiceMode && M5.Mic.isRunning()) M5.Mic.end();
   bool shouldSleep =
       !menuOpen && (sleepRequested ||
                     (s.sleepEnabled && scv_behavior::idleExpired(millis(), humanActivity, s.sleepAfter)));

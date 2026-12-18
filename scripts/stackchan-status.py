@@ -25,9 +25,16 @@ def main():
     settings = read('behavior')
     modes = {0: 'オフ', 1: 'タップ', 2: '呼びかけ', 3: 'タップと呼びかけ'}
     print(f"音声入力 {modes[settings['voice_mode']]} / 保存状態 {settings['save_state']}")
-    hearing = {'device': '「ハイ、スタックチャン」は本体で、呼び名は文字起こしで聞き取り中', 'transcription': '文字起こしで呼び名を探す', 'idle': '開始前'}
+    hearing = {
+        'device': '「ハイ、スタックチャン」は本体で、呼び名は文字起こしで聞き取り中',
+        'transcription': '文字起こしで呼び名を聞き取り中（本体のモデルは停止中）',
+        'idle': '待ち受け休止中',
+        'unavailable': 'マイクまたは録音バッファを準備できません。再試行中です。',
+    }
     if settings['voice_mode'] >= 2 and board.get('wake_word') in hearing:
         print('呼びかけ', hearing[board['wake_word']])
+        if 'wake_hits' in board:
+            print(f"起動後の本体検出 {board['wake_hits']} 回 / 処理 {board.get('loop_stage', '不明')}")
     if board.get('voice_agent'):
         print('呼び名', read('assistant')['name'])
 

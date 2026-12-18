@@ -208,7 +208,7 @@ void loadMemory() {
       heap_caps_calloc(scv_memory::Capacity, sizeof(scv_memory::Meta), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   memKeyHash = static_cast<uint32_t*>(
       heap_caps_calloc(scv_memory::Capacity, sizeof(uint32_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  memHeadDirty = static_cast<uint8_t*>(calloc(scv_memory::Capacity / 8, 1));
+  memHeadDirty = static_cast<uint8_t*>(ps_calloc(scv_memory::Capacity / 8, 1));
   if (!memSlots || !memKeyHash || !memHeadDirty || !LittleFS.begin(true, kMemoryMount, 4, "memory")) {
     memorySaveFailed = true;
     return;

@@ -24,10 +24,11 @@ constexpr uint32_t kMinVoicedMs = 200;
 constexpr uint32_t kMicSettleMs = 500;
 
 // 一発話を録音。設定は録音開始時に固定し、変更は次の録音へ反映する。
-// announce=false は無告知（呼びかけのモデルを使えない本体の常時listen用）。声が無ければ0を返す。
+// タップか本体での呼びかけ検出の後だけ使う。声が無ければ0を返す。
 // minWaitStartMs: 呼びかけの直後は、話し始めるまで少し長く待つ。
-size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs = 0) {
+size_t recordUtterance(String& speaker, uint32_t minWaitStartMs = 0) {
   if (!recBuffer || !behaviorSnapshot().voiceMode) return 0;
+  const bool warm = M5.Mic.isRunning();
   wakeWordPause();
   auto settings = micSnapshot();
   if (settings.waitStartMs < minWaitStartMs) settings.waitStartMs = minWaitStartMs;
@@ -36,16 +37,14 @@ size_t recordUtterance(bool announce, String& speaker, uint32_t minWaitStartMs =
   bool micOk = false;
   for (int retry = 0; retry < 3 && !micOk; ++retry) {
     if (retry > 0) delay(50);
-    micOk = M5.Mic.begin();
+    micOk = startMic();
   }
   if (!micOk) return 0;
-  if (announce) {
-    moodListening();
-    say("どうぞ…");
-  }
+  moodListening();
+  say("どうぞ…");
   bool heard = false;
   size_t total = 0, voicedEnd = 0;  // voicedEnd: 最後に声と数えた塊の終わり
-  uint32_t voicedMs = 0, settleMs = kMicSettleMs;
+  uint32_t voicedMs = 0, settleMs = warm ? 0 : kMicSettleMs;
   double loudest = 0;  // 記録用: 録音中でいちばん大きかった塊の RMS
   uint32_t silentMs = 0;
   uint32_t waitedMs = 0;
