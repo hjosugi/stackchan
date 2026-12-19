@@ -74,12 +74,16 @@ function voiceActivity(status) {
       `録音済み・音声認識を約${seconds}秒待っています` : `返事を準備中（約${seconds}秒）`;
   } else voiceWait = null;
   if (status.menu_open) return '本体で設定中';
+  if (stage === 'mic_record') return 'マイクテストの録音中';
+  if (stage === 'mic_transcribe') return '指定文を音声認識中';
   if (status.loop_stage === 'mic_test') return 'マイクをテスト中';
   if (status.loop_stage === 'record') return 'マイクで録音中';
   if (status.loop_stage === 'reply') return '返事を準備中';
   if (status.loop_stage === 'transcribe') return '音声認識中';
   if (!status.hands_free) return '';
   if (status.wake_word === 'unavailable') return 'マイクの起動を再試行中';
+  if (status.wake_word === 'trigger') return '「ハイ、スタックチャン」の合図待ち';
+  if (status.wake_word === 'no_trigger') return '合図を検出できません。待機中の音声は送りません。';
   if (status.microphone_running && status.wake_word === 'device') return '呼びかけ待ち';
   if (status.microphone_running && status.wake_word === 'transcription') return '呼び名を音声認識で確認中';
   return '呼びかけ待ちを休止中';

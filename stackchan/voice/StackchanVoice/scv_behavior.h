@@ -32,7 +32,7 @@ void requestSleep() {
 // 0.7.5 の behavior_v2: 18バイト。センサーの動作は既定値（0.7.6 から）。
 // 0.7.3 までの behavior_v1: 14バイト。前の7項目として読む。
 // 0.7.4 の behavior_v1: 18バイト。同じ並びで読み、呼ばれた後の時間を選べる分に合わせる。
-constexpr const char* kBehaviorKey = "behavior_v3";
+constexpr const char* kBehaviorKey = "behavior_v4";
 // 導入していない機能を使う動作は、近い動作に置き換える。
 uint16_t installedSensorAction(uint16_t action) {
   if (action == scv_sensor::Listen && !scv_features::has(scv_features::Microphone)) return scv_sensor::Wake;
@@ -44,6 +44,9 @@ void loadBehavior() {
   bool save = false;
   if (prefs.getBytesLength(kBehaviorKey) == sizeof(value)) {
     prefs.getBytes(kBehaviorKey, &value, sizeof(value));
+  } else if (prefs.getBytesLength("behavior_v3") == scv_behavior::kSettingsV3Bytes) {
+    prefs.getBytes("behavior_v3", &value, scv_behavior::kSettingsV3Bytes);
+    save = true;
   } else if (prefs.getBytesLength("behavior_v2") == scv_behavior::kSettingsV2Bytes) {
     prefs.getBytes("behavior_v2", &value, scv_behavior::kSettingsV2Bytes);
     save = true;
@@ -105,6 +108,8 @@ void behaviorJson(JsonObject out) {
   out["autonomy_interval_s"] = s.autonomyInterval;
   out["follow_mode"] = s.followMode;
   out["follow_minutes"] = s.followMinutes;
+  out["wake_only"] = s.wakeOnly;
+  out["voice_lights"] = s.voiceLights;
   JsonArray actions = out["sensor_actions"].to<JsonArray>();
   for (uint16_t action : s.sensorActions) actions.add(action);
   out["autonomy_paused"] = autonomyPaused.load();

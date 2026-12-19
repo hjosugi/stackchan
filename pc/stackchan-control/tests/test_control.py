@@ -71,12 +71,16 @@ class ValidationTests(unittest.TestCase):
             self.assertEqual(control.validate_command(valid | {'voice_mode': mode})['voice_mode'], mode)
         follow = valid | {'follow_mode': 2, 'follow_minutes': 10}
         self.assertEqual(control.validate_command(follow), follow)
+        for wake_only, voice_lights in ((0, 1), (1, 0)):
+            voice = follow | {'wake_only': wake_only, 'voice_lights': voice_lights}
+            self.assertEqual(control.validate_command(voice), voice)
         for key, value in [('sleep_enabled', 1), ('sleep_after_s', 0), ('dim_percent', 100), ('history_mode', 3),
                            ('voice_mode', True), ('voice_mode', 4), ('autonomy_mode', -1), ('autonomy_interval_s', 1),
                            ('follow_mode', 3), ('follow_mode', True), ('follow_minutes', 0), ('follow_minutes', 60),
                            ('follow_minutes', '3'), ('sensor_actions', [1, 3, 3, 4, 2, 0]),
                            ('sensor_actions', [1, 3, 3, 4, 2, 0, 7]), ('sensor_actions', [1, 3, 3, 4, 2, 0, True]),
-                           ('sensor_actions', '1334200')]:
+                           ('sensor_actions', '1334200'), ('wake_only', 2), ('wake_only', True),
+                           ('voice_lights', -1), ('voice_lights', '1')]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 control.validate_command(valid | {key: value})
         sensors = valid | {'sensor_actions': [1, 3, 3, 4, 2, 5, 6]}

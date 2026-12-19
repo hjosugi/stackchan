@@ -133,6 +133,10 @@ bool processText(String question, String speaker, bool remote, bool identifyFace
 scv_behavior::Follow voiceFollow;
 
 void followStart() {
+  if (!scv_behavior::transcribeAmbient(behaviorSnapshot())) {
+    voiceFollow.active = false;
+    return;
+  }
   voiceFollow = scv_behavior::followStarted(millis());
   Serial.println("SCV_FOLLOW start");
 }
@@ -163,7 +167,8 @@ void answerHeard(size_t samples, String speaker) {
   // 返事やタッチの吹き出しは消さず、聞き取りの待ち時間を見えるようにする。
   const bool showProgress = !speechExpires;
   if (showProgress) say("聞き取り中…");
-  const bool recognized = transcribeRecording(samples, question);
+  // 直前に管理画面から合図待ちへ切り替わった場合も、切り出し済みの周囲の声を送らない。
+  const bool recognized = scv_behavior::transcribeAmbient(behaviorSnapshot()) && transcribeRecording(samples, question);
   if (showProgress && speechBacking == "聞き取り中…") say("");
   if (!recognized) return;
   loopStage = "reply";
@@ -235,8 +240,8 @@ void voiceTick() {
     return;
   }
   if (M5.Touch.getCount() > 0) return;
-  const WakeEvent event = wakeWordListen();
-  if (event == WakeEvent::Call) {
+  const WakeEvent event = wakeWordListen(settings.wakeOnly);
+  if (event == WakeEvent::Call && scv_behavior::callListens(behaviorSnapshot().voiceMode)) {
     loopStage = "answer";
     answerCall();
   } else if (event == WakeEvent::Speech) {

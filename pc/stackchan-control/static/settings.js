@@ -207,6 +207,8 @@
   // どちらも本体の「動作の設定」(behavior) で、同じ保存形式に保存する。
   const behaviorFields = {sleep_after_s: 'sleep-after', dim_percent: 'sleep-dim', history_mode: 'history-mode', voice_mode: 'voice-mode', follow_mode: 'follow-mode', follow_minutes: 'follow-minutes', autonomy_mode: 'autonomy-mode', autonomy_interval_s: 'autonomy-interval'};
   const followHint = $('follow-hint').textContent;
+  const voiceOptions = {wake_only: 'wake-only', voice_lights: 'voice-lights'};
+  const editedVoiceOptions = new Set();
   let behaviorLoaded = false, behaviorEditing = false, behaviorSaving = false, behaviorPolling = false, behaviorValue = null;
   // センサーで起きたことと、そのときの動作（0.7.6 の本体から）。並びと番号は本体の scv_sensor_policy.h と同じ。
   const sensorEvents = [
@@ -228,6 +230,7 @@
     }
   }
   function updateSensorControls() {
+    $('sensor-trigger-hint').hidden = !behaviorLoaded || !behaviorValue?.wake_only;
     $('sensor-fields').disabled = !connected || switching || behaviorSaving || !behaviorLoaded || !sensorSupported();
     // 起きて聞くは音声、ことばで返すはAI会話を導入した本体だけ。
     for (const [index] of sensorEvents.entries()) for (const option of $(`sensor-action-${index}`).options)
@@ -247,10 +250,24 @@
       option.disabled = Number(option.value) > 0 && (!hasPlugin(plugin.autonomy) || (option.value === '2' && !hasPlugin(plugin.motion)));
     // 0.7.4 までの本体は「呼ばれた後の会話」を持たない。呼びかけで聞くときだけ選べる。
     const followSupported = behaviorValue?.follow_mode !== undefined;
-    const following = followSupported && hasPlugin(plugin.liveVoice) && Number($('voice-mode').value) >= 2;
+    const voice = Number($('voice-mode').value);
+    const calls = hasPlugin(plugin.liveVoice) && voice >= 2;
+    const supported = behaviorValue?.wake_only !== undefined;
+    const strict = supported && $('wake-only').checked;
+    $('wake-only-row').hidden = !supported || !hasPlugin(plugin.microphone);
+    $('wake-only').disabled = !voice;
+    $('voice-lights-row').hidden = behaviorValue?.voice_lights === undefined ||
+      !hasPlugin(plugin.motion) || !hasPlugin(plugin.microphone);
+    $('voice-lights').disabled = !voice;
+    $('wake-hint').textContent = !voice ? '本体の音声入力はオフです。'
+      : !calls ? '画面をタップし、「どうぞ…」が出てから話します。頭のタッチは「センサーの動作」で設定できます。'
+      : strict ? '「ハイ、スタックチャン」と呼び、「どうぞ…」が出てから1回話します。待機中の音は本体で合図を探すために使い、音声認識には送りません。'
+      : '「スタックちゃん、おはよう」のように続けて話せます。呼び名を探すため、聞こえた話し声を毎回音声認識へ送ります。';
+    const following = followSupported && calls && !strict;
     $('follow-mode').disabled = !following;
     $('follow-minutes').disabled = !following || $('follow-mode').value !== '1';
-    $('follow-hint').textContent = followSupported ? followHint : '本体のファームウェアを0.7.5以降に更新すると選べます。';
+    $('follow-hint').textContent = strict ? '毎回、合図か録音を始めるタッチが必要です。名前なしでの応答は休止します。'
+      : followSupported ? followHint : '本体のファームウェアを0.7.5以降に更新すると選べます。';
     for (const id of ['sleep-now', 'wake-now']) $(id).disabled = !connected || switching || behaviorSaving || !behaviorLoaded || deviceMenuOpen;
     for (const id of ['autonomy-resume', 'autonomy-pause']) $(id).disabled = !connected || switching || !hasPlugin(plugin.autonomy) || !behaviorValue?.autonomy_mode || behaviorSaving;
   }
@@ -269,6 +286,9 @@
   }
   function showBehavior(value) {
     behaviorValue = value; behaviorLoaded = true;
+    for (const [key, id] of Object.entries(voiceOptions)) {
+      if (!editedVoiceOptions.has(id)) $(id).checked = value[key] === 1;
+    }
     showSensorActions(value);
     if (!behaviorEditing) {
       for (const [key, id] of Object.entries(behaviorFields)) if (value[key] !== undefined) $(id).value = value[key];
@@ -287,13 +307,29 @@
     catch (error) { setState('behavior-state', error.message, true); }
     finally { behaviorPolling = false; }
   }
-  $('behavior-form').addEventListener('input', () => { behaviorEditing = true; setState('behavior-state', '変更は未保存です。'); updateBehaviorControls(); });
+  $('behavior-form').addEventListener('input', event => {
+    if (Object.values(voiceOptions).includes(event.target.id)) editedVoiceOptions.add(event.target.id);
+    behaviorEditing = true;
+    setState('behavior-state', '変更は未保存です。');
+    updateBehaviorControls();
+  });
   $('behavior-form').addEventListener('submit', async event => {
     event.preventDefault(); if (!connected || behaviorSaving || !behaviorLoaded) return;
     const values = {sleep_enabled: $('sleep-enabled').checked};
     for (const [key, id] of Object.entries(behaviorFields)) values[key] = Number($(id).value);
+    // 他の端末で変えた送信範囲を、眠り方などの保存で元に戻さない。
+    for (const [key, id] of Object.entries(voiceOptions)) {
+      if (behaviorValue[key] !== undefined && editedVoiceOptions.has(id)) values[key] = Number($(id).checked);
+    }
     behaviorSaving = true; updateChatControls();
-    try { const result = await api('/api/behavior', values); behaviorEditing = false; showBehavior(result); }
+    try {
+      const result = await api('/api/behavior', values);
+      if (Object.keys(voiceOptions).some(key => key in values && result[key] !== values[key]))
+        throw new Error('本体が音声設定を反映できませんでした。ファームウェアと管理アプリの版を確認してください。');
+      editedVoiceOptions.clear();
+      behaviorEditing = false;
+      showBehavior(result);
+    }
     catch (error) { setState('behavior-state', error.message, true); }
     finally { behaviorSaving = false; updateChatControls(); }
   });
@@ -447,6 +483,10 @@
   panels.offline.push(() => { resetTrial(); micLoaded = false; screenLoaded = false; behaviorLoaded = false; });
   // 接続先を切り替えるときは、未保存の変更も捨てる。
   panels.switching.push(() => {
+    editedVoiceOptions.clear();
+    behaviorValue = null;
+    behaviorLoaded = behaviorEditing = sensorEditing = false;
+    updateBehaviorControls();
     resetTrial(); micLoaded = false; micEditing = false; updateMicControls();
     screenLoaded = false; screenEditing = false; updateScreenControls();
   });

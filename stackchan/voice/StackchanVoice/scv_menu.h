@@ -118,12 +118,9 @@ void drawMenuPanel() {
     rows[3] = "今すぐ眠る";
   } else if (menuPage == kFollowPage) {
     if (scv_features::has(scv_features::LiveVoice)) {
-      rows[0] = String("呼ばれた後: ") + kFollowLabels[behavior.followMode];
-      rows[1] = String("待つ時間: ") + behavior.followMinutes + "分";
-      rows[2] = !scv_behavior::callListens(behavior.voiceMode) ? "音声入力で呼びかけを選ぶと使えます"
-                : behavior.followMode == 0 ? "名前から話しかけると答えます"
-                : behavior.followMode == 1 ? String("返事の後") + behavior.followMinutes + "分・最長60分は名前なし"
-                                           : "呼ばれた後はずっと名前なしで聞く";
+      rows[0] = behavior.wakeOnly ? "ハイ、スタックチャン で開始" : String("呼ばれた後: ") + kFollowLabels[behavior.followMode];
+      rows[1] = behavior.wakeOnly ? "「どうぞ」の後に1回話す" : String("待つ時間: ") + behavior.followMinutes + "分";
+      rows[2] = behavior.wakeOnly ? "音声送信: 合図の後だけ" : "音声送信: 話し声ごと";
     } else {
       rows[0] = "ライブ音声会話は未導入";
       rows[1] = "情報 → プラグインで追加";
@@ -225,7 +222,8 @@ void drawMenuPanel() {
                      !sensorAvailable(sensorPageEvent(menuPage, i))) ||
                     (menuPage == 8 && i == 0) || (menuPage == 9 && i < 3) ||
                     ((menuPage == 12 || menuPage == 13) && i < 2) ||
-                    (menuPage == kFollowPage && (i == 2 || (i < 2 && !scv_features::has(scv_features::LiveVoice))));
+                    (menuPage == kFollowPage && ((i < 3 && !scv_features::has(scv_features::LiveVoice)) ||
+                                                (i < 2 && behavior.wakeOnly)));
     uint16_t bg = i == 4 ? TFT_DARKGREEN : readOnly ? TFT_BLACK : TFT_NAVY;
     d.fillRoundRect(8, y, d.width() - 16, kMenuRowH - 6, 6, bg);
     d.setTextColor(TFT_WHITE, bg);
@@ -287,8 +285,9 @@ void menuApply() {
   } else if (menuPage == kFollowPage) {
     const uint16_t minutes[] = {1, 3, 5, 10};
     const bool live = scv_features::has(scv_features::LiveVoice);
-    if (menuIndex == 0 && live) behavior.followMode = (behavior.followMode + 1) % 3;
-    if (menuIndex == 1 && live) behavior.followMinutes = nextChoice(behavior.followMinutes, minutes, 4);
+    if (menuIndex == 0 && live && !behavior.wakeOnly) behavior.followMode = (behavior.followMode + 1) % 3;
+    if (menuIndex == 1 && live && !behavior.wakeOnly) behavior.followMinutes = nextChoice(behavior.followMinutes, minutes, 4);
+    if (menuIndex == 2 && live) behavior.wakeOnly ^= 1;
     commit();
     if (menuIndex == 3) menuPage = 7;
   } else if (menuPage == 1 || menuPage == 3) {

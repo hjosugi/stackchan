@@ -80,7 +80,8 @@ def validate_command(data):
                 raise ValueError('動作設定は画面の選択肢から選んでください。')
             result[name] = data[name]
         # 呼ばれた後の会話（0.7.5 の本体から）。送られないときは本体の今の値を保つ。
-        for name, allowed in (('follow_mode', (0, 1, 2)), ('follow_minutes', (1, 3, 5, 10))):
+        for name, allowed in (('follow_mode', (0, 1, 2)), ('follow_minutes', (1, 3, 5, 10)),
+                              ('wake_only', (0, 1)), ('voice_lights', (0, 1))):
             if name not in data:
                 continue
             if type(data[name]) is not int or data[name] not in allowed:

@@ -168,7 +168,9 @@ void setup() {
   else if (scv_behavior::tapListens(voice))
     ways = "がめんを タッチする";
   // 呼び名だけで呼べる（文字起こしで探す）。本体の中では「ハイ、スタックチャン」も聞き取る。
-  if (scv_behavior::callListens(voice)) ways += String(ways.isEmpty() ? "「" : "か、「") + robotName() + "」と よぶ";
+  if (scv_behavior::callListens(voice))
+    ways += String(ways.isEmpty() ? "「" : "か、「") +
+            (behavior.wakeOnly ? String("ハイ、スタックチャン") : robotName()) + "」と よぶ";
   say(ways.isEmpty() ? String("こんにちは。ながおしで せっていを ひらくよ。")
                      : "こんにちは。" + ways + "と はなせるよ。ながおしで せってい。");
 }
@@ -206,7 +208,9 @@ void handleScreenTouch() {
       if (scv_features::has(scv_features::Microphone) && scv_behavior::tapListens(behaviorSnapshot().voiceMode))
         handleInteraction();
       else if (wasAsleep) say("");
-      else if (scv_behavior::callListens(behaviorSnapshot().voiceMode)) say(String("「") + robotName() + "」と よんでね。");
+      else if (scv_behavior::callListens(behaviorSnapshot().voiceMode))
+        say(behaviorSnapshot().wakeOnly ? String("「ハイ、スタックチャン」と よんでね。")
+                                       : String("「") + robotName() + "」と よんでね。");
       else { moodHappy(); say("ながおしで せっていを ひらけるよ。"); }
     }
   }

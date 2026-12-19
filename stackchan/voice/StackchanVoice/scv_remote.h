@@ -1,4 +1,5 @@
 #pragma once
+#include "scv_lights_policy.h"
 #include "scv_remote_policy.h"
 #include <ESPmDNS.h>
 #include <M5StackChan.h>
@@ -188,6 +189,8 @@ String remoteRequest(const char *body, size_t size) {
       // 送られなければ今の値を保つ。
       if (!readOptionalUint16(input, "follow_mode", s.followMode) ||
           !readOptionalUint16(input, "follow_minutes", s.followMinutes) ||
+          !readOptionalUint16(input, "wake_only", s.wakeOnly) ||
+          !readOptionalUint16(input, "voice_lights", s.voiceLights) ||
           !readSensorActions(input, s.sensorActions))
         error = "invalid_behavior";
       const char *names[] = {"sleep_after_s", "dim_percent",
@@ -421,7 +424,7 @@ String remoteRequest(const char *body, size_t size) {
         output["wake_word"] = wakeWordState();
         output["wake_hits"] = wakeWord.hits.load();
         output["loop_age_ms"] = millis() - loopBeat.load();
-        output["loop_stage"] = loopStage.load();
+        output["loop_stage"] = voiceStage();
         output["menu_open"] = inMenu.load();
         output["asleep"] = asleep.load();
         output["speech_visible"] = !asleep && speechExpires != 0;
@@ -560,28 +563,25 @@ bool remoteWriteAngles(float yaw, float pitch) {
 }
 // 左右6個ずつのランプ。サーボと同じ拡張ICなので書き込みは所有タスクでまとめて行う。
 // マイクやHTTPの完了を待たずに満了を知らせる。変化がなければI2Cに触らない。
-void timerLights() {
+void updateStatusLights() {
   if (!timerLedsReady) return;
-  using scv_timer::State;
-  static int previous = -1;
+  static scv_lights::Pattern previous{0, 7};
   unsigned count;
-  State state;
+  scv_timer::State state;
   {
     std::lock_guard<std::mutex> lock(timerMutex);
     const uint32_t now = millis();
     updateTimerLocked(now);
     state = deskTimer.state;
-    count = state == State::Done ? 6 : deskTimer.segments(now);
+    count = deskTimer.segments(now);
   }
-  const int pattern = int(state) * 8 + count;
+  const auto pattern = scv_lights::choose(state, count, behaviorSnapshot().voiceLights, voiceStage());
   if (previous == pattern) return;
   previous = pattern;
-  // RGB565。進行中は青緑、一時停止は橙、満了は白。低輝度で点滅させない。
-  const uint16_t color = state == State::Done ? 0x2104 : state == State::Paused ? 0x20a0 : 0x0103;
   uint8_t pixels[24] = {};
-  for (unsigned i = 0; i < 12; ++i) if (i % 6 < count) {
-    pixels[i * 2] = color & 255;
-    pixels[i * 2 + 1] = color >> 8;
+  for (unsigned i = 0; i < 12; ++i) if (i % 6 < pattern.count) {
+    pixels[i * 2] = pattern.color & 255;
+    pixels[i * 2 + 1] = pattern.color >> 8;
   }
   remotePower.setLedData(pixels, sizeof(pixels));
   remotePower.refreshLeds();
@@ -652,7 +652,7 @@ void remoteMotorTask(void *) {
       }
       wasActive = remoteState.active;
     }
-    timerLights();
+    updateStatusLights();
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 }

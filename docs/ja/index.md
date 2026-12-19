@@ -2,7 +2,7 @@
 
 [English](../index.md)
 
-AKFW 0.7.11 は M5Stack StackChan K151 用のファームウェアです。PC の管理画面と、安全な書き込み手順もあります。
+AKFW 0.7.12 は M5Stack StackChan K151 用のファームウェアです。PC の管理画面と、安全な書き込み手順もあります。
 
 | 文書 | 内容 |
 | --- | --- |

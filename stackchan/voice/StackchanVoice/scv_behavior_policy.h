@@ -19,6 +19,8 @@ struct Settings {
   uint16_t sensorActions[scv_sensor::kEventCount] = {scv_sensor::Listen,   scv_sensor::Happy, scv_sensor::Happy,
                                                      scv_sensor::Surprise, scv_sensor::Wake,  scv_sensor::None,
                                                      scv_sensor::None};
+  uint16_t wakeOnly = 0;     // 1: 本体の合図かタッチの後の1回だけ。待機中の音は文字起こししない。
+  uint16_t voiceLights = 1;  // 録音・音声認識・返答の準備を左右のランプにも表示
 };
 // 0.7.3 までの保存形式（behavior_v1）は followMode より前の7項目（14バイト）。読み込むと後ろの項目は既定値になる。
 constexpr size_t kSettingsV1Bytes = 7 * sizeof(uint16_t);
@@ -28,7 +30,9 @@ static_assert(offsetof(Settings, followMode) == kSettingsV1Bytes, "0.7.3 の保�
 constexpr size_t kSettings074Bytes = 9 * sizeof(uint16_t);
 constexpr size_t kSettingsV2Bytes = kSettings074Bytes;
 static_assert(offsetof(Settings, sensorActions) == kSettingsV2Bytes, "0.7.5 の保存形式の後ろに足すこと");
-static_assert(sizeof(Settings) == kSettingsV2Bytes + scv_sensor::kEventCount * sizeof(uint16_t), "詰め物なし");
+constexpr size_t kSettingsV3Bytes = kSettingsV2Bytes + scv_sensor::kEventCount * sizeof(uint16_t);
+static_assert(offsetof(Settings, wakeOnly) == kSettingsV3Bytes, "0.7.11 までのセンサー設定を保持");
+static_assert(sizeof(Settings) == kSettingsV3Bytes + 2 * sizeof(uint16_t), "詰め物なし");
 inline bool validFollowMinutes(uint16_t minutes) {
   return minutes == 1 || minutes == 3 || minutes == 5 || minutes == 10;
 }
@@ -50,11 +54,25 @@ inline bool valid(const Settings& s) {
          s.historyMode <= 2 && s.voiceMode <= 3 && s.autonomyMode <= 2 &&
          (s.autonomyInterval == 15 || s.autonomyInterval == 30 || s.autonomyInterval == 60 ||
           s.autonomyInterval == 180 || s.autonomyInterval == 300) &&
-         s.followMode <= 2 && validFollowMinutes(s.followMinutes) && validSensorActions(s);
+         s.followMode <= 2 && validFollowMinutes(s.followMinutes) && validSensorActions(s) &&
+         s.wakeOnly <= 1 && s.voiceLights <= 1;
 }
 // Voice input: a tap starts listening, a call ("Hi, Stack Chan") starts listening, or both.
 inline bool tapListens(uint16_t voiceMode) { return voiceMode & 1; }
 inline bool callListens(uint16_t voiceMode) { return voiceMode & 2; }
+inline bool transcribeAmbient(const Settings& s) {
+  return callListens(s.voiceMode) && !s.wakeOnly;
+}
+inline uint16_t sensorAction(const Settings& s, int event) {
+  // 周囲の変化や振動だけでは録音を始めない。元の割り当ては保存しておく。
+  const uint16_t action = s.sensorActions[event];
+  if (s.wakeOnly && event > scv_sensor::HeadHold && action == scv_sensor::Listen) return scv_sensor::Wake;
+  return action;
+}
+inline const char* hearingMode(bool wakeOnly, bool model) {
+  if (wakeOnly) return model ? "trigger" : "no_trigger";
+  return model ? "device" : "transcription";
+}
 // Until 0.6, mode 2 listened for calls and also answered taps. It now means calls only.
 inline uint16_t migratedVoiceMode(uint16_t saved) { return saved == 2 ? 3 : saved; }
 // 呼ばれた（またはタップで話した）後、名前なしで答える間の記録。
@@ -66,7 +84,7 @@ struct Follow {
 inline Follow followStarted(uint32_t now) { return {true, now, now}; }
 // 今聞こえた声に、名前なしで答えるか。millis() が一周しても差で比べる。
 inline bool following(const Follow& f, const Settings& s, uint32_t now) {
-  if (!f.active || !callListens(s.voiceMode)) return false;
+  if (!f.active || !transcribeAmbient(s)) return false;
   if (s.followMode == 2) return true;
   return s.followMode == 1 && now - f.repliedAt < uint32_t(s.followMinutes) * 60 * 1000 &&
          now - f.calledAt < kFollowLimitMs;

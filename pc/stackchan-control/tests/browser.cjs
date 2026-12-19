@@ -199,6 +199,12 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  Object.assign(status,{timer_rev:0,hands_free:true,wake_word:'device',microphone_running:true});
  await page.waitForSelector('#timer-start');
  assert.equal(await page.textContent('#voice-activity'),'呼びかけ待ち');
+ status.wake_word='trigger';
+ await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='「ハイ、スタックチャン」の合図待ち');
+ status.wake_word='no_trigger';
+ await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent.includes('待機中の音声は送りません'));
+ Object.assign(status,{wake_word:'device',loop_stage:'record'});
+ await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='マイクで録音中');
  Object.assign(status,{loop_stage:'transcribe',loop_age_ms:6000});
  await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='音声認識中');
  status.loop_age_ms=13200;
@@ -271,6 +277,8 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.click('#display-save');await page.waitForFunction(()=>document.querySelector('#display-state').textContent==='本体に保存済み。');
  if(display.font_size!==24||display.bubble_width!==280||display.scroll_speed!==20)throw Error('Display settings');
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
+ assert.equal(await page.locator('#wake-only').isVisible(),false);
+ assert.equal(await page.locator('#voice-lights').isVisible(),false);
  await page.selectOption('#history-mode','0');await page.selectOption('#sleep-after','60');await page.selectOption('#sleep-dim','5');
  await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
@@ -288,6 +296,27 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
  if(behavior.voice_mode!==3 || behavior.follow_mode!==1 || behavior.follow_minutes!==5)throw Error('Follow settings');
+ assert.ok(!('wake_only' in behavior) && !('voice_lights' in behavior));
+ Object.assign(behavior,{wake_only:0,voice_lights:1});
+ await page.waitForSelector('#wake-only');
+ assert.ok(await page.isChecked('#voice-lights'));
+ await page.check('#wake-only');await page.uncheck('#voice-lights');
+ for (const id of ['wake-only','voice-mode']) {
+   const style=await page.locator('#'+id).evaluate(el=>[getComputedStyle(el).appearance,getComputedStyle(el).backgroundImage]);
+   assert.deepEqual(style,['auto','none'],'Use native marks under the management page CSP');
+ }
+ assert.ok(await page.isDisabled('#follow-mode') && await page.isDisabled('#follow-minutes'));
+ assert.ok((await page.textContent('#wake-hint')).includes('どうぞ'));
+ await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
+ assert.equal(behavior.wake_only,1);assert.equal(behavior.voice_lights,0);
+ assert.equal(behavior.follow_minutes,5);
+ await page.waitForSelector('#sensor-trigger-hint');
+ await page.uncheck('#wake-only');await page.check('#voice-lights');
+ assert.ok(await page.isEnabled('#follow-mode') && await page.isEnabled('#follow-minutes'));
+ await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
+ assert.equal(behavior.wake_only,0);assert.equal(behavior.voice_lights,1);
  const waitTrial=text=>page.waitForFunction(text=>document.querySelector('#trial-status').textContent.includes(text),text);
  await page.click('#trial-level');await waitTrial('周囲の音');
  if(!microphone.calibration.level_only || !await page.locator('#mic-save').isDisabled())throw Error('Local microphone mode');

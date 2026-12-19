@@ -84,6 +84,8 @@ With lights available, six teal segments on each side count down, turn amber on 
 | Setting | Choices (default) |
 | --- | --- |
 | 本体の音声入力 | OFF, 画面のタップで聞く, 呼びかけで聞く, 画面のタップと呼びかけで聞く (OFF) |
+| 合図の後だけ音声を送る | Send only after a trigger (off) |
+| 音声の状態をランプで知らせる | Indicate voice activity with the side lights (on) |
 | 呼ばれた後の会話 | 毎回名前で呼ぶ, 応答継続, 絶対応答継続 (応答継続) |
 | 応答継続で名前なしに待つ時間 | 1, 3, 5, 10 minutes (3) |
 | 会話の保存 | 保存しない, 履歴のみ, 履歴と記憶 (履歴と記憶) |
@@ -97,6 +99,17 @@ With lights available, six teal segments on each side count down, turn amber on 
 - Sleep dims the screen and narrows the eyes. A screen tap, a chat, neck control or a sensor action wakes it. Reading info or video does not.
 - 保存しない keeps the conversation in RAM only. 履歴のみ saves the last 4 turns. 履歴と記憶 also learns memories. Changing the mode does not delete saved data.
 - Autonomy starts only after 自律動作を再開する. Manual control, conversation, sleep and restart pause it. The neck moves only near home, within ±8° yaw and 0–6° pitch.
+
+#### When to send speech and how to read the lights
+
+On AKFW 0.7.12 and later, choose a mode and press 動作設定を保存する.
+
+- Leave 合図の後だけ音声を送る off for one continuous phrase such as 「スタックちゃん、おはよう」. The device sends detected speech for transcription to check the name.
+- Turn it on to keep standby audio on the device. Say 「ハイ、スタックチャン」, wait for 「どうぞ…」 and speak once. Configured screen or head touches can also start a recording, even when the wake model is unavailable.
+
+In this mode the device suspends follow-up and treats listening actions for motion, proximity and room light as wake-only actions. It retains the previous assignments. The manual phrase test still uses speech recognition. Changes do not recall audio already sent.
+
+With 音声の状態をランプで知らせる enabled and the motion plugin installed, each side shows two green lights for recording, four blue for transcription, and six purple for preparing a reply. The countdown display resumes after voice activity. The six white lights of an expired timer take priority.
 
 ### Sensor actions
 

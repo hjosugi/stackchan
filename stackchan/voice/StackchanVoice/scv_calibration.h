@@ -72,6 +72,7 @@ const char* runTrial(const scv_mic::Settings& settings, bool levelOnly) {
   for (size_t block = 0; block < start + kTrialSamples / kChunkSamples; ++block) {
     if (trialStopped()) return "cancelled";
     if (block == start) {
+      loopStage = "mic_record";
       room /= quiet;
       say(levelOnly ? String("話してね") : robotName() + "、おはよう", 5500);
       std::lock_guard<std::mutex> lock(trialMutex);
@@ -111,6 +112,7 @@ const char* runTrial(const scv_mic::Settings& settings, bool levelOnly) {
     trial.sending = true;
     trial.state = "recognizing";
   }
+  loopStage = "mic_transcribe";
   say("聞き取り中…");
   const auto& segment = comparison.chosen;
   const uint32_t started = millis();
@@ -149,6 +151,7 @@ bool calibrationTick() {
   lastSentSamples = 0;
   say("静かにしてね");
   const char* result = recBuffer ? runTrial(micSnapshot(), levelOnly) : "mic_error";
+  loopStage = "mic_test";
   if (M5.Mic.isRunning()) M5.Mic.end();
   if (recBuffer) memset(recBuffer, 0, (kTrialSamples + kChunkSamples) * sizeof(int16_t));
   {

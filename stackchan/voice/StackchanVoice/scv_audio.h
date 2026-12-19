@@ -50,6 +50,8 @@ size_t recordUtterance(String& speaker, uint32_t minWaitStartMs = 0) {
   uint32_t waitedMs = 0;
   const uint32_t chunkMs = kChunkSamples * 1000 / kSampleRate;
   const size_t limit = settings.maxRecordMs * kSampleRate / 1000;
+  // 合図より前の音が DMA に残っているので、最初の1塊は質問に使わない。
+  if (warm && behaviorSnapshot().wakeOnly) settleMs = chunkMs;
   while (total + kChunkSamples <= limit) {
     if (!behaviorSnapshot().voiceMode) break;
     if (!M5.Mic.record(recBuffer + total, kChunkSamples, kSampleRate)) break;

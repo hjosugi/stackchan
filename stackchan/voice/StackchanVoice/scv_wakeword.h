@@ -48,6 +48,12 @@ struct WakeSpeech {
   }
 } wakeSpeech;
 
+// 呼び名を探すときの録音は loop をまたぐ。管理画面と左右のランプには同じ段階を伝える。
+std::atomic<bool> ambientRecording{false};
+const char* voiceStage() {
+  return ambientRecording.load() ? "record" : loopStage.load();
+}
+
 // WakeNet に渡した音の様子。反応しないときに、音の大きさ・途切れ・処理時間を状態と記録から確かめる。
 struct WakeAudio {
   uint32_t ms = 0;            // 集計した長さ
@@ -184,6 +190,7 @@ bool startMic() {
 // 録音キューを空にする。ほかの録音（質問の録音）に切り替える前に呼ぶ。
 void wakeWordPause() {
   wakeWord.state = "idle";
+  ambientRecording = false;
   if (!wakeWord.queued) return;
   while (M5.Mic.isRecording()) delay(1);
   wakeWord.queued = false;
@@ -221,7 +228,7 @@ void wakeWordSerialTick() {
     line[len] = 0;
     unsigned ch = wakeWord.channel, boost = wakeWord.boost;
     unsigned seconds = 1;
-    if (len && wakeWord.queued &&
+    if (len && wakeWord.queued && scv_behavior::transcribeAmbient(behaviorSnapshot()) &&
         (strcmp(line, "wake send") == 0 || (sscanf(line, "wake send=%u", &seconds) == 1 && seconds >= 1 && seconds <= 8))) {
       // N秒話したことにして、切り出しから送信・聞き直しまでを通す
       wakeSpeech.forced = int(seconds * kSampleRate) / scv_wake::kSamples;
@@ -258,6 +265,7 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
                                     settings, micNoiseFloor, forced);
   if (event == scv_wake::Event::Waiting) return false;
   if (event == scv_wake::Event::Started) {
+    ambientRecording = true;
     sp.speaker = speakerNow();
     // 先頭の約0.1秒を検出したら、文字起こしを待たずに知らせる。既存の返事は残す。
     if (!speechExpires) {
@@ -268,6 +276,7 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
                   unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor)), unsigned(micNoiseFloor));
     return false;
   }
+  ambientRecording = false;
   sp.captured = event == scv_wake::Event::Ready ? sp.speech.spoken() : 0;
   Serial.printf("SCV_VAD end ms=%u sent_ms=%u voiced_ms=%u loudest=%u send=%d\n",
                 unsigned(sp.speech.captured * 1000 / kSampleRate), unsigned(sp.captured * 1000 / kSampleRate),
@@ -330,7 +339,14 @@ enum class WakeEvent { None, Call, Speech };
 
 // 録り終えた分を WakeNet と話し声の切り出しに渡す。待たずに戻るので loop を止めない。
 // Call: 本体が「ハイ、スタックチャン」を聞いた。Speech: 話し終わった（recBuffer を文字起こしして呼び名を探す）。
-WakeEvent wakeWordListen() {
+WakeEvent wakeWordListen(bool wakeOnly) {
+  static bool previousWakeOnly = false;
+  if (wakeOnly != previousWakeOnly) {
+    // 設定変更前の録音途中の声や先読みを次の発話へつなげない。
+    wakeWordPause();
+    lastSentSamples = 0;
+    previousWakeOnly = wakeOnly;
+  }
   wakeWordSerialTick();
   if (wakeWord.queued && !M5.Mic.isRunning()) wakeWordPause();
   wakeWordLoad();
@@ -339,7 +355,7 @@ WakeEvent wakeWordListen() {
     wakeWord.state = "unavailable";
     return WakeEvent::None;
   }
-  wakeWord.state = wakeWord.model ? "device" : "transcription";
+  wakeWord.state = scv_behavior::hearingMode(wakeOnly, wakeWord.model != nullptr);
   loopStage = "wake:listen";
   auto& buffers = *wakeWord.buffers;
   const auto settings = micSnapshot();
@@ -367,6 +383,8 @@ WakeEvent wakeWordListen() {
         wakeWordPause();
         return WakeEvent::Call;
       }
+      // 合図待ちではモデルが未導入・メモリ不足でも文字起こしへ切り替えない。
+      if (wakeOnly) continue;
       if (wakeWord.speechSettle > 0) {
         --wakeWord.speechSettle;
       } else if (wakeSpeechNote(voice, settings)) {

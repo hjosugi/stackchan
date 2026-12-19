@@ -150,7 +150,7 @@ void sensorTick() {
     const bool interactive = item.event < scv_sensor::RoomDark && !item.test;
     if (interactive && millis() - item.at > kSensorStaleMs) continue;
     loopStage = "sensors";
-    sensorRun(item, behaviorSnapshot().sensorActions[item.event]);
+    sensorRun(item, scv_behavior::sensorAction(behaviorSnapshot(), item.event));
   }
 }
 

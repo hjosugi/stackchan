@@ -2,6 +2,7 @@
 #include <climits>
 #include <cmath>
 #include "../../../stackchan/voice/StackchanVoice/scv_behavior_policy.h"
+#include "../../../stackchan/voice/StackchanVoice/scv_lights_policy.h"
 #include "../../../stackchan/voice/StackchanVoice/scv_usage_policy.h"
 #include "../../../stackchan/voice/StackchanVoice/scv_voice_policy.h"
 #include <cstring>
@@ -26,7 +27,55 @@ int main() {
   // 呼ばれた後の会話: 0.7.3 までの保存（前の7項目）に足した2項目は、既定で応答継続・3分。
   assert(kSettingsV1Bytes == 14 && kSettings074Bytes == 18 && kSettingsV2Bytes == 18);
   // 0.7.6 でセンサーの動作を後ろに足した。0.7.5 までの18バイトを読むと既定値になる。
-  assert(sizeof(Settings) == 18 + 2 * scv_sensor::kEventCount);
+  assert(kSettingsV3Bytes == 32 && sizeof(Settings) == 36);
+  {
+    Settings saved;
+    saved.voiceMode = 3;
+    saved.followMode = 2;
+    saved.sensorActions[scv_sensor::RoomDark] = scv_sensor::Listen;
+    Settings upgraded;
+    std::memcpy(static_cast<void*>(&upgraded), &saved, kSettingsV3Bytes);
+    assert(valid(upgraded) && upgraded.wakeOnly == 0 && upgraded.voiceLights == 1);
+    assert(transcribeAmbient(upgraded) && following(followStarted(0), upgraded, 1));
+    assert(sensorAction(upgraded, scv_sensor::RoomDark) == scv_sensor::Listen);
+    assert(!strcmp(hearingMode(false, false), "transcription"));
+    assert(!strcmp(hearingMode(false, true), "device"));
+    upgraded.wakeOnly = 1;
+    assert(valid(upgraded) && !transcribeAmbient(upgraded));
+    assert(!following(followStarted(0), upgraded, 1));
+    assert(!strcmp(hearingMode(true, true), "trigger"));
+    assert(!strcmp(hearingMode(true, false), "no_trigger"));
+    for (int i = 0; i < scv_sensor::kEventCount; ++i) {
+      upgraded.sensorActions[i] = scv_sensor::Listen;
+      assert(sensorAction(upgraded, i) == (i <= scv_sensor::HeadHold ? scv_sensor::Listen : scv_sensor::Wake));
+      assert(upgraded.sensorActions[i] == scv_sensor::Listen);
+    }
+    upgraded.wakeOnly = 2;
+    assert(!valid(upgraded));
+    upgraded.wakeOnly = 0;
+    upgraded.voiceLights = 2;
+    assert(!valid(upgraded));
+    upgraded.voiceLights = 0;
+    upgraded.voiceMode = 1;
+    assert(valid(upgraded) && !transcribeAmbient(upgraded));
+  }
+  {
+    using scv_timer::State;
+    using scv_lights::choose;
+    const auto off = choose(State::Idle, 0, false, "record");
+    const auto recording = choose(State::Idle, 0, true, "record");
+    const auto recognizing = choose(State::Running, 3, true, "transcribe");
+    const auto preparing = choose(State::Paused, 2, true, "reply");
+    assert(!off.count && off == choose(State::Idle, 0, true, "wake:listen"));
+    assert(recording.count == 2 && recognizing.count == 4 && preparing.count == 6);
+    assert(recording == choose(State::Idle, 0, true, "mic_record"));
+    assert(recognizing == choose(State::Idle, 0, true, "mic_transcribe"));
+    assert(recording.color != recognizing.color && recognizing.color != preparing.color);
+    assert(choose(State::Running, 3, false, "reply") == choose(State::Running, 3, true, "ticks"));
+    assert(choose(State::Paused, 2, false, "record").count == 2);
+    assert(choose(State::Done, 0, true, "record") == choose(State::Done, 0, false, "ticks"));
+    assert(choose(State::Done, 0, true, "record").count == 6);
+  }
   {
     const Settings fresh;
     assert(fresh.sensorActions[scv_sensor::HeadTap] == scv_sensor::Listen);

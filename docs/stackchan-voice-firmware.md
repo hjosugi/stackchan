@@ -2,7 +2,7 @@
 
 [日本語](ja/stackchan-voice-firmware.md)
 
-AKFW 0.7.11 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
+AKFW 0.7.12 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
 
 ## Plugins
 
@@ -53,11 +53,13 @@ Settings go to `stackchan/voice/.env` (not tracked). The root `.env` may hold `O
 | Say the name, e.g. 「スタックチャン、今日は何曜日？」 | Live voice is installed and voice input includes 呼びかけ |
 | Say 「ハイ、スタックチャン」, then speak | Same as above |
 
-「ハイ、スタックチャン」 is detected on the device by esp-sr WakeNet9 (`wn9_histackchan_tts3`). The build fetches the model, checks its SHA-256, and the flash writes it to the `model` partition. To answer the name alone, the device sends every utterance to speech recognition and replies only when the text starts with the name. Brief noises under about 0.2 s are discarded.
+「ハイ、スタックチャン」 is detected on the device by esp-sr WakeNet9 (`wn9_histackchan_tts3`). The build fetches the model, checks its SHA-256, and the flash writes it to the `model` partition. By default, to answer the name alone, the device sends every utterance to speech recognition and replies only when the text starts with the name. Brief noises under about 0.2 s are discarded.
 
-If the model is missing or internal RAM is low, the microphone keeps listening for speech and the device checks the transcript for its name. Local detection resumes when enough RAM is available. With the admin app running, use `task stackchan:status` to see the current listening mode and the number of local detections since boot. This count excludes calls recognized from transcripts.
+In the default mode, if the model is missing or internal RAM is low, the microphone keeps listening for speech and the device checks the transcript for its name. Local detection resumes when enough RAM is available. With the admin app running, use `task stackchan:status` to see the current listening mode and the number of local detections since boot. This count excludes calls recognized from transcripts.
 
-After a call or a spoken conversation, 呼ばれた後の会話 (follow-up) decides whether the name is needed:
+For on-device wake detection only, open 呼ばれた後の会話 and set 音声送信 to 合図の後だけ. Say 「ハイ、スタックチャン」 and wait for 「どうぞ…」 before each request. Standby speech stays on the device even if the wake model is unavailable. See the [admin page](stackchan-control.md) for trigger and light settings.
+
+In the default mode after a call or a spoken conversation, 呼ばれた後の会話 (follow-up) decides whether the name is needed:
 
 | Follow-up | Answers without the name |
 | --- | --- |
@@ -206,7 +208,7 @@ Settings saved by earlier AKFW versions are carried over on first boot.
 ## Known limitations
 
 - The device speaker is not used. The admin page can read replies aloud in the browser.
-- Calling by name sends every utterance to the speech-recognition service.
+- Calling by name sends each detected utterance for recognition by default. 合図の後だけ keeps standby audio on the device.
 - While the device fetches a reply over HTTPS, it does not listen for calls. Listening resumes about 2 s later.
 - There is no two-way voice streaming.
 - Organizing a nearly full memory blocks remote control while it runs.
