@@ -41,6 +41,11 @@ struct WakeSpeech {
   size_t captured = 0;
   int forced = 0;  // シリアルの「wake send」
   String speaker;
+  uint32_t notice = 0;
+  void clearNotice() {
+    if (notice && notice == speechExpires && speechBacking == "聞いてるよ…") say("");
+    notice = 0;
+  }
 } wakeSpeech;
 
 // WakeNet に渡した音の様子。反応しないときに、音の大きさ・途切れ・処理時間を状態と記録から確かめる。
@@ -182,6 +187,7 @@ void wakeWordPause() {
   if (!wakeWord.queued) return;
   while (M5.Mic.isRecording()) delay(1);
   wakeWord.queued = false;
+  wakeSpeech.clearNotice();
   wakeSpeech.speech = {};
   wakeSpeech.forced = 0;
 }
@@ -253,6 +259,11 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
   if (event == scv_wake::Event::Waiting) return false;
   if (event == scv_wake::Event::Started) {
     sp.speaker = speakerNow();
+    // 先頭の約0.1秒を検出したら、文字起こしを待たずに知らせる。既存の返事は残す。
+    if (!speechExpires) {
+      say("聞いてるよ…", settings.maxRecordMs + 500);
+      sp.notice = speechExpires;
+    }
     Serial.printf("SCV_VAD start level=%u threshold=%u noise=%u\n", unsigned(sp.speech.loudest),
                   unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor)), unsigned(micNoiseFloor));
     return false;
@@ -261,6 +272,7 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
   Serial.printf("SCV_VAD end ms=%u sent_ms=%u voiced_ms=%u loudest=%u send=%d\n",
                 unsigned(sp.speech.captured * 1000 / kSampleRate), unsigned(sp.captured * 1000 / kSampleRate),
                 unsigned(sp.speech.voiced * scv_wake::kChunkMs), unsigned(sp.speech.loudest), sp.captured ? 1 : 0);
+  sp.clearNotice();
   sp.speech = {};
   return sp.captured != 0;
 }

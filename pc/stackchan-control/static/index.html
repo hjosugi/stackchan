@@ -173,6 +173,19 @@
       </section>
       <section class="remote-info" aria-labelledby="microphone-title">
         <h2 id="microphone-title">本体のマイク</h2>
+        <div id="mic-trial" hidden>
+          <p>「話してください」と出たら、いつもの距離と声で読み上げてください。</p>
+          <p><strong id="trial-phrase"></strong></p>
+          <p class="hint">指定文のテストでは、本体が拾った声を設定中の音声認識先へ送ります。音量だけならテスト音声を送信しません。</p>
+          <div class="actions mic-actions">
+            <button type="button" id="trial-start" disabled>指定文で感度を調べる</button>
+            <button type="button" class="secondary" id="trial-level" disabled>音量だけ測る</button>
+            <button type="button" class="secondary" id="trial-cancel" hidden>送信せず中止する</button>
+          </div>
+          <p id="trial-status" role="status"></p>
+          <p class="hint" id="trial-readings" hidden></p>
+          <button type="button" id="trial-apply" class="secondary" hidden>推奨値を選ぶ</button>
+        </div>
         <form id="microphone-form">
           <fieldset id="microphone-fields" disabled>
             <legend class="sr-only">本体のマイク設定</legend>
@@ -182,6 +195,7 @@
             <label for="mic-sensitivity">声の検出感度</label>
             <select id="mic-sensitivity" aria-describedby="mic-sensitivity-help"><option value="1">低い</option><option value="2">やや低い</option><option value="3" selected>標準</option><option value="4">やや高い</option><option value="5">高い</option></select>
             <p id="mic-sensitivity-help" class="hint">感度を上げると周囲の音も拾います。</p>
+            <button type="button" id="mic-undo" class="secondary" hidden>変更前の感度を選ぶ</button>
             <label for="mic-silence">話し終わりを待つ時間</label>
             <select id="mic-silence"></select>
             <p class="hint">話の途中で切れたら長めに。</p>

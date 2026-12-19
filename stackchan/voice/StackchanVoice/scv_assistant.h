@@ -72,12 +72,13 @@ bool stripWakeName(String& text) {
   trimSpeech(text);
   return true;
 }
+bool isGreeting(const String& text) {
+  return text == "おはよう" || text == "おはようございます" || text == "こんにちは" || text == "こんばんは";
+}
 bool assistantReply(String text, const String& speaker) {
   trimSpeech(text);
   String address = speaker.isEmpty() ? String() : speaker + "さん、";
-  for (const char* greeting : {"おはよう", "おはようございます", "こんにちは", "こんばんは"}) {
-    if (text == greeting) { say(address + greeting + "！"); return true; }
-  }
+  if (isGreeting(text)) { say(address + text + "！"); return true; }
   if (text == "わたしのなまえは" || text == "私の名前は" || text == "私は誰" || text == "わたしはだれ") {
     say(speaker.isEmpty() ? String("いまは、だれか わからないよ。") : speaker + "さんだね。");
     return true;

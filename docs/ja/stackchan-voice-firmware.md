@@ -2,7 +2,7 @@
 
 [English](../stackchan-voice-firmware.md)
 
-AKFW 0.7.9 は M5Stack StackChan K151（CoreS3）で動きます。顔を表示し、吹き出しで答え、Wi-Fi か Bluetooth で[管理画面](stackchan-control.md)から操作します。返事はクラウドか LAN の LLM から受け取ります。本体のスピーカーは使いません。
+AKFW 0.7.10 は M5Stack StackChan K151（CoreS3）で動きます。顔を表示し、吹き出しで答え、Wi-Fi か Bluetooth で[管理画面](stackchan-control.md)から操作します。返事はクラウドか LAN の LLM から受け取ります。本体のスピーカーは使いません。
 
 ## プラグイン
 
@@ -104,7 +104,7 @@ task stackchan:status              # 本体の版・ビルド ID と導入記録
 
 - 同じことでの動作は1.5秒に1回まで、ことばで返すは15秒に1回までです。別のことで起きても、同じ動作は同じ間を空けます（頭をさわろうとした手で手かざしが起きても、答えは1回）。
 - 本体のメニューを開いている間は動きません。
-- ほかの処理を待って5秒をこえたタッチ・ゆれ・手かざしは捨てます。明るさと「試す」は捨てません。
+- 頭のタッチが「起きる」のときは、音声認識などの HTTP 通信中も先頭のタッチを処理します。ほかの処理を待って5秒をこえたタッチ・ゆれ・手かざしは捨てます。明るさと「試す」は捨てません。
 - 照度は本体の前面の窓ごしに測るため、部屋の明かりでも数 lux です。
 - 起動から1秒は動かず、起動したときの明るさでも動きません。
 - 見つからないセンサーは、本体で「センサーなし」、管理画面で「センサーが見つかりません」と表示します。
@@ -186,6 +186,7 @@ PC の管理画面が使います。Wi-Fi はポート80の `POST /api/remote`�
 | 会話 | `chat`、`chat_status`、`chat_reset`、`history` |
 | 設定 | `behavior_settings`、`behavior_config`（`sensor_actions` に7つの値を付けてもよい）、`mic_settings`、`mic_config`、`screen_settings`、`screen_config`、`assistant_settings`、`assistant_config` |
 | 状態 | `sleep`、`wake`、`autonomy_pause`、`autonomy_resume`、`hardware`、`usage` |
+| 内蔵マイクのテスト | `mic_calibrate`（`level_only` は音量だけなら true、指定文なら false）、`mic_settings` の `calibration` で進み具合を確認、送信前に `mic_cancel`（`trial_id`）で中止 |
 | センサー | `sensors`（読み取り値と最後に起きたこと）、`sensor_test`（1つの起きたことに保存済みの動作をする） |
 | 記憶 | `memory`、`memory_delete`、`memory_organize`、`memory_summary`、`memory_config`、`brain` |
 | PC | `speaker`、`agent_take`、`agent_reply`、`device_update`、`device_update_ack` |

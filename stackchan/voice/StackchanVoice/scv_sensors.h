@@ -5,7 +5,7 @@ namespace {
 
 // ---- センサーで起きたことに動く（loop） ----------------------------------------------
 // 起きたことと時刻は scv_sensor_hw.h のタスクがキューへ入れる。loop は取り出して「せってい」で
-// 選んだ動作をする。動作した時刻は loop だけが持つ。
+// 選んだ動作をする。HTTP 待ちだけ、頭のタッチで起きる処理をセンサー側に渡す。
 uint32_t sensorActedAt[scv_sensor::kEventCount] = {};
 bool sensorActed[scv_sensor::kEventCount] = {};
 // 同じ動作をした時刻（起きたことをまたいで）。頭をさわろうとした手が顔の前を通ると、手かざしと頭の
@@ -76,7 +76,7 @@ void sensorSurprise() {
 }
 
 // 起きたこと event に動作 action をする。None は何もしない。呼ぶ前に動作の間（sensorRun）を確認済み。
-void sensorAct(int event, uint16_t action) {
+void sensorAct(int event, uint16_t action, uint32_t at) {
   using namespace scv_sensor;
   Serial.printf("SCV_SENSOR event=%s action=%u\n", kEventKeys[event], unsigned(action));
   {
@@ -84,6 +84,7 @@ void sensorAct(int event, uint16_t action) {
     sensorReadings.lastEvent = event;
     sensorReadings.lastAction = action;
     sensorReadings.lastEventAt = millis();
+    sensorReadings.lastDelay = sensorReadings.lastEventAt - at;
     ++sensorReadings.counts[event];
   }
   if (action == None) return;
@@ -96,7 +97,7 @@ void sensorAct(int event, uint16_t action) {
   }
   const bool wasAsleep = asleep;
   noteActivity();
-  behaviorTick(false);
+  updateSleepDisplay(false);
   g_listenGazeH = 0;
   switch (action) {
     case Listen: sensorListen(); break;
@@ -114,20 +115,30 @@ void sensorAct(int event, uint16_t action) {
 
 // 動作の間を守って sensorAct を呼ぶ。同じ起きたことでも、別の起きたことの同じ動作でも、間を空ける。
 // 試すときは間を空けずに動かす。
-void sensorRun(int event, bool tested) {
+void sensorRun(const SensorEventItem& item, uint16_t action) {
   using namespace scv_sensor;
-  const uint16_t action = behaviorSnapshot().sensorActions[event];
+  const int event = item.event;
   const uint32_t now = millis();
   const bool repeated = action != None && action < kActionCount &&
                         !actionAllowed(now, sensorActionAt[action], sensorActionRan[action], action);
-  if (!tested && (repeated || !actionAllowed(now, sensorActedAt[event], sensorActed[event], action))) return;
+  if (!item.test && (repeated || !actionAllowed(now, sensorActedAt[event], sensorActed[event], action))) return;
   sensorActedAt[event] = now;
   sensorActed[event] = true;
   if (action < kActionCount) {
     sensorActionAt[action] = now;
     sensorActionRan[action] = true;
   }
-  sensorAct(event, action);
+  sensorAct(event, action, item.at);
+}
+
+// 録音・通信・首の動作は loop に残す。先行する別のイベントの順番も変えない。
+void sensorWakeDuringHttp() {
+  std::lock_guard<std::mutex> lock(wakeDispatchMutex);
+  SensorEventItem item;
+  if (!dispatchDuringHttp || inMenu || xQueuePeek(sensorQueue, &item, 0) != pdTRUE ||
+      item.event != scv_sensor::HeadTap || behaviorSnapshot().sensorActions[item.event] != scv_sensor::Wake) return;
+  if (xQueueReceive(sensorQueue, &item, 0) == pdTRUE && (item.test || millis() - item.at <= kSensorStaleMs))
+    sensorRun(item, scv_sensor::Wake);
 }
 
 // loop から毎回呼ぶ。メニュー中に起きたことは捨てる。
@@ -139,7 +150,7 @@ void sensorTick() {
     const bool interactive = item.event < scv_sensor::RoomDark && !item.test;
     if (interactive && millis() - item.at > kSensorStaleMs) continue;
     loopStage = "sensors";
-    sensorRun(item.event, item.test);
+    sensorRun(item, behaviorSnapshot().sensorActions[item.event]);
   }
 }
 

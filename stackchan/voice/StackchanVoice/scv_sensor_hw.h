@@ -58,7 +58,7 @@ struct SensorReadings {
   uint16_t proximity = 0;
   int8_t lastEvent = -1;
   uint16_t lastAction = 0;
-  uint32_t lastEventAt = 0, counts[scv_sensor::kEventCount] = {};
+  uint32_t lastEventAt = 0, lastDelay = 0, counts[scv_sensor::kEventCount] = {};
 };
 std::mutex sensorMutex;
 SensorReadings sensorReadings;
@@ -72,6 +72,16 @@ struct SensorEventItem {
 };
 constexpr uint32_t kSensorStaleMs = 5000, kSensorSettleMs = 1000;
 QueueHandle_t sensorQueue = nullptr;
+
+// HTTP は loop だけが実行する。送受信の間だけ「起きる」の処理をセンサー側に渡す。
+// 戻る前に必ず引き取るので、同時に表情や動作の時刻を更新することはない。
+std::mutex wakeDispatchMutex;
+bool dispatchDuringHttp = false;
+struct HttpSensorDispatch {
+  HttpSensorDispatch() { std::lock_guard<std::mutex> lock(wakeDispatchMutex); dispatchDuringHttp = true; }
+  ~HttpSensorDispatch() { std::lock_guard<std::mutex> lock(wakeDispatchMutex); dispatchDuringHttp = false; }
+};
+void sensorWakeDuringHttp();
 uint32_t sensorStartedAt = 0;  // 頭のタッチは動き始めに基準を測るので、少しの間は起きたことにしない
 
 // 前回読んだ時刻と値、判定の状態。センサーのタスクだけが持つ。
@@ -166,6 +176,7 @@ void sensorsPoll() {
 void sensorTask(void*) {
   for (;;) {
     sensorsPoll();
+    sensorWakeDuringHttp();
     vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
@@ -201,6 +212,7 @@ void sensorsJson(JsonObject out) {
   out["lux"] = roundf(r.lux * 10) / 10;
   out["last_event"] = r.lastEvent >= 0 ? scv_sensor::kEventKeys[r.lastEvent] : "";
   out["last_action"] = r.lastAction;
+  out["last_delay_ms"] = r.lastDelay;
   out["last_event_age_ms"] = r.lastEvent >= 0 ? millis() - r.lastEventAt : 0;
   JsonArray counts = out["event_counts"].to<JsonArray>();
   for (uint32_t count : r.counts) counts.add(count);

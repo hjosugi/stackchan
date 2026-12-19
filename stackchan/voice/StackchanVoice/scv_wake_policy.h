@@ -37,13 +37,14 @@ struct Speech {
     const bool speech = forced || level > (capturing() ? scv_mic::speechContinue(start, noise) : start);
     constexpr size_t bytes = kSamples * sizeof(int16_t);
     if (!capturing()) {
-      memcpy(preroll + head * kSamples, chunk, bytes);
+      // 感度を比べるときは音をコピーせず、検出範囲だけを求める。
+      if (preroll) memcpy(preroll + head * kSamples, chunk, bytes);
       head = (head + 1) % kPreroll;
       if (filled < kPreroll) ++filled;
       noise = scv_mic::nextNoiseFloor(noise, level);
       loud = speech ? loud + 1 : 0;
       if (loud < kStartChunks) return Event::Waiting;
-      for (int i = 0; i < filled; ++i) {
+      for (int i = 0; recording && i < filled; ++i) {
         const int index = (head - filled + i + kPreroll) % kPreroll;
         memcpy(recording + i * kSamples, preroll + index * kSamples, bytes);
       }
@@ -53,7 +54,7 @@ struct Speech {
       return Event::Started;
     }
     if (captured + kSamples <= limit) {
-      memcpy(recording + captured, chunk, bytes);
+      if (recording) memcpy(recording + captured, chunk, bytes);
       captured += kSamples;
       if (speech) {
         ++voiced;

@@ -150,7 +150,7 @@ void showOpenCodeError(int status, const String& body, const char* stage) {
 
 // 録音を音声入力対応のチャットモデルへ送り、文字起こしだけを返させる。
 // OpenCode Go は Whisper の文字起こしAPIを持たないため、WAVをbase64で渡す。
-bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen, uint32_t sttMs, String& text) {
+bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen, uint32_t sttMs, String& text, bool* received = nullptr) {
   ScvJsonDocument req;
   req["model"] = ep.model;
   req["stream"] = false;
@@ -220,18 +220,19 @@ bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen,
   // Go bills audio as input tokens; record what the request actually charged.
   addUsage(doc["usage"]["prompt_tokens"] | 0u, doc["usage"]["completion_tokens"] | 0u, sttMs,
            doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u, doc["usage"]["cost"] | 0.0);
+  if (received) *received = true;
   return text.length() > 0;
 }
 
 // STT: 本体の録音を選択中の音声認識先に送る。
-bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text) {
+bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text, bool* received = nullptr) {
   const Endpoint& ep = backendLocal ? kLocalStt : kCloudStt;
   const size_t wavLen = 44 + samples * 2;
   if (isOpenCodeGo(ep)) {
     std::unique_ptr<uint8_t, decltype(&free)> wav(static_cast<uint8_t*>(ps_malloc(wavLen)), free);
     if (!wav) return false;
     wrapWav(pcm, samples, wav.get());
-    return transcribeOpenCodeGo(ep, wav.get(), wavLen, sttMs, text);
+    return transcribeOpenCodeGo(ep, wav.get(), wavLen, sttMs, text, received);
   }
   const bool deepgram = isDeepgramStt(ep);
   const bool openai = ep.tls && strcmp(ep.host, "api.openai.com") == 0;
@@ -281,6 +282,7 @@ bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text
     text = resp;
   }
   text.trim();
+  if (received) *received = true;
   return !text.isEmpty();
 }
 

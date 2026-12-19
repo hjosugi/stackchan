@@ -1,6 +1,6 @@
 #include <array>
 #include <cassert>
-#include "../../../stackchan/voice/StackchanVoice/scv_wake_policy.h"
+#include "../../../stackchan/voice/StackchanVoice/scv_calibration_policy.h"
 
 using namespace scv_wake;
 
@@ -53,4 +53,38 @@ int main() {
     assert(feed(900) == (i == 2 ? Event::Started : Event::Waiting));
   assert(feed(900) == Event::Ready);
   assert(s.spoken() == 4 * kRate);
+
+  // Replay identical PCM at all five levels without touching the original.
+  using scv_calibration::matches;
+  assert(matches("すたっく ちゃん、おはよう", "すたっくちゃん"));
+  assert(matches("stack chan, おはよう", "すたっくちゃん"));
+  assert(matches("みどりおはよう", "みどり"));
+  assert(!matches("すたっくちゃん", "すたっくちゃん"));
+  assert(!matches("すたっくちゃん、おはよう", "みどり"));
+  assert(!matches("みどり、おはようございます", "みどり"));
+  assert(!matches("おはよう", "みどり"));
+  assert(!matches("ねえ、みどり、おはよう", "みどり"));
+  using scv_calibration::compare;
+  settings = {};
+  recording.fill(20);
+  auto compareRoom = [&] { return compare(recording.data(), recording.size(), 20, settings); };
+  assert(compareRoom().sensitivity == 0);
+  auto start = recording.begin() + kRate;
+  std::fill_n(start, 3 * kSamples, 3000);
+  assert(compareRoom().sensitivity == 0);  // a knock
+  std::fill_n(start, kRate, 150);
+  const auto quiet = compareRoom();
+  assert(quiet.sensitivity == 4 && quiet.detected == 24);
+  assert(quiet.chosen.offset < kRate && quiet.chosen.offset + quiet.chosen.length >= 2 * kRate);
+  assert(recording[kRate] == 150);
+  std::fill_n(start, kRate, 1200);
+  assert(compareRoom().sensitivity == 1 && compareRoom().detected == 31);
+  assert(!compare(recording.data(), recording.size(), 900, settings).sensitivity);
+  // A loud last syllable alone must not win over the whole phrase.
+  std::fill_n(start, kRate * 3 / 4, 150);
+  assert(compareRoom().sensitivity == 4);
+  recording.fill(20);
+  std::fill_n(recording.end() - kRate, kRate, 150);
+  const auto late = compareRoom();
+  assert(late.sensitivity == 4 && late.chosen.offset + late.chosen.length <= recording.size());
 }

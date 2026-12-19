@@ -145,7 +145,7 @@ String remoteRequest(const char *body, size_t size) {
     const String op = input["op"] | "";
     bool chatOperation =
         op == "chat" || op == "chat_status" || op == "chat_reset";
-    bool micOperation = op == "mic_settings" || op == "mic_config";
+    bool micOperation = op == "mic_settings" || op == "mic_config" || op == "mic_calibrate" || op == "mic_cancel";
     bool screenOperation = op == "screen_settings" || op == "screen_config";
     bool behaviorOperation =
         op == "behavior_settings" || op == "behavior_config" || op == "sleep" ||
@@ -256,9 +256,20 @@ String remoteRequest(const char *body, size_t size) {
                               input["scroll_speed"].as<uint16_t>()});
     } else if (op == "screen_settings") {
       // Display settings are part of the base firmware.
+    } else if (op == "mic_calibrate" || op == "mic_cancel") {
+      if (!scv_features::has(scv_features::Microphone))
+        error = "feature_not_installed";
+      else if (op == "mic_cancel")
+        error = cancelTrial(input["trial_id"].is<uint32_t>() ? input["trial_id"].as<uint32_t>() : 0);
+      else if (!input["level_only"].is<bool>())
+        error = "invalid_microphone";
+      else
+        error = requestTrial(input["level_only"].as<bool>());
     } else if (op == "mic_config") {
       if (!scv_features::has(scv_features::Microphone))
         error = "feature_not_installed";
+      else if (trialBusy())
+        error = "mic_busy";
       else if (!input["gain"].is<int>() || !input["sensitivity"].is<int>() ||
                !input["silence_ms"].is<int>() ||
                !input["wait_start_ms"].is<int>() ||
@@ -380,6 +391,7 @@ String remoteRequest(const char *body, size_t size) {
         screenSettingsJson(output.as<JsonObject>());
       } else if (micOperation) {
         micSettingsJson(output.as<JsonObject>());
+        trialJson(output.as<JsonObject>());
       } else if (chatOperation) {
         const char *states[] = {"idle", "pending", "working", "done", "error"};
         output["chat_id"] = remoteChatId;

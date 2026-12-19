@@ -13,9 +13,85 @@
   // ---- マイク -----------------------------------------------------------------------
   let micLoaded = false, micEditing = false, micSaving = false, micPolling = false, micSequence = 0;
   let micReloadPending = false;  // 読み込み中に「読み直す」を押された
+  let trial, trialSending = false, trialError = '', trialRevision, trialId;
+  // 直前の感度はこのページだけで持つ。別の本体や本体側の変更には適用しない。
+  let savedSensitivity, previousSensitivity;
+  const trialActive = () => ['queued', 'preparing', 'recording', 'recognizing', 'stopping'].includes(trial?.state);
+  const sensitivityLabel = value => $('mic-sensitivity').querySelector(`option[value="${value}"]`)?.textContent;
+  const trialMessages = {
+    queued: '本体が空くのを待っています。', preparing: '周囲の音を測っています。少し静かにしてください。',
+    recording: '今、話してください。録音は5秒間です。', recognizing: '声を検出しました。指定文と照合しています…',
+    stopping: '中止しています…', cancelled: '中止しました。テスト音声は送信していません。',
+    measured: '計測が終わりました。音量と検出できた感度を確認してください。',
+    quiet: '続けて聞こえる声がありませんでした。少し近づいて試してください。',
+    noisy: '周囲の音が大きく、声を区別できません。静かな場所で試してください。',
+    clipped: '音が割れています。録音音量を下げて保存し、もう一度試してください。',
+    mismatch: '指定文と一致しませんでした。呼び名から続けて話してください。',
+    empty: '音は拾いましたが、言葉を聞き取れませんでした。もう一度試してください。',
+    stt_error: '音声認識に失敗しました。接続と音声認識先を確認してください。',
+    mic_error: '内蔵マイクを使えませんでした。少し待って試してください。',
+    unavailable: '録音を開始できませんでした。本体の会話や設定が終わってから試してください。',
+  };
+  function updateTrial() {
+    $('mic-trial').hidden = !micLoaded || !trial || !connected || !hasPlugin(plugin.microphone);
+    if ($('mic-trial').hidden) return;
+    const active = trialActive();
+    const blocked = deviceMenuOpen ? '本体の設定メニューを閉じてください。'
+      : !behaviorLoaded ? '音声入力の設定を確認中です。'
+      : !behaviorValue.voice_mode ? '音声入力をオンにして動作設定を保存してください。'
+      : micEditing ? '未保存のマイク設定を保存するか、本体から読み直してください。' : '';
+    $('trial-phrase').textContent = `「${trial.name}、おはよう」`;
+    for (const id of ['trial-start', 'trial-level']) {
+      $(id).disabled = !!blocked || switching || micSaving || trialSending || active;
+      $(id).hidden = active;
+    }
+    $('trial-cancel').hidden = !['queued', 'preparing', 'recording'].includes(trial.state);
+    $('trial-cancel').disabled = trialSending || switching;
+    const own = trialId === trial.id;
+    const label = own && trial.state === 'matched' && sensitivityLabel(trial.suggested);
+    const same = Number($('mic-sensitivity').value) === trial.suggested;
+    const match = label && `指定文を聞き取れました。推奨感度は「${label}」です。${same ? '現在の感度で使えます。' : ''}`;
+    const status = trialError || (!active && blocked) || match || ((own || active) && trialMessages[trial.state]) || '';
+    if ($('trial-status').textContent !== status) setState('trial-status', status, !!trialError);
+    $('trial-apply').hidden = !label || same || !!blocked || micSaving || trialSending || switching;
+    $('trial-apply').textContent = label ? `「${label}」を選ぶ（未保存）` : '推奨値を選ぶ';
+    const readings = [];
+    if ((own || active) && !['queued', 'preparing', 'cancelled', 'stopping', 'unavailable', 'mic_error'].includes(trial.state)) {
+      const ratio = trial.room ? `（周囲の約${(trial.peak / trial.room).toFixed(1)}倍）` : '';
+      readings.push(`音量の目安（RMS） 周囲 ${trial.room} ／ 録音中の最大 ${trial.peak}${ratio}`);
+      const detected = [1,2,3,4,5].filter(n => trial.levels & (1 << (n - 1))).map(sensitivityLabel);
+      if (detected.length) readings.push(`声を検出した感度　${detected.join('・')}`);
+      if (trial.stt_ms) readings.push(`音声認識にかかった時間　${(trial.stt_ms / 1000).toFixed(1)}秒`);
+    }
+    $('trial-readings').hidden = !readings.length;
+    $('trial-readings').textContent = readings.join('。');
+  }
+  async function sendTrial(command) {
+    const version = generation;
+    trialSending = true; trialError = ''; micSequence++; updateMicControls();
+    try {
+      const result = await api('/api/command', command);
+      if (version !== generation || switching) return;
+      trial = result.calibration;
+      trialId = trial.id; trialRevision = result.revision;
+    } catch (error) { if (version === generation) trialError = error.message; }
+    finally { trialSending = false; updateMicControls(); }
+  }
+  $('trial-start').addEventListener('click', () => sendTrial({op: 'mic_calibrate', level_only: false}));
+  $('trial-level').addEventListener('click', () => sendTrial({op: 'mic_calibrate', level_only: true}));
+  $('trial-cancel').addEventListener('click', () => sendTrial({op: 'mic_cancel', trial_id: trial.id}));
+  $('trial-apply').addEventListener('click', () => {
+    $('mic-sensitivity').value = trial.suggested;
+    $('mic-sensitivity').dispatchEvent(new Event('input'));
+    $('mic-sensitivity').focus();
+    setState('mic-state', '推奨感度を選びました。「マイク設定を保存する」で反映します。');
+  });
   function updateMicControls() {
-    $('microphone-fields').disabled = !hasPlugin(plugin.microphone) || !connected || switching || micSaving || !micLoaded;
-    $('mic-reload').disabled = !hasPlugin(plugin.microphone) || !connected || switching || micSaving;
+    updateTrial();
+    $('mic-undo').hidden = !previousSensitivity || Number($('mic-sensitivity').value) === previousSensitivity;
+    if (previousSensitivity) $('mic-undo').textContent = `変更前の感度「${sensitivityLabel(previousSensitivity)}」を選ぶ`;
+    $('mic-reload').disabled = !hasPlugin(plugin.microphone) || !connected || switching || micSaving || trialSending || trialActive();
+    $('microphone-fields').disabled = $('mic-reload').disabled || !micLoaded;
     if (connected && !hasPlugin(plugin.microphone)) setState('mic-state', '本体の音声入力は未導入です。ランチャーから追加できます。');
   }
   function micValues() {
@@ -36,7 +112,7 @@
   }
   async function refreshMic(force = false) {
     if (micPolling && force) { micReloadPending = true; return; }
-    if (!hasPlugin(plugin.microphone) || !connected || switching || micSaving || micPolling) return;
+    if (!hasPlugin(plugin.microphone) || !connected || switching || micSaving || micPolling || trialSending) return;
     micPolling = true;
     const version = generation, sequence = micSequence;
     try {
@@ -45,6 +121,11 @@
       if (![result.gain, result.sensitivity, result.silence_ms].every(Number.isFinite))
         throw new Error('本体のマイク設定に対応したファームへ更新してください。');
       micLoaded = true;
+      if (savedSensitivity !== result.sensitivity) previousSensitivity = undefined;
+      savedSensitivity = result.sensitivity;
+      if (trial?.name !== result.calibration?.name) trialId = undefined;
+      trial = result.calibration;
+      if (trialRevision !== result.revision || trialId !== trial?.id) trialId = undefined;
       if (force || !micEditing) { showMic(result); micEditing = false; showMicSaveState(result); }
     } catch (error) { setState('mic-state', error.message, true); }
     finally {
@@ -58,20 +139,29 @@
   }
   for (const id of ['mic-gain', 'mic-sensitivity', 'mic-silence', 'mic-wait', 'mic-maximum']) $(id).addEventListener('input', () => {
     micEditing = true; $('mic-gain-value').textContent = `${$('mic-gain').value}%`;
-    setState('mic-state', '変更は未保存です。');
+    setState('mic-state', '変更は未保存です。'); updateMicControls();
   });
   $('mic-defaults').addEventListener('click', () => {
     showMic({gain: 100, sensitivity: 3, silence_ms: 1000, wait_start_ms: 4000, max_record_ms: 8000}); micEditing = true;
+    updateMicControls();
     setState('mic-state', '標準値を選びました。「マイク設定を保存する」で反映します。');
+  });
+  $('mic-undo').addEventListener('click', () => {
+    $('mic-sensitivity').value = previousSensitivity;
+    $('mic-sensitivity').dispatchEvent(new Event('input'));
+    $('mic-sensitivity').focus();
+    setState('mic-state', '変更前の感度を選びました。「マイク設定を保存する」で反映します。');
   });
   $('mic-reload').addEventListener('click', () => refreshMic(true));
   $('microphone-form').addEventListener('submit', async event => {
     event.preventDefault();
-    if (!hasPlugin(plugin.microphone) || !connected || switching || micSaving || !micLoaded) return;
+    if ($('microphone-fields').disabled) return;
     micSaving = true; micSequence++; updateChatControls();
     try {
       const result = await api('/api/microphone', micValues());
-      showMic(result); micEditing = false; showMicSaveState(result);
+      if (savedSensitivity !== result.sensitivity) previousSensitivity = savedSensitivity;
+      savedSensitivity = result.sensitivity;
+      showMic(result); micEditing = false; trialId = undefined; trialError = ''; showMicSaveState(result);
     } catch (error) { setState('mic-state', error.message, true); }
     finally { micSaving = false; updateChatControls(); }
   });
@@ -146,6 +236,7 @@
     for (const button of document.querySelectorAll('[data-sensor-test]')) button.disabled = sensorTesting || sensorEditing || deviceMenuOpen;
   }
   function updateBehaviorControls() {
+    updateTrial();
     updateSensorControls();
     $('behavior-fields').disabled = !connected || switching || behaviorSaving || !behaviorLoaded;
     for (const option of $('voice-mode').options)
@@ -222,7 +313,8 @@
     $('sensor-accel').textContent = data.imu_ready ? `${Number(data.accel_g).toFixed(2)} G` : 'センサーが見つかりません';
     $('sensor-light').textContent = data.light_ready ? `近接 ${data.proximity}・明るさ ${Number(data.lux).toFixed(1)} lux` : 'センサーが見つかりません';
     const event = sensorEvents.find(([key]) => key === data.last_event);
-    $('sensor-last').textContent = event ? `${event[1]} → ${sensorActionLabels[data.last_action] ?? '—'}（${sensorAge(data.last_event_age_ms)}）` : 'まだありません';
+    const delay = Number.isFinite(data.last_delay_ms) ? `、検出から動作開始まで${data.last_delay_ms}ミリ秒` : '';
+    $('sensor-last').textContent = event ? `${event[1]} → ${sensorActionLabels[data.last_action] ?? '—'}（${sensorAge(data.last_event_age_ms)}${delay}）` : 'まだありません';
   }
   async function refreshSensors() {
     if (!connected || switching || sensorPolling || !sensorSupported()) return;
@@ -347,15 +439,19 @@
   buildSensorRows();
   panels.controls.push(() => { updateMicControls(); updateScreenControls(); updateBehaviorControls(); updateMemoryControls(); });
   // 保存中は、接続先を切り替えない。
-  panels.saving.push(() => micSaving || screenSaving || behaviorSaving);
+  panels.saving.push(() => micSaving || trialSending || screenSaving || behaviorSaving);
   // 切れたときは読めたことにした値を捨てる。未保存の変更は残す。
-  panels.offline.push(() => { micLoaded = false; screenLoaded = false; behaviorLoaded = false; });
+  function resetTrial() {
+    trial = trialId = savedSensitivity = previousSensitivity = undefined; trialError = '';
+  }
+  panels.offline.push(() => { resetTrial(); micLoaded = false; screenLoaded = false; behaviorLoaded = false; });
   // 接続先を切り替えるときは、未保存の変更も捨てる。
   panels.switching.push(() => {
-    micLoaded = false; micEditing = false; updateMicControls();
+    resetTrial(); micLoaded = false; micEditing = false; updateMicControls();
     screenLoaded = false; screenEditing = false; updateScreenControls();
   });
   panels.shown['settings-panel'] = () => { refreshMic(); refreshScreen(); refreshBehavior(); refreshMemory(); refreshSensors(); };
+  setInterval(() => { if (trialActive() && !document.hidden && paneShown('settings-panel')) refreshMic(); }, 350);
   setInterval(() => { if (!document.hidden && paneShown('settings-panel')) { refreshMic(); refreshScreen(); } }, 2000);
   setInterval(() => { if (!document.hidden && paneShown('settings-panel')) { refreshBehavior(); refreshMemory(); refreshSensors(); } }, 5000);
 })();

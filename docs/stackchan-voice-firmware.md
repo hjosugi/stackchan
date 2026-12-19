@@ -2,7 +2,7 @@
 
 [日本語](ja/stackchan-voice-firmware.md)
 
-AKFW 0.7.9 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
+AKFW 0.7.10 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
 
 ## Plugins
 
@@ -104,7 +104,7 @@ Each sensor event runs one action. Set them on the device (長押し → 会話 
 
 - The same event acts at most once every 1.5 s; ことばで返す at most once every 15 s. The same action from a different event waits as long too, so a hand that passes the face on its way to the head gets one answer.
 - Events are ignored while the device menu is open.
-- Touch, shake and hand events that waited more than 5 s behind other work are dropped. Light events and 試す are kept.
+- A head tap set to 起きる can run at the front of the queue while waiting for HTTP, including speech recognition. Touch, shake and hand events that waited more than 5 s behind other work are dropped. Light events and 試す are kept.
 - Lux is measured through the front window, so room light reads only a few lux.
 - Nothing triggers during the first second after boot, and the brightness at startup never triggers an event.
 - A sensor that is not found shows センサーなし on the device and センサーが見つかりません on the admin page.
@@ -186,6 +186,7 @@ The PC admin page is the client. Wi-Fi uses `POST /api/remote` on port 80 (mDNS 
 | Chat | `chat`, `chat_status`, `chat_reset`, `history` |
 | Settings | `behavior_settings`, `behavior_config` (optional `sensor_actions`, 7 values), `mic_settings`, `mic_config`, `screen_settings`, `screen_config`, `assistant_settings`, `assistant_config` |
 | State | `sleep`, `wake`, `autonomy_pause`, `autonomy_resume`, `hardware`, `usage` |
+| Built-in microphone test | `mic_calibrate` (set `level_only` to true for levels or false for a phrase), read `calibration` in `mic_settings`, cancel before sending with `mic_cancel` and `trial_id` |
 | Sensors | `sensors` (readings and last event), `sensor_test` (runs the saved action for one event) |
 | Memory | `memory`, `memory_delete`, `memory_organize`, `memory_summary`, `memory_config`, `brain` |
 | PC | `speaker`, `agent_take`, `agent_reply`, `device_update`, `device_update_ack` |

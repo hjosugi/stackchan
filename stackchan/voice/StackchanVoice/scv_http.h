@@ -115,6 +115,7 @@ int httpPostOnce(const Endpoint& ep, const char* contentType, const uint8_t* bod
   const uint32_t postStarted = millis();
   const bool paced = ep.tls && len > PacedBody::kPaceAbove;
   PacedBody pacedBody(body, len);
+  HttpSensorDispatch dispatch;
   int status = paced ? http.sendRequest("POST", &pacedBody, len) : http.POST(const_cast<uint8_t*>(body), len);
   // dma: 暗号化（esp-aes）の一時領域に使える内部RAM。外部RAMの TLS 領域を暗号化するたびに確保する。
   if (ep.tls)

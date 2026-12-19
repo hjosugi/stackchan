@@ -43,7 +43,7 @@ def validate_command(data):
     if not isinstance(data, dict):
         raise ValueError("操作の形式が不正です。")
     op = data.get("op")
-    if op not in ("move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "screen_settings", "screen_config",
+    if op not in ("move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "mic_calibrate", "mic_cancel", "screen_settings", "screen_config",
                   'assistant_settings', 'assistant_config', 'hardware', 'usage', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize', 'memory_summary',
                   'memory_config', 'brain', 'sensors', 'sensor_test'):
         raise ValueError("未対応の操作です。")
@@ -112,6 +112,14 @@ def validate_command(data):
         if type(data.get('request_id')) is not int or not 1 <= data['request_id'] <= 0xffffffff or type(data.get('state')) is not int or data['state'] not in (2, 3):
             raise ValueError('本体の更新要求が不正です。')
         result |= {'request_id': data['request_id'], 'state': data['state']}
+    if op == 'mic_calibrate':
+        if set(data) != {'op', 'level_only'} or type(data['level_only']) is not bool:
+            raise ValueError('マイクのテスト方法を選んでください。')
+        result['level_only'] = data['level_only']
+    if op == 'mic_cancel':
+        if set(data) != {'op', 'trial_id'} or type(data['trial_id']) is not int or not 1 <= data['trial_id'] <= 0xffffffff:
+            raise ValueError('中止するテストを選んでください。')
+        result['trial_id'] = data['trial_id']
     if op == 'mic_config':
         for name, low, high, step in (('gain', 50, 300, 25), ('sensitivity', 1, 5, 1), ('silence_ms', 500, 5000, 250),
                                       ('wait_start_ms', 1000, 10000, 1000), ('max_record_ms', 4000, 20000, 1000)):

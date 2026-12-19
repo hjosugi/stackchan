@@ -128,6 +128,9 @@ class Controller:
             raise ValueError("本体からの応答を確認できません。再接続してください。")
         if not reply.get("ok"):
             messages = {"unauthorized": "本体とPCの通信キーが一致しません。同じ環境で再ビルド・書き込みしてください。",
+                        "mic_busy": "マイクのテストが終わるまでお待ちください。",
+                        "voice_off": "音声入力をオンにして動作設定を保存してください。",
+                        "trial_ended": "テストは終了したか、すでに音声を送信しています。",
                         "chat_busy": "本体が返答中です。少し待ってから送信してください。",
                         "invalid_message": "会話は1回80文字以内で入力してください。",
                         "servo_unavailable": "本体のサーボを初期化できません。配線・電源を確認してください。",

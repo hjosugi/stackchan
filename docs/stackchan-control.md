@@ -85,7 +85,7 @@ Type up to 80 characters and press 送信する. The reply appears on the device
 Pick an action for each event and press センサーの動作を保存する. Events, actions and defaults are listed in [AKFW firmware](stackchan-voice-firmware.md#sensor-actions).
 
 - 試す runs the saved action on the device. It is disabled while there are unsaved changes or the device menu is open.
-- The readings show 頭のタッチ (front, middle, back, 0–3), 加速度 (G), 近接・明るさ (raw proximity and lux) and 最後に反応したこと (last event, its action and when).
+- The readings show 頭のタッチ (front, middle, back, 0–3), 加速度 (G), 近接・明るさ (raw proximity and lux) and 最後に反応したこと (last event, its action and when). From 0.7.10, the reported delay runs from detection to the start of the action. A tap is detected after release. Rendering and transcription time are excluded.
 - 起きて聞く is available with the voice-input plugin, ことばで返す with AI chat.
 
 ### Memory
@@ -100,6 +100,19 @@ With 履歴と記憶, the device keeps up to 8192 memories in its `memory` parti
 The list shows 20 memories at a time. 削除を選ぶ, then この記憶を削除する deletes one. The device's 記憶 tab offers the same.
 
 ### Microphone
+
+On 0.7.10 or later, enable voice input and save the behavior settings. The tests under 本体のマイク use the built-in microphone. No browser microphone permission is required.
+
+1. Press 指定文で感度を調べる and stay quiet while the device measures room noise.
+2. When 今、話してください appears, read the displayed name and greeting (by default, 「スタックちゃん、おはよう」) at your usual distance. Recording lasts five seconds. You can cancel before transmission.
+3. The device compares all five detection levels on the same recording. It selects the least sensitive level that captures enough speech above the room noise and sends that segment to the configured speech recognition service. Only a matching transcript produces a recommendation. The test does not enter conversation history or memory. Cloud usage still counts.
+4. Select the suggested level and press マイク設定を保存する to apply it. You can retry without changing any settings.
+
+While this page stays connected, use 変更前の感度 to select the previous sensitivity and save again. This preserves your gain and recording times.
+
+Use 音量だけ測る to measure levels without sending test audio. Compare room and maximum speech levels (RMS). If they are close, move nearer or reduce background noise. If the audio clips, reduce the recording gain. Normal voice input resumes after the test.
+
+The recognition time is shown separately. Adjusting sensitivity cannot shorten network delays. With on-device wake detection active, you can also say “Hi, Stack Chan” and wait for どうぞ… before speaking.
 
 | Setting | Range | Default |
 | --- | --- | --- |

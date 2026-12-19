@@ -31,6 +31,17 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             control.validate_command({'op': 'mic_config'})
 
+    def test_microphone_trial_requires_explicit_mode_and_cancel_id(self):
+        for command in ({'op': 'mic_calibrate', 'level_only': True}, {'op': 'mic_calibrate', 'level_only': False},
+                        {'op': 'mic_cancel', 'trial_id': 7}):
+            self.assertEqual(control.validate_command(command), command)
+        for command in ({'op': 'mic_calibrate'}, {'op': 'mic_calibrate', 'level_only': 0},
+                        {'op': 'mic_calibrate', 'level_only': False, 'phrase': 'overridden'},
+                        {'op': 'mic_cancel', 'trial_id': True}, {'op': 'mic_cancel', 'trial_id': 0},
+                        {'op': 'mic_cancel', 'trial_id': 2**32}):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                control.validate_command(command)
+
     def test_behavior_and_period_validation(self):
         valid = {'op': 'behavior_config', 'sleep_enabled': True, 'sleep_after_s': 180, 'dim_percent': 10,
                  'history_mode': 2, 'voice_mode': 0, 'autonomy_mode': 0, 'autonomy_interval_s': 60}

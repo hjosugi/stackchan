@@ -90,6 +90,8 @@ bool processText(String question, String speaker, bool remote, bool identifyFace
   if (question.isEmpty()) { say("うん、なあに？"); return true; }
   if (queueAgent(question, remote)) return true;
   if (cloudFaceCommand(question)) return true;
+  // 短い挨拶は、顔照合の通信を待たずにその場で返す。
+  if (identifyFace && speaker.isEmpty() && isGreeting(question)) return assistantReply(question, speaker);
   const bool whoAmI = isWhoAmI(question);
   if (speaker.isEmpty() && (identifyFace || whoAmI)) speaker = cloudFaceIdentify(whoAmI);
   if (assistantReply(question, speaker)) return true;
@@ -155,7 +157,12 @@ void answerHeard(size_t samples, String speaker) {
   // 文字起こしに数秒かかるので、話し終えた時点で名前なしで答える間だったかを決める
   const bool follow = scv_behavior::following(voiceFollow, behaviorSnapshot(), millis());
   String question;
-  if (!transcribeRecording(samples, question)) return;
+  // 返事やタッチの吹き出しは消さず、聞き取りの待ち時間を見えるようにする。
+  const bool showProgress = !speechExpires;
+  if (showProgress) say("聞き取り中…");
+  const bool recognized = transcribeRecording(samples, question);
+  if (showProgress && speechBacking == "聞き取り中…") say("");
+  if (!recognized) return;
   // 記録用（USB シリアルだけに出す）: 呼び名を見つけられたかを、文字起こしと一緒に確かめる。
   Serial.printf("SCV_STT heard=\"%s\"", question.c_str());
   const bool called = stripWakeName(question);

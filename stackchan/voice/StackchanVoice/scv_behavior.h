@@ -113,15 +113,7 @@ void behaviorJson(JsonObject out) {
   out["save_state"] = behaviorSaveFailed ? "error" : behaviorDirty ? "pending" : "saved";
   out["brightness"] = M5.Display.getBrightness();
 }
-void behaviorTick(bool menuOpen) {
-  {
-    std::lock_guard<std::mutex> guard(behaviorMutex);
-    if (behaviorDirty) {
-      behaviorSaveFailed = prefs.putBytes(kBehaviorKey, &behaviorSettings, sizeof(behaviorSettings)) !=
-                           sizeof(behaviorSettings);
-      behaviorDirty = false;
-    }
-  }
+void updateSleepDisplay(bool menuOpen) {
   const auto s = behaviorSnapshot();
   bool shouldSleep =
       !menuOpen && (sleepRequested ||
@@ -145,5 +137,16 @@ void behaviorTick(bool menuOpen) {
     M5.Display.setBrightness(awakeBrightness);
     poseReset();
   }
+}
+void behaviorTick(bool menuOpen) {
+  {
+    std::lock_guard<std::mutex> guard(behaviorMutex);
+    if (behaviorDirty) {
+      behaviorSaveFailed = prefs.putBytes(kBehaviorKey, &behaviorSettings, sizeof(behaviorSettings)) !=
+                           sizeof(behaviorSettings);
+      behaviorDirty = false;
+    }
+  }
+  updateSleepDisplay(menuOpen);
 }
 }  // namespace

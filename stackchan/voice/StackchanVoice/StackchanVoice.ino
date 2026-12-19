@@ -51,6 +51,7 @@ using namespace m5avatar;
 #include "scv_audio.h"         // 録音・WAV・音声認識
 #include "scv_plugin.h"        // 本体で選んだ構成をPCへ渡す
 #include "scv_menu.h"          // 設定/自発/メニュー
+#include "scv_calibration.h"   // マイクの音量測定と指定文のテスト
 #include "scv_conversation.h"  // 返事（LLM）と、タップ・呼びかけ・名前なしの続きの会話
 #include "scv_sensors.h"       // キューから取り出した起きたことに、選んだ動作をする
 #include "scv_remote.h"        // Wi-Fi / BLE遠隔操作（音声処理とは別タスク）
@@ -229,11 +230,12 @@ void loop() {
   screenSettingsTick();
   menuMicTick();
   assistantTick();
+  if (calibrationTick()) return;
+  sensorTick();
   remoteChatTick();
   autonomyTick();
 
   voiceTick();
-  sensorTick();
 
   if (M5.Touch.getCount() > 0) handleScreenTouch();
   delay(10);

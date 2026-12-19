@@ -203,7 +203,8 @@ aside > section, .remote-info { border-top: 1px solid var(--line); padding-top: 
 aside > section:first-child { border: 0; padding-top: 0; margin: 0; }
 .remote-info p + p { margin-top: var(--space-2); }
 #connect, #scan { margin-top: var(--space-2); }
-.mic-actions, #mic-reload { margin-top: var(--space-2); }
+#mic-trial { padding-bottom: var(--space-3); margin-bottom: var(--space-3); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#trial-status, #trial-apply, .mic-actions, #mic-reload { margin-top: var(--space-2); }
 #assistant-form button, #person-form button { margin-top: var(--space-1); }
 #usage-dates button { margin-top: var(--space-2); }
 #plugin-fields { margin-top: var(--space-3); border-top: 1px solid var(--line); padding-top: var(--space-2); }

@@ -159,9 +159,17 @@ async function checkAppearanceAndVideo(browser, mockApi) {
    }else if(path==='/api/scan') body={devices:[{name:'Stackchan Remote',address:'00:11:22:33:44:55'}]};
    else if(path==='/api/command'){
      const command=request.postDataJSON(); commands.push(command);
+     if(command.op==='mic_calibrate'||command.op==='mic_cancel'){
+       const trial=microphone.calibration;
+       if(command.op==='mic_cancel'){
+         if(command.trial_id!==trial.id)throw Error('Wrong microphone test cancelled');
+         trial.state='cancelled';
+       } else microphone.calibration={id:trial.id+1,name:trial.name,state:'preparing',level_only:command.level_only,room:0,peak:0};
+       await route.fulfill({json:microphone});return;
+     }
      if(['sleep','wake','autonomy_resume','autonomy_pause'].includes(command.op)) {behavior.asleep=command.op==='sleep';await route.fulfill({json:behavior});return;}
      if(command.op==='sensors'||command.op==='sensor_test'){
-       if(command.op==='sensor_test')sensors={...sensors,last_event:command.event,last_action:behavior.sensor_actions[0],last_event_age_ms:0};
+       if(command.op==='sensor_test')sensors={...sensors,last_event:command.event,last_action:behavior.sensor_actions[0],last_event_age_ms:0,last_delay_ms:23};
        await route.fulfill({json:sensors});return;
      }
      if(command.op==='stop' && holdStop){holdStop=false;heldStop=route;return;}
@@ -208,6 +216,10 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  if(microphone.gain!==175)throw Error('Microphone defaults saved without review');
  await page.click('#mic-save'); await page.waitForFunction(()=>!document.querySelector('#mic-save').disabled);
  if(microphone.gain!==100||microphone.sensitivity!==3||microphone.silence_ms!==1000)throw Error('Microphone defaults');
+ if(await page.locator('#mic-trial').isVisible())throw Error('Calibration shown on old firmware');
+ microphone.calibration={id:0,name:'すたっくちゃん',state:'idle'};
+ await page.waitForSelector('#mic-trial');
+ if(!await page.locator('#trial-start').isDisabled())throw Error('Mic test with voice disabled');
  await page.waitForFunction(()=>!document.querySelector('#display-fields').disabled);
  await page.selectOption('#display-font','24');await page.selectOption('#display-width','280');await page.selectOption('#display-speed','20');
  await page.click('#display-save');await page.waitForFunction(()=>document.querySelector('#display-state').textContent==='本体に保存済み。');
@@ -230,6 +242,32 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
  if(behavior.voice_mode!==3 || behavior.follow_mode!==1 || behavior.follow_minutes!==5)throw Error('Follow settings');
+ const waitTrial=text=>page.waitForFunction(text=>document.querySelector('#trial-status').textContent.includes(text),text);
+ await page.click('#trial-level');await waitTrial('周囲の音');
+ if(!microphone.calibration.level_only || !await page.locator('#mic-save').isDisabled())throw Error('Local microphone mode');
+ await page.click('#trial-cancel');await waitTrial('中止しました');
+ await page.click('#trial-start');await waitTrial('周囲の音');
+ if(microphone.calibration.level_only || !await page.locator('#trial-phrase').textContent().then(t=>t.includes('すたっくちゃん、おはよう')))throw Error('Calibration phrase');
+ Object.assign(microphone.calibration,{state:'recording',room:54,peak:620});
+ await waitTrial('話してください');
+ microphone.calibration.state='recognizing';await waitTrial('照合');
+ if(await page.locator('#trial-cancel').isVisible())throw Error('Promised cancellation after sending');
+ Object.assign(microphone.calibration,{state:'mismatch',suggested:4});
+ await waitTrial('一致しません');
+ if(await page.locator('#trial-apply').isVisible()||microphonePosts!==2)throw Error('Unverified microphone result accepted');
+ await page.click('#trial-start');await waitTrial('周囲の音');
+ Object.assign(microphone.calibration,{state:'matched',suggested:4,room:52,peak:390,levels:24,stt_ms:7782});
+ await waitTrial('推奨感度');
+ if(!(await page.locator('#trial-readings').textContent()).includes('7.8秒'))throw Error('STT duration missing');
+ await page.click('#trial-apply');
+ if(await page.locator('#mic-sensitivity').inputValue()!=='4'||microphonePosts!==2||!await page.locator('#trial-start').isDisabled())throw Error('Mic suggestion must be a draft');
+ await page.click('#mic-save');await page.waitForFunction(()=>!document.querySelector('#microphone-fields').disabled);
+ if(microphone.sensitivity!==4||microphonePosts!==3||microphone.gain!==100)throw Error('Mic recommendation save');
+ await page.locator('#mic-gain').fill('125');
+ await page.click('#mic-undo');
+ if(await page.locator('#mic-sensitivity').inputValue()!=='3'||await page.locator('#mic-gain').inputValue()!=='125'||microphonePosts!==3)throw Error('Undo must only update the sensitivity draft');
+ await page.click('#mic-reload');
+ await page.waitForFunction(()=>document.querySelector('#mic-sensitivity').value==='4');
  // 0.7.5 までの本体はセンサーの動作を返さない。更新を促し、選べない。
  if(!await page.locator('#sensor-save').isDisabled())throw Error('Sensor actions enabled on old firmware');
  behavior={...behavior,sensor_actions:[1,3,3,4,2,0,0]};
@@ -242,6 +280,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  if(behavior.sensor_actions.join()!=='1,3,5,4,2,0,0' || behavior.history_mode!==0 || behavior.voice_mode!==3 || behavior.follow_minutes!==5)throw Error('Sensor actions: '+JSON.stringify(behavior));
  await page.click('[data-sensor-test=head_tap]');
  await page.waitForFunction(()=>document.querySelector('#sensor-last').textContent.startsWith('頭をタッチ → 起きて聞く'));
+ if(!(await page.locator('#sensor-last').textContent()).includes('23ミリ秒'))throw Error('Sensor delay');
  if(!commands.some(c=>c.op==='sensor_test' && c.event==='head_tap'))throw Error('Sensor test command');
  status={...status};delete status.plugins_mask;behavior={...behavior,voice_mode:0};
  await page.waitForFunction(()=>document.querySelector('#voice-mode').value==='0');
