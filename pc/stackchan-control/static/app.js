@@ -20,6 +20,7 @@ let chain = Promise.resolve(), lastMove = 0, switchError = '';
 let pose = {yaw: 0, pitch: 0}, direction = {yaw: 0, pitch: 0};
 const keys = new Set();
 let chatting = false, listening = false, recognition = null;
+let voiceWait = null;
 let devicePlugins = 0, deviceMenuOpen = false, historyLoaded = false, historyLoading = false;
 const hasPlugin = bit => !!(devicePlugins & (1 << bit));
 
@@ -44,7 +45,6 @@ function markOffline(error) {
   // 未保存の編集は残す（一時的な通信の失敗で消さない）。接続先の切り替えでは submit 側で消す。
   callHooks(panels.offline);
   connected = false; moving = false; holding = false; keys.clear();
-  $('voice-activity').hidden = true;
   $('controls').disabled = true; $('connection').textContent = '未接続'; $('connection').classList.remove('online');
   $('face-home').disabled = true; $('face-stop').disabled = true;
   updateChatControls();
@@ -54,8 +54,25 @@ function markOffline(error) {
 }
 // 首の動作を導入していない構成では、サーボの準備を待たない
 function servoOk(status) { return !hasPlugin(plugin.motion) || status.servo_ready; }
-// 本体で音を拾う段階と、認識先からの返事を待つ段階を分けて表示する。
+function clearVoiceActivity() {
+  voiceWait = null;
+  $('voice-activity').hidden = true;
+}
+panels.offline.push(clearVoiceActivity);
+panels.switching.push(clearVoiceActivity);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearVoiceActivity(); });
+
+// loop_age_ms は録音開始前から数えることがある。各段階を初めて見た時点との差だけを表示する。
 function voiceActivity(status) {
+  const {loop_stage: stage, loop_age_ms: age} = status;
+  const waiting = !status.menu_open && (stage === 'transcribe' || stage === 'reply');
+  if (waiting && Number.isFinite(age)) {
+    if (voiceWait?.stage !== stage || age < voiceWait.last) voiceWait = {stage, first: age};
+    voiceWait.last = age;
+    const seconds = Math.floor((age - voiceWait.first) / 1000);
+    if (seconds >= 3) return stage === 'transcribe' ?
+      `録音済み・音声認識を約${seconds}秒待っています` : `返事を準備中（約${seconds}秒）`;
+  } else voiceWait = null;
   if (status.menu_open) return '本体で設定中';
   if (status.loop_stage === 'mic_test') return 'マイクをテスト中';
   if (status.loop_stage === 'record') return 'マイクで録音中';

@@ -59,7 +59,9 @@ On AKFW 0.7.11 or later, open 会話 → 本体のタイマー, enter a duration
 | 「タイマーをもう5分」「タイマーを止めて」 | Snooze a finished reminder for five minutes or stop |
 | 「今のまとめ」 or 「朝のまとめ」 | Read the clock, available battery estimate and current timer together |
 
-Use the usual name prefix when calling the robot. Voice input uses the configured transcription service. Recognized timer commands run locally without calling the conversation model. The conversation panel shows the current listening, recording, recognition or reply stage.
+Use the usual name prefix when calling the robot. Voice input uses the configured transcription service. Recognized timer commands run locally without calling the conversation model.
+
+The conversation panel shows the current listening, recording, recognition or reply stage. After three seconds of recognition or reply preparation, it also shows the approximate time since the panel first saw that stage. When you see 録音済み, the recording is complete and you can wait for recognition without repeating yourself.
 
 With lights available, six teal segments on each side count down, turn amber on pause and white at expiry. The face and speech bubble announce completion when the main loop is available. Menus and network requests can delay the bubble. Tap the device screen while the notification is visible or select 確認しました to acknowledge it. Select 5分後にもう一度 to snooze it. Messages are visible on the device and connected admin pages, so keep sensitive information out of them.
 

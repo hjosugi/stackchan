@@ -199,8 +199,16 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  Object.assign(status,{timer_rev:0,hands_free:true,wake_word:'device',microphone_running:true});
  await page.waitForSelector('#timer-start');
  assert.equal(await page.textContent('#voice-activity'),'呼びかけ待ち');
- status.loop_stage='transcribe';
+ Object.assign(status,{loop_stage:'transcribe',loop_age_ms:6000});
  await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='音声認識中');
+ status.loop_age_ms=13200;
+ await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='録音済み・音声認識を約7秒待っています');
+ status.loop_stage='reply';
+ await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='返事を準備中');
+ status.loop_age_ms=16700;
+ await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='返事を準備中（約3秒）');
+ status.loop_age_ms=800;
+ await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='返事を準備中');
  status.loop_stage='wake:listen';
  await page.fill('#timer-label','水を飲む');
  await page.fill('#timer-amount','3');
