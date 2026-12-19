@@ -142,13 +142,10 @@ void setup() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(SCV_WIFI_SSID, SCV_WIFI_PASSWORD);
   wifiStarted = true;
-  // 常駐する BLE・HTTP サーバーの通常の確保を外部 RAM に寄せ、WakeNet とマイク用の内部 RAM を残す。
-  // DMA やタスクスタックのように内部 RAM を指定する確保には影響しない。
-  {
-    PreferPsram psram;
-    remoteBegin();  // Wi-Fi接続に失敗した場合もBLEで操作・状態確認できる
-    videoBegin();
-  }
+  // 常駐する BLE・HTTP サーバーの通常の確保は、各関数の中で外部 RAM に寄せる（WakeNet とマイク用の内部 RAM を残す）。
+  // サーボの起動待ちや Wi-Fi の接続中は寄せない。
+  remoteBegin();  // Wi-Fi接続に失敗した場合もBLEで操作・状態確認できる
+  videoBegin();
   uint32_t deadline = millis() + 20000;
   while (WiFi.status() != WL_CONNECTED && static_cast<int32_t>(deadline - millis()) > 0) delay(100);
   wifiTick();

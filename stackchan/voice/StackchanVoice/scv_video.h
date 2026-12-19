@@ -119,6 +119,7 @@ esp_err_t videoRequest(httpd_req_t* request) {
 
 void videoBegin() {
   if (strlen(SCV_REMOTE_TOKEN) != 64) return;
+  PreferPsram psram;  // 常駐サーバーの通常の確保を外部 RAM に寄せる（remoteBegin と同じ）
   // Image encoding/transfer must never hold the command HTTP server or motor lock.
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = 8081; config.ctrl_port = 32769;

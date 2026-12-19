@@ -1,4 +1,6 @@
 #include <array>
+// feed() など状態を進める呼び出しも assert の中にある。NDEBUG の指定で検査が消えないようにする。
+#undef NDEBUG
 #include <cassert>
 #include "../../../stackchan/voice/StackchanVoice/scv_calibration_policy.h"
 

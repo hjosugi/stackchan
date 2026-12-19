@@ -31,7 +31,7 @@ task stackchan:flash:run   # write; needs the pinned device and a verified backu
 | `scv_behavior*.h` | Sleep, voice input, follow-up, autonomy, sensor-action settings (NVS) |
 | `scv_sensor*.h` | Head touch, accelerometer, proximity and light; event detection and actions |
 | `scv_conversation.h` | Answers to text, taps, calls and follow-up speech |
-| `scv_audio.h`, `scv_mic*.h`, `scv_wakeword.h` | Recording, speech detection, WakeNet9 |
+| `scv_audio.h`, `scv_mic*.h`, `scv_wakeword.h`, `scv_wake_policy.h` | Recording, speech detection, WakeNet9 and its RAM budget |
 | `scv_chat*.h`, `scv_http.h`, `scv_cache.h` | LLM requests, HTTPS, answer cache |
 | `scv_memory*.h`, `scv_personality.h` | Memories and mood |
 | `scv_menu.h` | Device menu |

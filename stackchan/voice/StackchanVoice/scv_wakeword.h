@@ -13,6 +13,10 @@ namespace {
 static_assert(kSampleRate == scv_wake::kRate);
 constexpr int kWakeRecordChunks = 2;  // 2段の録音キューで128 ms分。detect の遅れを吸収する
 constexpr int kWakeFrames = kWakeRecordChunks * scv_wake::kSamples;
+// マイクを始められないとき、I2S の導入と撤去を毎ループ繰り返さない（内部 RAM の断片化を悪くする）。
+constexpr uint32_t kWakeStartRetryMs = 1000;
+// 録音の終了を待つ上限。I2S の読み出しは最長100 ms で戻るので、これを超えたら止まっているとみなす。
+constexpr uint32_t kMicStopWaitMs = 500;
 struct WakeBuffers {
   int16_t ring[2][2 * kWakeFrames];  // ステレオ
   int16_t work[kWakeFrames], voice[kWakeFrames];  // WakeNet と文字起こし用のモノラル
@@ -31,6 +35,8 @@ struct WakeWord {
   bool probed = false, queued = false, fed = false;
   uint32_t lastTry = 0;
   bool retryLater = false;
+  bool startFailed = false;  // マイクを始められなかった。kWakeStartRetryMs の間は試し直さない
+  uint32_t startFailedAt = 0;
   uint8_t channel = 0;  // 0=左右の平均、1=左、2=右
   uint16_t boost = 1;   // WakeNet だけの増幅（倍）
 } wakeWord;
@@ -153,12 +159,17 @@ void wakeWordLoad() {
     wakeWord.iface = wakeWord.name ? esp_wn_handle_from_name(wakeWord.name) : nullptr;
     if (!wakeWord.iface) return;
   }
-  if (!scv_wake::canLoad(internalFree(), wakeWord.queued, wakeSpeech.speech.loud != 0)) return;
+  // 録音キューを止めていてもマイクが動いていれば、その分の内部 RAM は確保済み。
+  if (!scv_wake::canLoad(internalFree(), M5.Mic.isRunning(), wakeSpeech.speech.loud != 0)) return;
   loopStage = "wake:load";
+  const uint32_t started = millis();
   {
     PreferPsram psram;
     wakeWord.model = wakeWord.iface->create(wakeWord.name, DET_MODE_90);
   }
+  // 録音中に読み込むと、この間は音が途切れる（2枠で128 ms）。途切れた回数は SCV_WAKE audio の gaps に出る。
+  Serial.printf("SCV_WAKE load ms=%lu queued=%d ok=%d\n", static_cast<unsigned long>(millis() - started),
+                wakeWord.queued ? 1 : 0, wakeWord.model ? 1 : 0);
   if (!wakeWord.model) return;
   if (wakeWord.iface->get_samp_rate(wakeWord.model) != int(kSampleRate) ||
       wakeWord.iface->get_channel_num(wakeWord.model) != 1 ||
@@ -180,19 +191,33 @@ const char* wakeWordState() {
 
 // M5Unified 0.2.19 は mic_task の作成に失敗しても begin() が成功する。
 // そのまま2枠目を渡すと永久に待つので、最初の record() の前にタスクを確認する。
+// xTaskGetHandle は名前で探し、終了待ちの前のタスクも見つける。begin() の前にあったハンドルと
+// 同じなら、新しいタスクは作れていない。動いているマイクの begin() は何もしないので、そのまま通す。
 bool startMic() {
+  if (M5.Mic.isRunning()) return M5.Mic.begin();
+  const TaskHandle_t before = xTaskGetHandle("mic_task");
   if (!M5.Mic.begin()) return false;
-  if (xTaskGetHandle("mic_task")) return true;
+  const TaskHandle_t task = xTaskGetHandle("mic_task");
+  if (task && task != before) return true;
   M5.Mic.end();
   return false;
 }
 
 // 録音キューを空にする。ほかの録音（質問の録音）に切り替える前に呼ぶ。
+// I2S が止まっていても戻れるよう、待つのは kMicStopWaitMs まで。超えたらマイクごと止めて次へ進む。
 void wakeWordPause() {
   wakeWord.state = "idle";
   ambientRecording = false;
   if (!wakeWord.queued) return;
-  while (M5.Mic.isRecording()) delay(1);
+  const uint32_t waitFrom = millis();
+  while (M5.Mic.isRecording()) {
+    if (millis() - waitFrom > kMicStopWaitMs) {
+      Serial.println("SCV_WAKE mic stop timeout");
+      M5.Mic.end();
+      break;
+    }
+    delay(1);
+  }
   wakeWord.queued = false;
   wakeSpeech.clearNotice();
   wakeSpeech.speech = {};
@@ -349,12 +374,18 @@ WakeEvent wakeWordListen(bool wakeOnly) {
   }
   wakeWordSerialTick();
   if (wakeWord.queued && !M5.Mic.isRunning()) wakeWordPause();
+  // 始められなかった直後は、モデルの読み込みもマイクの導入も試し直さない。
+  if (!wakeWord.queued && wakeWord.startFailed && millis() - wakeWord.startFailedAt < kWakeStartRetryMs)
+    return WakeEvent::None;
   wakeWordLoad();
   if (!wakeWord.queued && !wakeStart()) {
     wakeWordRelease();
     wakeWord.state = "unavailable";
+    wakeWord.startFailed = true;
+    wakeWord.startFailedAt = millis();
     return WakeEvent::None;
   }
+  wakeWord.startFailed = false;
   wakeWord.state = scv_behavior::hearingMode(wakeOnly, wakeWord.model != nullptr);
   loopStage = "wake:listen";
   auto& buffers = *wakeWord.buffers;
@@ -373,7 +404,11 @@ WakeEvent wakeWordListen(bool wakeOnly) {
       buffers.work[i] = scv_mic::amplify(buffers.voice[i], 100 * wakeWord.boost);
     }
     // 写し終えたらすぐ積み直して途切れさせない
-    if (!queueWakeAudio(done)) return WakeEvent::None;
+    if (!queueWakeAudio(done)) {
+      wakeWord.startFailed = true;
+      wakeWord.startFailedAt = millis();
+      return WakeEvent::None;
+    }
     wakeWord.next ^= 1;
     for (int c = 0; c < kWakeRecordChunks; ++c) {
       const int16_t* voice = buffers.voice + c * samples;

@@ -22,6 +22,10 @@ constexpr uint32_t kMinVoicedMs = 200;
 // マイクを始めると約0.1秒は無音で、続く塊に RMS 約500 の音が出る（呼びかけの聞き取りで実測）。
 // この間は声の判定にも雑音の推定にも使わない。
 constexpr uint32_t kMicSettleMs = 500;
+// 呼びかけの後などマイクが動いたままのときは、起動直後の雑音は無い。ただし録音待ちの間 mic_task は I2S を
+// 読まないので、再開後の最初の塊に DMA に溜まった約0.1秒の古い音（呼びかけの語尾・タップ音）が混ざる。
+// その1塊だけ読み捨てる。これを声と数えると、間をおいた質問が短すぎる録音として捨てられた。
+constexpr uint32_t kMicWarmSettleMs = kChunkSamples * 1000 / kSampleRate;
 
 // 一発話を録音。設定は録音開始時に固定し、変更は次の録音へ反映する。
 // タップか本体での呼びかけ検出の後だけ使う。声が無ければ0を返す。
@@ -44,7 +48,7 @@ size_t recordUtterance(String& speaker, uint32_t minWaitStartMs = 0) {
   say("どうぞ…");
   bool heard = false;
   size_t total = 0, voicedEnd = 0;  // voicedEnd: 最後に声と数えた塊の終わり
-  uint32_t voicedMs = 0, settleMs = warm ? 0 : kMicSettleMs;
+  uint32_t voicedMs = 0, settleMs = warm ? kMicWarmSettleMs : kMicSettleMs;
   double loudest = 0;  // 記録用: 録音中でいちばん大きかった塊の RMS
   uint32_t silentMs = 0;
   uint32_t waitedMs = 0;

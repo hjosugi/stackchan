@@ -31,7 +31,7 @@ task stackchan:flash:run   # 書き込み。固定した実機と検証済みバ
 | `scv_behavior*.h` | スリープ、音声入力、呼ばれた後の会話、自律動作、センサーの動作の設定（NVS） |
 | `scv_sensor*.h` | 頭のタッチ、加速度、近接、照度。起きたことの判定と動作 |
 | `scv_conversation.h` | 文字、タップ、呼びかけ、名前なしの続きへの返事 |
-| `scv_audio.h`、`scv_mic*.h`、`scv_wakeword.h` | 録音、話し声の検出、WakeNet9 |
+| `scv_audio.h`、`scv_mic*.h`、`scv_wakeword.h`、`scv_wake_policy.h` | 録音、話し声の検出、WakeNet9 とその RAM の見積もり |
 | `scv_chat*.h`、`scv_http.h`、`scv_cache.h` | LLM への要求、HTTPS、回答キャッシュ |
 | `scv_memory*.h`、`scv_personality.h` | 記憶ときぶん |
 | `scv_menu.h` | 本体メニュー |

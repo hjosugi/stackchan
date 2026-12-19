@@ -757,6 +757,9 @@ void remoteBegin() {
         remotePower.digitalWrite(0, false);
     }
   }
+  // 常駐する BLE と HTTP サーバーの通常の確保だけを外部 RAM に寄せ、WakeNet とマイク用の内部 RAM を残す。
+  // DMA やタスクスタックのように内部 RAM を指定する確保には影響しない。
+  PreferPsram psram;
   if (scv_features::has(scv_features::Bluetooth)) {
     NimBLEDevice::init("Stackchan Remote");
     NimBLEDevice::setMTU(512);
