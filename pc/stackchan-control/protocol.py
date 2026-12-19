@@ -43,11 +43,29 @@ def validate_command(data):
     if not isinstance(data, dict):
         raise ValueError("操作の形式が不正です。")
     op = data.get("op")
-    if op not in ("move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "mic_calibrate", "mic_cancel", "screen_settings", "screen_config",
+    if op not in ("timer", "move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "mic_calibrate", "mic_cancel", "screen_settings", "screen_config",
                   'assistant_settings', 'assistant_config', 'hardware', 'usage', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize', 'memory_summary',
                   'memory_config', 'brain', 'sensors', 'sensor_test'):
         raise ValueError("未対応の操作です。")
     result = {"op": op}
+    if op == 'timer':
+        action = data.get('action')
+        if action not in ('status', 'start', 'pause', 'resume', 'cancel', 'snooze'):
+            raise ValueError('タイマーの操作を選んでください。')
+        result['action'] = action
+        if action != 'status':
+            if type(data.get('revision')) is not int or not 0 <= data['revision'] <= 0xffffffff:
+                raise ValueError('タイマーを読み直してください。')
+            result['revision'] = data['revision']
+        if action == 'start':
+            seconds, label = data.get('seconds'), data.get('label')
+            if type(seconds) is not int or not 1 <= seconds <= 86400:
+                raise ValueError('タイマーは1秒から24時間で指定してください。')
+            if not isinstance(label, str) or len(label.encode('utf-8')) > 72 or not all(c.isprintable() or c == '　' for c in label):
+                raise ValueError('用件は日本語で24文字以内にしてください。')
+            result.update(seconds=seconds, label=label.strip())
+        if set(data) != set(result):
+            raise ValueError('タイマーの操作に不要な項目が含まれています。')
     if op == 'assistant_config':
         from faces import display_name
         result['name'] = display_name(data.get('name'))

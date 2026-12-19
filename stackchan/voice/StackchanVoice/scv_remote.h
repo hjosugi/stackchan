@@ -150,7 +150,9 @@ String remoteRequest(const char *body, size_t size) {
     bool behaviorOperation =
         op == "behavior_settings" || op == "behavior_config" || op == "sleep" ||
         op == "wake" || op == "autonomy_resume" || op == "autonomy_pause";
-    if (op == "agent_take" || op == "agent_reply") {
+    if (op == "timer") {
+      error = timerCommand(input.as<JsonObjectConst>(), output.as<JsonObject>());
+    } else if (op == "agent_take" || op == "agent_reply") {
       if (!agentCommand(op, input.as<JsonObject>(), output.as<JsonObject>())) error = "invalid_job";
     } else if (op == "speaker" || op == "assistant_config") {
       const char* raw = input["name"].as<const char*>();
@@ -362,7 +364,7 @@ String remoteRequest(const char *body, size_t size) {
       error = "unknown_operation";
     if (!error) {
       output["firmware"] = "stackchan-voice-remote-1";
-      if (op == "agent_take" || op == "agent_reply") { /* reply filled above */ }
+      if (op == "timer" || op == "agent_take" || op == "agent_reply") { /* reply filled above */ }
       else if (op == "speaker" || op == "assistant_settings" || op == "assistant_config")
         assistantJson(output.as<JsonObject>());
       else if (op == "hardware")
@@ -411,6 +413,7 @@ String remoteRequest(const char *body, size_t size) {
         output["wifi_ip"] = WiFi.localIP().toString();
         output["voice_agent"] = true;
         output["version"] = SCV_FIRMWARE_VERSION;
+        output["timer_rev"] = timerRevision();
         output["build_id"] = SCV_BUILD_ID;
         output["plugins_mask"] = scv_features::Mask;
         output["microphone_running"] = M5.Mic.isRunning();
@@ -555,6 +558,35 @@ bool remoteWriteAngles(float yaw, float pitch) {
   return remoteBus.WritePos(1, y, 40, 0) > 0 &&
          remoteBus.WritePos(2, p, 40, 0) > 0;
 }
+// 左右6個ずつのランプ。サーボと同じ拡張ICなので書き込みは所有タスクでまとめて行う。
+// マイクやHTTPの完了を待たずに満了を知らせる。変化がなければI2Cに触らない。
+void timerLights() {
+  if (!timerLedsReady) return;
+  using scv_timer::State;
+  static int previous = -1;
+  unsigned count;
+  State state;
+  {
+    std::lock_guard<std::mutex> lock(timerMutex);
+    const uint32_t now = millis();
+    updateTimerLocked(now);
+    state = deskTimer.state;
+    count = state == State::Done ? 6 : deskTimer.segments(now);
+  }
+  const int pattern = int(state) * 8 + count;
+  if (previous == pattern) return;
+  previous = pattern;
+  // RGB565。進行中は青緑、一時停止は橙、満了は白。低輝度で点滅させない。
+  const uint16_t color = state == State::Done ? 0x2104 : state == State::Paused ? 0x20a0 : 0x0103;
+  uint8_t pixels[24] = {};
+  for (unsigned i = 0; i < 12; ++i) if (i % 6 < count) {
+    pixels[i * 2] = color & 255;
+    pixels[i * 2 + 1] = color >> 8;
+  }
+  remotePower.setLedData(pixels, sizeof(pixels));
+  remotePower.refreshLeds();
+}
+
 void remoteMotorTask(void *) {
   bool wasActive = false;
   float commandYaw = 0, commandPitch = 0;
@@ -620,6 +652,7 @@ void remoteMotorTask(void *) {
       }
       wasActive = remoteState.active;
     }
+    timerLights();
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
@@ -667,6 +700,11 @@ void remoteBegin() {
     Serial.printf("SCV_SERVO board=%d power=%d\n", int(M5.getBoard()),
                   int(powerReady));
     if (powerReady) {
+      remotePower.setDirection(13, true);
+      remotePower.setPullMode(13, true);
+      remotePower.setDriveMode(13, false);
+      remotePower.setLedCount(12);
+      timerLedsReady = true;
       remotePower.setDirection(0, true);
       remotePower.setPullMode(0, true);
       remotePower.digitalWrite(0, true);
@@ -714,6 +752,7 @@ void remoteBegin() {
                     nullptr) != pdPASS) {
       remoteState.ready = false;
       remoteState.reason = "motor_task_failed";
+      timerLedsReady = false;
       if (powerReady)
         remotePower.digitalWrite(0, false);
     }

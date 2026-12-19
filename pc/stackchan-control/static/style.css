@@ -171,6 +171,12 @@ section[data-pane], aside > section, .package { margin-bottom: 0; }
 .chat-actions { margin-top: var(--space-2); }
 #chat-state, #message { margin-top: var(--space-2); overflow-wrap: anywhere; }
 
+#timer-clock { font-size: var(--heading); font-variant-numeric: tabular-nums; font-weight: 700; }
+.timer-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--space-2); }
+.timer-row, #timer-live .actions, #timer-start, #timer-progress { margin-top: var(--space-2); }
+#timer-detail { overflow-wrap: anywhere; }
+#timer-progress { width: 100%; display: block; margin-bottom: var(--space-2); accent-color: var(--accent); }
+
 /* ---- 首 ---------------------------------------------------------------------------- */
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.75rem), 1fr)); gap: var(--space-2); }
 fieldset:disabled #joystick { opacity: .5; pointer-events: none; }

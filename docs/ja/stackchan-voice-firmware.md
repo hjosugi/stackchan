@@ -2,7 +2,7 @@
 
 [English](../stackchan-voice-firmware.md)
 
-AKFW 0.7.10 は M5Stack StackChan K151（CoreS3）で動きます。顔を表示し、吹き出しで答え、Wi-Fi か Bluetooth で[管理画面](stackchan-control.md)から操作します。返事はクラウドか LAN の LLM から受け取ります。本体のスピーカーは使いません。
+AKFW 0.7.11 は M5Stack StackChan K151（CoreS3）で動きます。顔を表示し、吹き出しで答え、Wi-Fi か Bluetooth で[管理画面](stackchan-control.md)から操作します。返事はクラウドか LAN の LLM から受け取ります。本体のスピーカーは使いません。
 
 ## プラグイン
 
@@ -71,6 +71,7 @@ task stackchan:status              # 本体の版・ビルド ID と導入記録
 
 | 話す・入力する言葉 | 結果 |
 | --- | --- |
+| 「3分タイマー」「今のまとめ」 | [本体のタイマーとリマインダー](stackchan-control.md)、日時と電池の確認 |
 | 「…って覚えて」 | 消えない記憶として保存 |
 | 「今日の使用量」「usage」 | トークンと音声認識の使用量、概算の料金 |
 | 電池・SD・本体情報・プラグインを尋ねる | 実測の電池、SD の空き、版、導入済みのプラグイン |
@@ -186,6 +187,7 @@ PC の管理画面が使います。Wi-Fi はポート80の `POST /api/remote`�
 | 会話 | `chat`、`chat_status`、`chat_reset`、`history` |
 | 設定 | `behavior_settings`、`behavior_config`（`sensor_actions` に7つの値を付けてもよい）、`mic_settings`、`mic_config`、`screen_settings`、`screen_config`、`assistant_settings`、`assistant_config` |
 | 状態 | `sleep`、`wake`、`autonomy_pause`、`autonomy_resume`、`hardware`、`usage` |
+| タイマー | `timer` の `action` は `status`、`start`、`pause`、`resume`、`cancel`、`snooze`。変更には最新の `revision`、開始には `seconds` と `label`（72バイト以内）も必要 |
 | 内蔵マイクのテスト | `mic_calibrate`（`level_only` は音量だけなら true、指定文なら false）、`mic_settings` の `calibration` で進み具合を確認、送信前に `mic_cancel`（`trial_id`）で中止 |
 | センサー | `sensors`（読み取り値と最後に起きたこと）、`sensor_test`（1つの起きたことに保存済みの動作をする） |
 | 記憶 | `memory`、`memory_delete`、`memory_organize`、`memory_summary`、`memory_config`、`brain` |

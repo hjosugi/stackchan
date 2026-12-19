@@ -89,6 +89,7 @@ bool processText(String question, String speaker, bool remote, bool identifyFace
   stripWakeName(question);
   if (question.isEmpty()) { say("うん、なあに？"); return true; }
   if (queueAgent(question, remote)) return true;
+  if (timerConversation(question)) return true;
   if (cloudFaceCommand(question)) return true;
   // 短い挨拶は、顔照合の通信を待たずにその場で返す。
   if (identifyFace && speaker.isEmpty() && isGreeting(question)) return assistantReply(question, speaker);
@@ -143,12 +144,14 @@ void followReplied() {
 
 // 録音した言葉に答える。タップの後と「ハイ、スタックチャン」の後に話した言葉。
 void answerRecording(size_t samples, const String& speaker) {
+  loopStage = "transcribe";
   moodThinking();
   String question;
   if (!transcribeRecording(samples, question)) {
     moodSad();
     return;
   }
+  loopStage = "reply";
   if (processText(question, speaker, false, true)) followReplied();
 }
 
@@ -163,6 +166,7 @@ void answerHeard(size_t samples, String speaker) {
   const bool recognized = transcribeRecording(samples, question);
   if (showProgress && speechBacking == "聞き取り中…") say("");
   if (!recognized) return;
+  loopStage = "reply";
   // 記録用（USB シリアルだけに出す）: 呼び名を見つけられたかを、文字起こしと一緒に確かめる。
   Serial.printf("SCV_STT heard=\"%s\"", question.c_str());
   const bool called = stripWakeName(question);
@@ -186,6 +190,7 @@ void answerCall() {
   behaviorTick(false);
   followStart();
   String speaker;
+  loopStage = "record";
   const size_t samples = recordUtterance(speaker, 5000);
   if (samples < kMinSpeechSamples) {
     say("うん、なあに？");
@@ -198,6 +203,7 @@ void answerCall() {
 // 画面タップ=話す。少し待って声を録り、無音で自動確定。
 void handleInteraction() {
   String speaker;
+  loopStage = "record";
   const size_t samples = recordUtterance(speaker);
   if (samples < kMinSpeechSamples) {
     // 声が入らなければ静かに待機へ戻す（会話とかぶるので反応は出さない）。

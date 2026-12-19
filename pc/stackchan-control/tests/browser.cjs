@@ -101,6 +101,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  let status={ok:true,servo_ready:true,active:false,yaw:0,pitch:45,reason:'idle',wifi_connected:true,wifi_ip:'192.168.1.42'};
  let heldStatus, holdStatus=false, heldVideo, holdVideo=false, failStatus=false, holdStop=false, heldStop, chatPosts=0;
  let commands=[]; let chatId=0; let chatText=''; let packageAction=null; let packagePosts=0;
+ let timer={state:'idle',revision:0,label:'',duration_ms:0,remaining_ms:0,lights:true};
  let microphone={gain:100,sensitivity:3,silence_ms:1000,wait_start_ms:4000,max_record_ms:8000,save_state:'saved'}; let microphonePosts=0;
  let behavior={sleep_enabled:true,sleep_after_s:180,dim_percent:10,history_mode:2,voice_mode:0,autonomy_mode:0,autonomy_interval_s:60,save_state:'saved',asleep:false,autonomy_paused:true};
  let memories=[{entry_id:1,text:'画面検証用の記憶',kind:'preference',manual:false,updated:1796210000,mentions:1,strength:80,importance:40}], memoryPosts=0, organizeMode=0;
@@ -159,6 +160,18 @@ async function checkAppearanceAndVideo(browser, mockApi) {
    }else if(path==='/api/scan') body={devices:[{name:'Stackchan Remote',address:'00:11:22:33:44:55'}]};
    else if(path==='/api/command'){
      const command=request.postDataJSON(); commands.push(command);
+     if(command.op==='timer'){
+       if(command.action!=='status'){
+         assert.equal(command.revision,timer.revision);
+         timer.revision++;status.timer_rev=timer.revision;
+         if(command.action==='start')timer={...timer,state:'running',duration_ms:command.seconds*1000,remaining_ms:command.seconds*1000,label:command.label};
+         if(command.action==='pause')timer.state='paused';
+         if(command.action==='resume')timer.state='running';
+         if(command.action==='snooze')timer={...timer,state:'running',duration_ms:300000,remaining_ms:300000};
+         if(command.action==='cancel')timer.state='idle';
+       }
+       await route.fulfill({json:timer});return;
+     }
      if(command.op==='mic_calibrate'||command.op==='mic_cancel'){
        const trial=microphone.calibration;
        if(command.op==='mic_cancel'){
@@ -182,6 +195,31 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.route('**/api/**',mockApi);
  await page.goto((process.env.STACKCHAN_UI_URL || 'http://127.0.0.1:8781'));
  await page.waitForFunction(()=>!document.querySelector('#controls').disabled);
+ assert.equal(await page.locator('#desk-timer').isVisible(),false);
+ Object.assign(status,{timer_rev:0,hands_free:true,wake_word:'device',microphone_running:true});
+ await page.waitForSelector('#timer-start');
+ assert.equal(await page.textContent('#voice-activity'),'呼びかけ待ち');
+ status.loop_stage='transcribe';
+ await page.waitForFunction(()=>document.querySelector('#voice-activity').textContent==='音声認識中');
+ status.loop_stage='wake:listen';
+ await page.fill('#timer-label','水を飲む');
+ await page.fill('#timer-amount','3');
+ await page.click('#timer-start');
+ await page.waitForSelector('#timer-live');
+ assert.equal(timer.duration_ms,180000);
+ assert.ok((await page.textContent('#timer-detail')).includes('水を飲む'));
+ await page.click('#timer-change');
+ await page.waitForFunction(()=>document.querySelector('#timer-change').textContent==='再開する');
+ await page.click('#timer-change');
+ await page.waitForFunction(()=>document.querySelector('#timer-change').textContent==='一時停止');
+ timer.state='done';timer.remaining_ms=0;status.timer_rev=++timer.revision;
+ await page.waitForFunction(()=>document.querySelector('#timer-change').textContent==='5分後にもう一度');
+ assert.equal(await page.textContent('#timer-clock'),'00:00');
+ await page.click('#timer-change');
+ await page.waitForFunction(()=>document.querySelector('#timer-change').textContent==='一時停止');
+ assert.equal(timer.duration_ms,300000);
+ await page.click('#timer-stop');await page.waitForSelector('#timer-setup');
+ assert.equal(timer.state,'idle');
  await page.screenshot({path:'.local/stackchan-control/qa/desktop.png',fullPage:true});
  await page.click('[data-panel=control]');
  const stick=page.locator('#joystick'); const box=await stick.boundingBox();

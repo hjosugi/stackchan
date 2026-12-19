@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/static/style.css">
   <!-- app.js を先に読む。ほかのファイルは app.js の状態と関数を使う。 -->
   <script src="/static/app.js" defer></script>
+  <script src="/static/timer.js" defer></script>
   <script src="/static/video.js" defer></script>
   <script src="/static/settings.js" defer></script>
   <script src="/static/info.js" defer></script>
@@ -38,7 +39,7 @@
       <button class="secondary" type="button" data-panel="launcher" aria-pressed="false">ランチャー</button>
     </nav>
     <section id="conversation-panel" class="conversation" data-pane="conversation" aria-labelledby="chat-title">
-      <h2 id="chat-title">Stackchanと話す</h2>
+      <div class="section-heading"><h2 id="chat-title">Stackchanと話す</h2><span id="voice-activity" hidden></span></div>
       <p class="hint">ふだんはそのまま話しかけます。このPCのChatGPT（Codex）に頼むときは「パソコン、」で始めます。</p>
       <div id="conversation" role="log" aria-label="会話履歴" aria-live="polite"><p id="chat-empty" class="hint">まだ会話はありません。</p></div>
       <form id="chat-form">
@@ -52,6 +53,37 @@
       </form>
       <p id="chat-state" role="status" aria-live="polite">接続を確認しています。</p>
       <button class="secondary" id="new-chat" type="button" disabled>会話を新しくする</button>
+      <section id="desk-timer" class="remote-info" aria-labelledby="timer-title" hidden>
+        <div class="section-heading">
+          <h2 id="timer-title">本体のタイマー</h2>
+          <output id="timer-clock" role="timer" aria-live="off" hidden></output>
+        </div>
+        <form id="timer-form">
+          <fieldset id="timer-fields" disabled>
+            <legend class="sr-only">タイマーの操作</legend>
+            <div id="timer-setup">
+              <p class="hint">「3分タイマー」「10分後に水を飲むって教えて」と話しても使えます。「今のまとめ」で日時、電池、タイマーを確認できます。</p>
+              <div class="timer-row">
+                <label>時間<input id="timer-amount" type="number" inputmode="numeric" min="1" max="1440" step="1" value="25" required></label>
+                <label>単位<select id="timer-unit"><option value="60">分</option><option value="1">秒</option><option value="3600">時間</option></select></label>
+              </div>
+              <label for="timer-label">知らせる用件（任意）</label>
+              <input type="text" id="timer-label" maxlength="24" placeholder="例　目を休める">
+              <button type="submit" id="timer-start">タイマーを始める</button>
+            </div>
+            <div id="timer-live" hidden>
+              <progress id="timer-progress" aria-label="経過時間"></progress>
+              <p id="timer-detail"></p>
+              <div class="actions">
+                <button type="button" id="timer-change"></button>
+                <button type="button" class="secondary" id="timer-stop"></button>
+              </div>
+            </div>
+          </fieldset>
+        </form>
+        <p id="timer-status" class="hint" role="status"></p>
+        <p class="hint" id="timer-help"></p>
+      </section>
     </section>
     <section class="control" data-pane="control" hidden aria-labelledby="control-title">
       <div class="section-heading"><h2 id="control-title">首の操作</h2><span id="motion-state">停止中</span></div>

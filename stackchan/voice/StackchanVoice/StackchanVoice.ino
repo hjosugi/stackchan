@@ -52,6 +52,7 @@ using namespace m5avatar;
 #include "scv_plugin.h"        // 本体で選んだ構成をPCへ渡す
 #include "scv_menu.h"          // 設定/自発/メニュー
 #include "scv_calibration.h"   // マイクの音量測定と指定文のテスト
+#include "scv_timer.h"         // 本体で数えるタイマーと用件
 #include "scv_conversation.h"  // 返事（LLM）と、タップ・呼びかけ・名前なしの続きの会話
 #include "scv_sensors.h"       // キューから取り出した起きたことに、選んだ動作をする
 #include "scv_remote.h"        // Wi-Fi / BLE遠隔操作（音声処理とは別タスク）
@@ -125,6 +126,7 @@ void setup() {
   loadConversation();
   sdReady = SD.begin();
   hardwareBegin(); hardwareTick(true);
+  deskTimer.revision = esp_random();  // 再起動前の画面からの古い操作を拒否
   sensorsBegin();
   loadMemory(); memoryTick();  // 長期記憶と、きぶんなど自分のパラメーター
   randomSeed(esp_random());  // 気まぐれ用の乱数を実機ごとにばらす
@@ -196,6 +198,7 @@ void handleScreenTouch() {
       avatarFrameGate.pause();  // LCDや設定ロックを保持したままタスクを止めない
       drawMenuPanel();
     } else {
+      if (dismissTimer()) { say(""); moodHappy(); return; }
       // 触った側へ顔を向けて話しかける。
       g_listenGazeH = (160.0f - detail.x) / 160.0f * 0.6f;
       if (wasAsleep) poseReset();
@@ -231,6 +234,7 @@ void loop() {
   menuMicTick();
   assistantTick();
   if (calibrationTick()) return;
+  timerTick();
   sensorTick();
   remoteChatTick();
   autonomyTick();

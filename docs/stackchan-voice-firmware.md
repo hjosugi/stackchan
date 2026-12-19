@@ -2,7 +2,7 @@
 
 [日本語](ja/stackchan-voice-firmware.md)
 
-AKFW 0.7.10 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
+AKFW 0.7.11 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
 
 ## Plugins
 
@@ -186,6 +186,7 @@ The PC admin page is the client. Wi-Fi uses `POST /api/remote` on port 80 (mDNS 
 | Chat | `chat`, `chat_status`, `chat_reset`, `history` |
 | Settings | `behavior_settings`, `behavior_config` (optional `sensor_actions`, 7 values), `mic_settings`, `mic_config`, `screen_settings`, `screen_config`, `assistant_settings`, `assistant_config` |
 | State | `sleep`, `wake`, `autonomy_pause`, `autonomy_resume`, `hardware`, `usage` |
+| Timer | `timer` accepts `action` values `status`, `start`, `pause`, `resume`, `cancel` or `snooze`. Changes require the current `revision`. Starting also takes `seconds` and `label` (72 bytes max). See [device timer](stackchan-control.md#device-timer-and-reminders). |
 | Built-in microphone test | `mic_calibrate` (set `level_only` to true for levels or false for a phrase), read `calibration` in `mic_settings`, cancel before sending with `mic_cancel` and `trial_id` |
 | Sensors | `sensors` (readings and last event), `sensor_test` (runs the saved action for one event) |
 | Memory | `memory`, `memory_delete`, `memory_organize`, `memory_summary`, `memory_config`, `brain` |

@@ -10,7 +10,7 @@ const names = {wifi: 'Wi-Fi', ble: 'Bluetooth'};
 // タブを開いたとき (shown)、つながったとき (status)、切れたとき (offline)、接続先を切り替えるとき
 // (switching)、画面の操作可否を更新するとき (controls)。saving は保存中の画面があるかを答える。
 const panels = {shown: {}, status: [], offline: [], switching: [], controls: [], saving: []};
-function callHooks(hooks) { for (const hook of hooks) hook(); }
+function callHooks(hooks, data) { for (const hook of hooks) hook(data); }
 function anySaving() { return panels.saving.some(saving => saving()); }
 function paneShown(name) { return !document.querySelector(`[data-pane=${name}]`).hidden; }
 
@@ -44,6 +44,7 @@ function markOffline(error) {
   // 未保存の編集は残す（一時的な通信の失敗で消さない）。接続先の切り替えでは submit 側で消す。
   callHooks(panels.offline);
   connected = false; moving = false; holding = false; keys.clear();
+  $('voice-activity').hidden = true;
   $('controls').disabled = true; $('connection').textContent = '未接続'; $('connection').classList.remove('online');
   $('face-home').disabled = true; $('face-stop').disabled = true;
   updateChatControls();
@@ -53,11 +54,27 @@ function markOffline(error) {
 }
 // 首の動作を導入していない構成では、サーボの準備を待たない
 function servoOk(status) { return !hasPlugin(plugin.motion) || status.servo_ready; }
+// 本体で音を拾う段階と、認識先からの返事を待つ段階を分けて表示する。
+function voiceActivity(status) {
+  if (status.menu_open) return '本体で設定中';
+  if (status.loop_stage === 'mic_test') return 'マイクをテスト中';
+  if (status.loop_stage === 'record') return 'マイクで録音中';
+  if (status.loop_stage === 'reply') return '返事を準備中';
+  if (status.loop_stage === 'transcribe') return '音声認識中';
+  if (!status.hands_free) return '';
+  if (status.wake_word === 'unavailable') return 'マイクの起動を再試行中';
+  if (status.microphone_running && status.wake_word === 'device') return '呼びかけ待ち';
+  if (status.microphone_running && status.wake_word === 'transcription') return '呼び名を音声認識で確認中';
+  return '呼びかけ待ちを休止中';
+}
 function showStatus(status) {
   if (status.transport) selected = status.transport;
   devicePlugins = Number.isInteger(status.plugins_mask) ? status.plugins_mask : 511;
   const menuWasOpen = deviceMenuOpen;
   deviceMenuOpen = !!status.menu_open;
+  const activity = voiceActivity(status);
+  $('voice-activity').hidden = !activity;
+  $('voice-activity').textContent = activity;
   if (hasPlugin(plugin.microphone)) initializeVoice(); else stopReading();
   if (!connected && switchError) {
     // 切り替えに失敗した後の再接続。理由を消さず、今つながっている通信方法を選び直す。
@@ -84,7 +101,7 @@ function showStatus(status) {
   document.querySelector('#transport option[value=ble]').disabled = !hasPlugin(plugin.bluetooth);
   if (deviceMenuOpen && !chatting) chatState('本体の設定メニューを「とじる」で閉じると、顔表示と会話を再開します。');
   else if (menuWasOpen && !chatting) chatState('本体の設定を閉じました。会話できます。');
-  callHooks(panels.status);
+  callHooks(panels.status, status);
 }
 function queueCommand(command, version = generation) {
   chain = chain.catch(() => {}).then(async () => {

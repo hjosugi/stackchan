@@ -20,6 +20,27 @@ spec.loader.exec_module(control)
 
 
 class ValidationTests(unittest.TestCase):
+    def test_timer_commands_are_bounded_and_require_current_revision(self):
+        state = dict(op='timer', action='status')
+        start = dict(op='timer', action='start', seconds=60, label='休憩', revision=0)
+        for data in [state, start, *(dict(op='timer', action=op, revision=0xffffffff)
+                                    for op in ('pause', 'resume', 'snooze', 'cancel'))]:
+            self.assertEqual(control.validate_command(data), data)
+        for data in [state | {'seconds': 0}, state | {'action': 'cancel'}, start | {'action': 'pause'},
+                     start | {'revision': -1}, start | {'revision': True}, start | {'seconds': 86401},
+                     start | {'seconds': False}, start | {'seconds': 0}, start | {'label': 'あ' * 25},
+                     start | {'label': 'x\0y'}, start | {'label': 'x\ny'}, start | {'label': 2}]:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                control.validate_command(data)
+
+    @unittest.skipUnless(shutil.which('g++'), 'C++ compiler unavailable')
+    def test_timer_speech_expiry_pause_snooze_and_clock_wrap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'timer-policy-test'
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                            str(BASE / 'tests/timer_policy_test.cpp'), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_microphone_settings_reject_wrong_types_bounds_and_steps(self):
         valid = {'op': 'mic_config', 'gain': 125, 'sensitivity': 4, 'silence_ms': 1500, 'wait_start_ms': 4000, 'max_record_ms': 8000}
         self.assertEqual(control.validate_command(valid), valid)

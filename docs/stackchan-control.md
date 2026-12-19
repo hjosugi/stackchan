@@ -25,7 +25,7 @@ The video panel shows 顔を見る (the device screen) or カメラを見る (th
 
 | Tab | Use |
 | --- | --- |
-| 会話 | Text and voice conversation |
+| 会話 | Text and voice conversation, device timer and reminders |
 | 操作 | Neck joystick and angles |
 | 設定 | Connection, name, people, sleep and modes, sensor actions, memory, microphone, speech bubble |
 | 情報 | Battery, SD card, firmware version, usage by period |
@@ -46,6 +46,22 @@ Type up to 80 characters and press 送信する. The reply appears on the device
 - 音声で入力 uses the browser's Web Speech API. It needs `localhost` or HTTPS. Over plain HTTP, use the phone keyboard's dictation.
 - 返事をこの端末で読み上げる reads replies aloud in the browser, not on the device.
 - A message starting with 「パソコン、」 goes to the official Codex CLI on the PC, signed in with ChatGPT (`codex login status`). Codex sees the request, the battery level and the PC's date. It can ask the device to sleep or wake, nothing else. Other chat uses the configured LLM.
+
+### Device timer and reminders
+
+On AKFW 0.7.11 or later, open 会話 → 本体のタイマー, enter a duration from one second to 24 hours and optionally add a short message. One timer runs on the device. Closing the browser leaves it running. Restarting the device clears it.
+
+| Japanese command | Action |
+| --- | --- |
+| 「3分タイマー」 or 「二十五分のタイマーをセットして」 | Start a three or 25 minute timer |
+| 「10分後に水を飲むって教えて」 | Remind me to drink water in ten minutes |
+| 「タイマーあと何分」「タイマーを一時停止」「タイマーを再開」 | Check the time left, pause or resume |
+| 「タイマーをもう5分」「タイマーを止めて」 | Snooze a finished reminder for five minutes or stop |
+| 「今のまとめ」 or 「朝のまとめ」 | Read the clock, available battery estimate and current timer together |
+
+Use the usual name prefix when calling the robot. Voice input uses the configured transcription service. Recognized timer commands run locally without calling the conversation model. The conversation panel shows the current listening, recording, recognition or reply stage.
+
+With lights available, six teal segments on each side count down, turn amber on pause and white at expiry. The face and speech bubble announce completion when the main loop is available. Menus and network requests can delay the bubble. Tap the device screen while the notification is visible or select 確認しました to acknowledge it. Select 5分後にもう一度 to snooze it. Messages are visible on the device and connected admin pages, so keep sensitive information out of them.
 
 ## Settings
 

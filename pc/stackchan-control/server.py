@@ -128,6 +128,8 @@ class Controller:
             raise ValueError("本体からの応答を確認できません。再接続してください。")
         if not reply.get("ok"):
             messages = {"unauthorized": "本体とPCの通信キーが一致しません。同じ環境で再ビルド・書き込みしてください。",
+                        "timer_changed": "本体のタイマーが変わりました。現在の状態を確認してください。",
+                        "invalid_timer": "タイマーの時間、用件と状態を確認してください。",
                         "mic_busy": "マイクのテストが終わるまでお待ちください。",
                         "voice_off": "音声入力をオンにして動作設定を保存してください。",
                         "trial_ended": "テストは終了したか、すでに音声を送信しています。",
