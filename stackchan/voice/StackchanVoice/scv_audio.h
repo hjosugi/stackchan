@@ -54,8 +54,6 @@ size_t recordUtterance(String& speaker, uint32_t minWaitStartMs = 0) {
   uint32_t waitedMs = 0;
   const uint32_t chunkMs = kChunkSamples * 1000 / kSampleRate;
   const size_t limit = settings.maxRecordMs * kSampleRate / 1000;
-  // 合図より前の音が DMA に残っているので、最初の1塊は質問に使わない。
-  if (warm && behaviorSnapshot().wakeOnly) settleMs = chunkMs;
   while (total + kChunkSamples <= limit) {
     if (!behaviorSnapshot().voiceMode) break;
     if (!M5.Mic.record(recBuffer + total, kChunkSamples, kSampleRate)) break;
@@ -293,9 +291,9 @@ bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text
 }
 
 // recBuffer の録音を文字起こしする。シリアルの「wake dump」で同じ音を出せるよう、長さを残す。
-bool transcribeRecording(size_t samples, String& text) {
+bool transcribeRecording(size_t samples, String& text, bool* received = nullptr) {
   lastSentSamples = samples;
-  return transcribe(recBuffer, samples, samples * 1000 / kSampleRate, text);
+  return transcribe(recBuffer, samples, samples * 1000 / kSampleRate, text, received);
 }
 
 }  // namespace

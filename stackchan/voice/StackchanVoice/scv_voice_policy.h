@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 
 // Network-free rules for OpenCode Go and the RapidAPI face lookup.
 // The PC unit test compiles this header without Arduino.
@@ -41,6 +42,16 @@ inline size_t wakePrefixBytes(const char* text, const char* name) {
   return matched;
 }
 
+// Some transcripts combine the Latin product name with a Japanese honorific.
+// Keep the complete name mandatory, including during the calibration trial.
+inline size_t namePrefixBytes(const char* text, const char* name) {
+  if (size_t length = wakePrefixBytes(text, name)) return length;
+  if (strcmp(name, "すたっくちゃん")) return 0;
+  for (const char* alias : {"stack chan", "stackちゃん", "すたっくchan"})
+    if (size_t length = wakePrefixBytes(text, alias)) return length;
+  return 0;
+}
+
 // Bytes of a greeting said before the name ("はい、すたっくちゃん", "ねえ すたっくちゃん"),
 // with the separators after it. `text` is already folded. 0 when there is none.
 inline size_t greetingBytes(const char* text) {
@@ -68,10 +79,10 @@ inline size_t greetingBytes(const char* text) {
 // Bytes through the wake name at the start of `text`, also after a greeting.
 // 0 when the text does not open with the name.
 inline size_t callPrefixBytes(const char* text, const char* name) {
-  if (const size_t length = wakePrefixBytes(text, name)) return length;
+  if (const size_t length = namePrefixBytes(text, name)) return length;
   const size_t greeting = greetingBytes(text);
   if (!greeting) return 0;
-  const size_t length = wakePrefixBytes(text + greeting, name);
+  const size_t length = namePrefixBytes(text + greeting, name);
   return length ? greeting + length : 0;
 }
 

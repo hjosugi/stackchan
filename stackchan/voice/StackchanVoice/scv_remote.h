@@ -397,6 +397,9 @@ String remoteRequest(const char *body, size_t size) {
       } else if (micOperation) {
         micSettingsJson(output.as<JsonObject>());
         trialJson(output.as<JsonObject>());
+        if (op == "mic_settings" && scv_behavior::transcribeAmbient(behaviorSnapshot()) &&
+            !trialBusy() && scv_features::has(scv_features::LiveVoice))
+          listeningReport.json(output.as<JsonObject>());
       } else if (chatOperation) {
         const char *states[] = {"idle", "pending", "working", "done", "error"};
         output["chat_id"] = remoteChatId;
@@ -434,6 +437,8 @@ String remoteRequest(const char *body, size_t size) {
   output["ok"] = error == nullptr;
   if (error)
     output["error"] = error;
+  // 長い呼び名などで BLE の上限を超える場合も、設定と感度テストの結果は必ず返す。
+  if (output["listening"].is<JsonObject>() && measureJson(output) > 512) output.remove("listening");
   for (const char *field : {"answer", "text", "question"}) {
     if (measureJson(output) <= 512 || !output[field].is<String>())
       continue;

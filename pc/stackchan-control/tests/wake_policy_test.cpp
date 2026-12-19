@@ -47,12 +47,68 @@ int main() {
   for (int i = 0; i < 31; ++i) assert(feed(20) == Event::Waiting);
   assert(feed(20) == Event::Discarded);
 
-  // A continuous utterance ends exactly at the configured limit.
+  // The first three syllables need not form one unbroken 96 ms sound.
+  // Do not count intervening pauses as voice or inflate the room estimate.
   s = {};
+  noise = 218;
+  for (int i : {650, 218, 580, 218, 218}) assert(feed(i) == Event::Waiting);
+  assert(feed(613) == Event::Started);
+  assert(s.voiced == 3 && noise == 218);
+  for (int i : {405, 220, 430, 218, 410}) assert(feed(i) == Event::Waiting);
+  assert(s.voiced == 6);
+  for (int i = 0; i < 31; ++i) assert(feed(218) == Event::Waiting);
+  assert(feed(218) == Event::Ready);
+
+  s = {};
+  for (int n = 0; n < 20; ++n) {
+    assert(feed(720) == Event::Waiting);
+    for (int i = 0; i < 3; ++i) assert(feed(218) == Event::Waiting);
+  }
+  settings.sensitivity = 5;
+  for (int i = 0; i < 100; ++i) assert(feed(218) == Event::Waiting);
+  settings = {};
+  noise = 20;
+
+  // A fan switched on after a quiet stretch must not trigger repeated uploads.
+  s = {};
+  settings.sensitivity = 4;
+  noise = 31;
+  for (int i = 0; i < 3; ++i) assert(feed(330) == (i == 2 ? Event::Started : Event::Waiting));
+  for (int i = 0; i < SteadySound::kWindow - 1; ++i)
+    assert(feed(i % 2 ? 320 : 340) == Event::Waiting);
+  assert(feed(320) == Event::Noise);
+  assert(noise == 330 && s.voiced < kMinChunks);
+  s = {};
+  for (int i = 0; i < 500; ++i) assert(feed(340) == Event::Waiting);
+  for (int i = 0; i < 10; ++i) assert(feed(900) == (i == 2 ? Event::Started : Event::Waiting));
+  const auto lastWord = s.captured;
+  assert(feed(330) == Event::Waiting);
+  for (int i = 0; i < SteadySound::kWindow - 1; ++i) assert(feed(620) == Event::Waiting);
+  assert(feed(620) == Event::Ready);
+  assert(s.voiced == 10 && s.voicedEnd == lastWord);
+  assert(s.spoken() == lastWord + kRate * scv_mic::kSpeechTailMs / 1000);
+
+  // Background crossing the continuation threshold used to restart the
+  // steady-sound window indefinitely, resulting in a full eight-second upload.
+  s = {};
+  noise = 392;
+  assert(scv_mic::speechStart(4, noise) == 588);
+  for (int i = 0; i < 3; ++i) assert(feed(599) == (i == 2 ? Event::Started : Event::Waiting));
+  const int16_t risingFan[] = {600, 519, 555, 610, 678, 811, 730, 645};
+  for (int i = 0; i < SteadySound::kWindow; ++i)
+    assert(feed(risingFan[i % 8]) == (i + 1 == SteadySound::kWindow ? Event::Noise : Event::Waiting));
+  assert(noise > 600 && s.voiced == 3);
+  s = {};
+  for (int i = 0; i < 250; ++i) assert(feed(risingFan[i % 8]) == Event::Waiting);
+
+  // A continuous utterance with changing volume still runs to the configured limit.
+  s = {};
+  noise = 20;
+  settings = {};
   settings.maxRecordMs = 4000;
   const int chunks = 4 * kRate / kSamples;
   for (int i = 0; i < chunks - 1; ++i)
-    assert(feed(900) == (i == 2 ? Event::Started : Event::Waiting));
+    assert(feed(i % 2 ? 450 : 900) == (i == 2 ? Event::Started : Event::Waiting));
   assert(feed(900) == Event::Ready);
   assert(s.spoken() == 4 * kRate);
 
@@ -60,6 +116,11 @@ int main() {
   using scv_calibration::matches;
   assert(matches("すたっく ちゃん、おはよう", "すたっくちゃん"));
   assert(matches("stack chan, おはよう", "すたっくちゃん"));
+  assert(matches("stack ちゃん、おはよう", "すたっくちゃん"));
+  assert(matches("すたっくchan おはよう", "すたっくちゃん"));
+  assert(!matches("すたっくchan おはよう", "みどり"));
+  assert(!matches("ちゃん、おはよう", "すたっくちゃん"));
+  assert(scv_voice::callPrefixBytes("はい、stackちゃん、おはよう", "すたっくちゃん") == strlen("はい、stackちゃん"));
   assert(matches("みどりおはよう", "みどり"));
   assert(!matches("すたっくちゃん", "すたっくちゃん"));
   assert(!matches("すたっくちゃん、おはよう", "みどり"));

@@ -65,8 +65,7 @@ bool stripWakeName(String& text) {
   const String folded = foldReading(text);
   const String name = foldReading(robotName());
   // Speech recognisers split the name ("スタック ちゃん"); match it across separators.
-  size_t length = scv_voice::callPrefixBytes(folded.c_str(), name.c_str());
-  if (!length && name == "すたっくちゃん") length = scv_voice::callPrefixBytes(folded.c_str(), "stack chan");
+  const size_t length = scv_voice::callPrefixBytes(folded.c_str(), name.c_str());
   if (!length) return false;
   text.remove(0, length);
   trimSpeech(text);

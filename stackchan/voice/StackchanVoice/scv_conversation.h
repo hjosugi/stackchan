@@ -150,8 +150,12 @@ void followReplied() {
 void answerRecording(size_t samples, const String& speaker) {
   loopStage = "transcribe";
   moodThinking();
+  say("聞き取り中…");
   String question;
-  if (!transcribeRecording(samples, question)) {
+  bool received = false;
+  if (!transcribeRecording(samples, question, &received)) {
+    if (received) say("声は聞こえたよ。もう一度話してね。");
+    else if (speechBacking == "聞き取り中…") say("音声認識に失敗したよ。");
     moodSad();
     return;
   }
@@ -168,21 +172,28 @@ void answerHeard(size_t samples, String speaker) {
   const bool showProgress = !speechExpires;
   if (showProgress) say("聞き取り中…");
   // 直前に管理画面から合図待ちへ切り替わった場合も、切り出し済みの周囲の声を送らない。
-  const bool recognized = scv_behavior::transcribeAmbient(behaviorSnapshot()) && transcribeRecording(samples, question);
+  const uint32_t started = millis();
+  bool received = false;
+  const bool allowed = scv_behavior::transcribeAmbient(behaviorSnapshot());
+  const bool recognized = allowed && transcribeRecording(samples, question, &received);
+  const uint32_t elapsed = millis() - started;
   if (showProgress && speechBacking == "聞き取り中…") say("");
-  if (!recognized) return;
+  if (!allowed || !scv_behavior::transcribeAmbient(behaviorSnapshot())) return;
+  if (!recognized) {
+    listeningReport.finish(received ? "empty" : "error", elapsed);
+    if (received && follow && showProgress) say("もう一度話してね。");
+    return;
+  }
   loopStage = "reply";
-  // 記録用（USB シリアルだけに出す）: 呼び名を見つけられたかを、文字起こしと一緒に確かめる。
-  Serial.printf("SCV_STT heard=\"%s\"", question.c_str());
   const bool called = stripWakeName(question);
-  Serial.printf(" called=%d follow=%d\n", called ? 1 : 0, follow ? 1 : 0);
+  listeningReport.finish(called ? "called" : follow ? "follow" : "no_name", elapsed);
+  Serial.printf("SCV_STT called=%d follow=%d ms=%u\n", called ? 1 : 0, follow ? 1 : 0, unsigned(elapsed));
   if (!called && !follow) return;
   if (called) followStart();
   if (question.isEmpty()) {
-    // 呼び名だけ呼ばれた。照合結果は10分使うので、続けて話しても照合し直さない。
+    // 呼び名だけなら、顔照合の通信で次の一言を聞き逃さないようにすぐに聞き返す。
     noteActivity();
     behaviorTick(false);
-    if (speaker.isEmpty()) speaker = cloudFaceIdentify(false);
     say(speaker.isEmpty() ? String("うん、なあに？") : speaker + "さん、なあに？");
     return;
   }

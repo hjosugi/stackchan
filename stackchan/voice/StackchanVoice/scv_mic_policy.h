@@ -26,17 +26,17 @@ inline float nextNoiseFloor(float floor, uint32_t level) {
   const float rate = float(level) < floor ? 0.125f : 1.0f / 256;
   return floor + (float(level) - floor) * rate;
 }
-// 話し始めとみなす大きさ。静かな部屋では設定の閾値の1/3まで下げるが、雑音の5倍は下回らない。
-// 50 cm〜1 m 先の声は塊の RMS が数百〜2600 ほどで、固定の550では多くを取りこぼした。
+// 周囲の音に合わせる。高感度でも標準と同じ雑音の5倍にすると、静かな部屋で感度を上げても差が出ない。
+// 大きな雑音が続くときは、設定値だけで録音が繰り返されないよう周囲の1.5倍を下限にする。
 inline uint32_t speechStart(uint16_t sensitivity, float noiseFloor) {
   const uint32_t setting = uint32_t(threshold(sensitivity));
-  const uint32_t relative = uint32_t(noiseFloor * 5);
-  return std::min(setting, std::max(setting / 3, relative));
+  const float ratio = sensitivity == 5 ? 2.5f : sensitivity == 4 ? 3.0f : 5.0f;
+  const uint32_t relative = uint32_t(noiseFloor * ratio);
+  return std::max(uint32_t(noiseFloor * 1.5f), std::min(setting, std::max(setting / 3, relative)));
 }
-// 話している間は、話し始めの半分か雑音の3倍の大きい方を超えれば声と数える。
-// 話し始めの閾値は超えない（雑音が大きい部屋で、話し始めた声を続けて数えられなくなるため）。
+// 最初の音節より小さな語尾も数える。周囲の音だけで延長しない。
 inline uint32_t speechContinue(uint32_t start, float noiseFloor) {
-  return std::min(start, std::max(start / 2, uint32_t(noiseFloor * 3)));
+  return std::min(start, std::max(start / 2, uint32_t(noiseFloor * 1.75f)));
 }
 // 話し終わりとみなすまでの無音（既定1秒）は送らず、最後に声と数えた位置から少しだけ残す。
 // 語尾の小さな音を落とさない長さにして、音声認識へ送る量と時間を減らす。

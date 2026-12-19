@@ -269,6 +269,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.click('#mic-save'); await page.waitForFunction(()=>!document.querySelector('#mic-save').disabled);
  if(microphone.gain!==100||microphone.sensitivity!==3||microphone.silence_ms!==1000)throw Error('Microphone defaults');
  if(await page.locator('#mic-trial').isVisible())throw Error('Calibration shown on old firmware');
+ assert.ok(await page.isHidden('#mic-live-level') && await page.isHidden('#mic-last-call'));
  microphone.calibration={id:0,name:'すたっくちゃん',state:'idle'};
  await page.waitForSelector('#mic-trial');
  if(!await page.locator('#trial-start').isDisabled())throw Error('Mic test with voice disabled');
@@ -317,6 +318,25 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.getByRole('button',{name:'動作設定を保存する',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#behavior-fields').disabled);
  assert.equal(behavior.wake_only,0);assert.equal(behavior.voice_lights,1);
+ microphone.listening={peak:620,threshold:350,result:'short',age_s:2,voiced_ms:96,stt_ms:0};
+ const waitCall=text=>page.waitForFunction(t=>document.querySelector('#mic-last-call').textContent.includes(t),text);
+ await waitCall('96ミリ秒');
+ assert.match(await page.textContent('#mic-live-level'),/620.*350/);
+ assert.match(await page.textContent('#mic-last-call'),/送信しませんでした/);
+ microphone.listening.result='noise';
+ await page.click('#mic-reload');
+ await waitCall('一定の音');
+ assert.doesNotMatch(await page.textContent('#mic-last-call'),/音声認識/);
+ for(const [result,text] of [['empty','言葉を聞き取れません'],['no_name','呼び名から'],['error','失敗'],['called','呼び名を聞き取りました'],['follow','続きの言葉']]){
+   Object.assign(microphone.listening,{result,stt_ms:7782});
+   await page.click('#mic-reload');
+   await waitCall(text);
+   assert.match(await page.textContent('#mic-last-call'),/7\.8秒/);
+ }
+ delete microphone.listening;
+ await page.click('#mic-reload');
+ await page.waitForSelector('#mic-last-call',{state:'hidden'});
+ assert.ok(await page.isHidden('#mic-live-level'));
  const waitTrial=text=>page.waitForFunction(text=>document.querySelector('#trial-status').textContent.includes(text),text);
  await page.click('#trial-level');await waitTrial('周囲の音');
  if(!microphone.calibration.level_only || !await page.locator('#mic-save').isDisabled())throw Error('Local microphone mode');
@@ -454,6 +474,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await heldStop.fulfill({json:{...status,active:false}});
  await page.waitForFunction(()=>document.querySelector('#package-state').textContent==='PCの説明書の更新が完了しました。');
  if(packageAction?.action!=='build'||packagePosts!==beforePackagePosts+1) throw Error('Launcher duplicate update');
+ microphone.listening={peak:620,threshold:350,result:'empty',age_s:143,voiced_ms:320,stt_ms:7782};
  await checkTabLayout(page);
  await checkAppearanceAndVideo(browser, mockApi);
  if(errors.length) throw Error(errors.join('\n'));

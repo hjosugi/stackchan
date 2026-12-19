@@ -2,7 +2,7 @@
 
 [日本語](ja/stackchan-voice-firmware.md)
 
-AKFW 0.7.12 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
+AKFW 0.7.13 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
 
 ## Plugins
 
@@ -54,6 +54,8 @@ Settings go to `stackchan/voice/.env` (not tracked). The root `.env` may hold `O
 | Say 「ハイ、スタックチャン」, then speak | Same as above |
 
 「ハイ、スタックチャン」 is detected on the device by esp-sr WakeNet9 (`wn9_histackchan_tts3`). The build fetches the model, checks its SHA-256, and the flash writes it to the `model` partition. By default, to answer the name alone, the device sends every utterance to speech recognition and replies only when the text starts with the name. Brief noises under about 0.2 s are discarded.
+
+Normal hands-free listening tolerates brief gaps between syllables. If the only sound stays nearly constant for about 1.3 seconds, the device updates its estimate of the room level and returns to listening without sending audio. During automatic sleep, the display brightens while the device checks a possible call. See the [microphone settings](stackchan-control.md#microphone) for the level and latest result.
 
 In the default mode, if the model is missing or internal RAM is low, the microphone keeps listening for speech and the device checks the transcript for its name. Local detection resumes when enough RAM is available. With the admin app running, use `task stackchan:status` to see the current listening mode and the number of local detections since boot. This count excludes calls recognized from transcripts.
 

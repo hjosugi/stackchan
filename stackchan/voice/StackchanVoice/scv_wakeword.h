@@ -54,6 +54,55 @@ struct WakeSpeech {
   }
 } wakeSpeech;
 
+// 通常の呼びかけを管理画面で切り分ける。音声や認識した文は含めない。
+struct ListeningReport {
+  std::mutex mutex;
+  uint32_t since = 0, peak = 0, previous = 0, threshold = 0, voicedMs = 0, finished = 0, sttMs = 0;
+  const char* result = nullptr;
+
+  void note(const scv_wake::Speech& speech, scv_wake::Event event) {
+    std::lock_guard<std::mutex> lock(mutex);
+    const uint32_t now = millis();
+    if (now - since >= 1000) {
+      previous = now - since < 2000 ? peak : 0;
+      since = now;
+      peak = 0;
+    }
+    peak = std::max(peak, speech.level);
+    threshold = speech.start;
+    if (event == scv_wake::Event::Started) result = nullptr;
+    if (event == scv_wake::Event::Noise || event == scv_wake::Event::Discarded || event == scv_wake::Event::Ready) {
+      voicedMs = speech.voiced * scv_wake::kChunkMs;
+      if (event != scv_wake::Event::Ready) {
+        result = event == scv_wake::Event::Noise ? "noise" : "short";
+        sttMs = 0;
+        finished = now;
+      }
+    }
+  }
+  void finish(const char* outcome, uint32_t elapsed) {
+    std::lock_guard<std::mutex> lock(mutex);
+    result = outcome;
+    finished = millis();
+    sttMs = elapsed;
+  }
+  void json(JsonObject out) {
+    std::lock_guard<std::mutex> lock(mutex);
+    const uint32_t now = millis();
+    JsonObject info = out["listening"].to<JsonObject>();
+    if (threshold && now - since < 2000) {
+      info["peak"] = std::max(previous, peak);
+      info["threshold"] = threshold;
+    }
+    if (result && now - finished < 300000) {
+      info["result"] = result;
+      info["age_s"] = (now - finished) / 1000;
+      info["voiced_ms"] = voicedMs;
+      info["stt_ms"] = sttMs;
+    }
+  }
+} listeningReport;
+
 // 呼び名を探すときの録音は loop をまたぐ。管理画面と左右のランプには同じ段階を伝える。
 std::atomic<bool> ambientRecording{false};
 const char* voiceStage() {
@@ -160,7 +209,7 @@ void wakeWordLoad() {
     if (!wakeWord.iface) return;
   }
   // 録音キューを止めていてもマイクが動いていれば、その分の内部 RAM は確保済み。
-  if (!scv_wake::canLoad(internalFree(), M5.Mic.isRunning(), wakeSpeech.speech.loud != 0)) return;
+  if (!scv_wake::canLoad(internalFree(), M5.Mic.isRunning(), wakeSpeech.speech.onset != 0)) return;
   loopStage = "wake:load";
   const uint32_t started = millis();
   {
@@ -208,6 +257,7 @@ bool startMic() {
 void wakeWordPause() {
   wakeWord.state = "idle";
   ambientRecording = false;
+  voicePreview = false;
   if (!wakeWord.queued) return;
   const uint32_t waitFrom = millis();
   while (M5.Mic.isRecording()) {
@@ -288,6 +338,8 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
   if (forced) --sp.forced;
   const auto event = sp.speech.note(chunk, wakeWord.buffers->preroll, recBuffer, kMaxSamples,
                                     settings, micNoiseFloor, forced);
+  listeningReport.note(sp.speech, event);
+  if (sp.speech.voiced >= scv_wake::kMinChunks) voicePreview = true;
   if (event == scv_wake::Event::Waiting) return false;
   if (event == scv_wake::Event::Started) {
     ambientRecording = true;
@@ -297,11 +349,12 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
       say("聞いてるよ…", settings.maxRecordMs + 500);
       sp.notice = speechExpires;
     }
-    Serial.printf("SCV_VAD start level=%u threshold=%u noise=%u\n", unsigned(sp.speech.loudest),
-                  unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor)), unsigned(micNoiseFloor));
+    Serial.printf("SCV_VAD start level=%u threshold=%u noise=%u\n", unsigned(sp.speech.level),
+                  unsigned(sp.speech.start), unsigned(micNoiseFloor));
     return false;
   }
   ambientRecording = false;
+  voicePreview = false;
   sp.captured = event == scv_wake::Event::Ready ? sp.speech.spoken() : 0;
   Serial.printf("SCV_VAD end ms=%u sent_ms=%u voiced_ms=%u loudest=%u send=%d\n",
                 unsigned(sp.speech.captured * 1000 / kSampleRate), unsigned(sp.captured * 1000 / kSampleRate),

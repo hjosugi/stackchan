@@ -134,6 +134,10 @@ The list shows 20 memories at a time. 削除を選ぶ, then この記憶を削�
 
 On 0.7.10 or later, enable voice input and save the behavior settings. The tests under 本体のマイク use the built-in microphone. No browser microphone permission is required.
 
+On 0.7.13 or later, normal hands-free mode shows the recent peak level and speech threshold. If you speak and the peak stays below the threshold, raise sensitivity by one step and save, or try the phrase test. A brief knock alone is not sent.
+
+The latest detection result stays visible for up to five minutes. It distinguishes a sound too short to send, a recognition error, an empty transcript and a missing name. The panel shows no recording or transcript. These readings pause during a microphone test and in wake-only mode.
+
 1. Press 指定文で感度を調べる and stay quiet while the device measures room noise.
 2. When 今、話してください appears, read the displayed name and greeting (by default, 「スタックちゃん、おはよう」) at your usual distance. Recording lasts five seconds. You can cancel before transmission.
 3. The device compares all five detection levels on the same recording. It selects the least sensitive level that captures enough speech above the room noise and sends that segment to the configured speech recognition service. Only a matching transcript produces a recommendation. The test does not enter conversation history or memory. Cloud usage still counts.

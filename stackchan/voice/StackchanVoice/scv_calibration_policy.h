@@ -5,8 +5,7 @@
 namespace scv_calibration {
 // 読みはひらがなと英小文字に統一済み。名前だけ、挨拶だけ、前後に別の語がある場合は勧めない。
 inline bool matches(const char* text, const char* name) {
-  size_t prefix = scv_voice::wakePrefixBytes(text, name);
-  if (!prefix && !strcmp(name, "すたっくちゃん")) prefix = scv_voice::wakePrefixBytes(text, "stack chan");
+  const size_t prefix = scv_voice::namePrefixBytes(text, name);
   if (!prefix) return false;
   text += prefix;
   while (*text == ',' || scv_voice::separatorBytes(text))
@@ -48,7 +47,7 @@ inline Comparison compare(const int16_t* pcm, size_t count, uint32_t ambient, sc
         if (speech.voiced > candidate.voiced)
           candidate = {(frame + 1) * kSamples - speech.captured, speech.spoken(), speech.voiced};
       }
-      if (event == Event::Discarded || event == Event::Ready) speech = {};
+      if (event == Event::Discarded || event == Event::Noise || event == Event::Ready) speech = {};
     }
     if (candidate.voiced) result.detected |= 1u << i;
     best = std::max(best, candidate.voiced);

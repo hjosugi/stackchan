@@ -18,6 +18,26 @@
   let savedSensitivity, previousSensitivity;
   const trialActive = () => ['queued', 'preparing', 'recording', 'recognizing', 'stopping'].includes(trial?.state);
   const sensitivityLabel = value => $('mic-sensitivity').querySelector(`option[value="${value}"]`)?.textContent;
+  const callResults = {
+    short: '検出した音が短く、送信しませんでした。声が途切れるときは感度を上げてください。',
+    noise: '一定の音が続いたため送信せず、周囲の音量に合わせて検出の目安を更新しました。',
+    empty: '音は拾いましたが、言葉を聞き取れませんでした。指定文で感度を試してください。',
+    error: '音声認識に失敗しました。接続と音声認識先を確認してください。',
+    no_name: '言葉は聞き取れましたが、呼び名が一致しませんでした。呼び名から続けて話してください。',
+    called: '呼び名を聞き取りました。',
+    follow: '続きの言葉を聞き取りました。',
+  };
+  function showListening(info) {
+    const level = $('mic-live-level'), last = $('mic-last-call');
+    level.hidden = !Number.isFinite(info?.peak) || !Number.isFinite(info?.threshold);
+    level.textContent = level.hidden ? '' : `直近の最大音量（RMS） ${info.peak} ／ 検出の目安 ${info.threshold}`;
+    last.hidden = !Number.isFinite(info?.age_s) || !Object.hasOwn(callResults, info.result);
+    if (last.hidden) { last.textContent = ''; return; }
+    const detail = info.result === 'short' ? `音の長さ ${info.voiced_ms}ミリ秒`
+      : `音声認識 ${(info.stt_ms / 1000).toFixed(1)}秒`;
+    const timing = info.result === 'noise' ? '' : `（${detail}）`;
+    last.textContent = `${info.age_s}秒前${timing} ${callResults[info.result]}`;
+  }
   const trialMessages = {
     queued: '本体が空くのを待っています。', preparing: '周囲の音を測っています。少し静かにしてください。',
     recording: '今、話してください。録音は5秒間です。', recognizing: '声を検出しました。指定文と照合しています…',
@@ -73,6 +93,7 @@
       const result = await api('/api/command', command);
       if (version !== generation || switching) return;
       trial = result.calibration;
+      if (trialActive()) showListening();
       trialId = trial.id; trialRevision = result.revision;
     } catch (error) { if (version === generation) trialError = error.message; }
     finally { trialSending = false; updateMicControls(); }
@@ -125,9 +146,10 @@
       savedSensitivity = result.sensitivity;
       if (trial?.name !== result.calibration?.name) trialId = undefined;
       trial = result.calibration;
+      showListening(result.listening);
       if (trialRevision !== result.revision || trialId !== trial?.id) trialId = undefined;
       if (force || !micEditing) { showMic(result); micEditing = false; showMicSaveState(result); }
-    } catch (error) { setState('mic-state', error.message, true); }
+    } catch (error) { showListening(); setState('mic-state', error.message, true); }
     finally {
       micPolling = false; updateMicControls();
       if (micReloadPending) { micReloadPending = false; refreshMic(true); }
@@ -478,6 +500,7 @@
   panels.saving.push(() => micSaving || trialSending || screenSaving || behaviorSaving);
   // 切れたときは読めたことにした値を捨てる。未保存の変更は残す。
   function resetTrial() {
+    showListening();
     trial = trialId = savedSensitivity = previousSensitivity = undefined; trialError = '';
   }
   panels.offline.push(() => { resetTrial(); micLoaded = false; screenLoaded = false; behaviorLoaded = false; });

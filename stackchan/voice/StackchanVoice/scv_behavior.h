@@ -11,6 +11,7 @@ uint32_t behaviorRevision = 0;
 std::atomic<uint32_t> humanActivity{0};
 std::atomic<bool> asleep{false}, sleepRequested{false}, autonomyPaused{true};
 uint8_t awakeBrightness = 128;
+bool voicePreview = false;  // loop だけで更新。呼び名の確認中だけ画面を戻し、無関係な声でスリープの時刻を延ばさない。
 // loop の生存確認。音声処理などで loop が止まったときに、管理画面からどこで止まったか分かるようにする。
 std::atomic<uint32_t> loopBeat{0};
 std::atomic<const char*> loopStage{"setup"};
@@ -122,7 +123,7 @@ void updateSleepDisplay(bool menuOpen) {
   const auto s = behaviorSnapshot();
   bool shouldSleep =
       !menuOpen && (sleepRequested ||
-                    (s.sleepEnabled && scv_behavior::idleExpired(millis(), humanActivity, s.sleepAfter)));
+                    (!voicePreview && s.sleepEnabled && scv_behavior::idleExpired(millis(), humanActivity, s.sleepAfter)));
   if (shouldSleep == asleep) return;
   asleep = shouldSleep;
   if (shouldSleep) {

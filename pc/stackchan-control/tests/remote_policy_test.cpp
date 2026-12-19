@@ -77,14 +77,17 @@ int main() {
   assert(scv_mic::amplify(-32768, 300) == -32768);
   assert(scv_mic::threshold(3) == 550);
   assert(scv_mic::threshold(5) < scv_mic::threshold(1));
-  // A quiet room lowers the start level, never below a third of the setting or five times the noise.
+  // Higher sensitivity must lower the start level even in a quiet room.
   assert(scv_mic::speechStart(3, 50.0f) == 250);
   assert(scv_mic::speechStart(3, 20.0f) == 183);
   assert(scv_mic::speechStart(3, 300.0f) == 550);
-  assert(scv_mic::speechStart(5, 50.0f) == 200);
-  assert(scv_mic::speechContinue(250, 50.0f) == 150);
+  assert(scv_mic::speechStart(4, 50.0f) == 150);
+  assert(scv_mic::speechStart(5, 50.0f) == 125);
+  assert(scv_mic::speechStart(5, 300.0f) == 450);
+  assert(scv_mic::speechContinue(250, 50.0f) == 125);
   assert(scv_mic::speechContinue(550, 50.0f) == 275);
-  assert(scv_mic::speechContinue(550, 200.0f) == 550);  // 雑音が大きくても話し始めの閾値を超えない
+  assert(scv_mic::speechContinue(550, 200.0f) == 350);
+  assert(scv_mic::speechContinue(350, 218.0f) == 350);
   // 話し終わりの無音（既定1秒）は、最後の声から0.3秒だけ残して送る。
   assert(scv_mic::spokenSamples(48000, 30000, 16000) == 34800);
   assert(scv_mic::spokenSamples(32000, 30000, 16000) == 32000);  // 録った長さは超えない
