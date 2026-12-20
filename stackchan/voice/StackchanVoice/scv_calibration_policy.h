@@ -43,7 +43,7 @@ inline Comparison compare(const int16_t* pcm, size_t count, uint32_t ambient, sc
     for (size_t frame = 0; frame < frames; ++frame) {
       auto event = speech.note(pcm + frame * kSamples, nullptr, nullptr, count, settings, noise);
       // 録音の末尾では無音待ちの途中でも、十分な長さの発話なら実際に録れた範囲だけを使う。
-      if (event == Event::Ready || (frame + 1 == frames && speech.voiced >= kMinChunks)) {
+      if (event == Event::Ready || (frame + 1 == frames && speech.confirmed())) {
         if (speech.voiced > candidate.voiced)
           candidate = {(frame + 1) * kSamples - speech.captured, speech.spoken(), speech.voiced};
       }

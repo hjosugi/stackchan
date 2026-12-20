@@ -209,7 +209,8 @@ void wakeWordLoad() {
     if (!wakeWord.iface) return;
   }
   // 録音キューを止めていてもマイクが動いていれば、その分の内部 RAM は確保済み。
-  if (!scv_wake::canLoad(internalFree(), M5.Mic.isRunning(), wakeSpeech.speech.onset != 0)) return;
+  const auto& speech = wakeSpeech.speech;
+  if (!scv_wake::canLoad(internalFree(), M5.Mic.isRunning(), speech.capturing() || speech.onset != 0)) return;
   loopStage = "wake:load";
   const uint32_t started = millis();
   {
@@ -339,18 +340,22 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
   const auto event = sp.speech.note(chunk, wakeWord.buffers->preroll, recBuffer, kMaxSamples,
                                     settings, micNoiseFloor, forced);
   listeningReport.note(sp.speech, event);
-  if (sp.speech.voiced >= scv_wake::kMinChunks) voicePreview = true;
-  if (event == scv_wake::Event::Waiting) return false;
   if (event == scv_wake::Event::Started) {
-    ambientRecording = true;
     sp.speaker = speakerNow();
-    // 先頭の約0.1秒を検出したら、文字起こしを待たずに知らせる。既存の返事は残す。
-    if (!speechExpires) {
-      say("聞いてるよ…", settings.maxRecordMs + 500);
-      sp.notice = speechExpires;
-    }
     Serial.printf("SCV_VAD start level=%u threshold=%u noise=%u\n", unsigned(sp.speech.level),
                   unsigned(sp.speech.start), unsigned(micNoiseFloor));
+    return false;
+  }
+  if (event == scv_wake::Event::Waiting) {
+    // 最初の物音だけでは吹き出し、スリープ解除、録音ランプを出さない。
+    if (!voicePreview && sp.speech.preview()) {
+      ambientRecording = true;
+      voicePreview = true;
+      if (!speechExpires) {
+        say("聞いてるよ…", settings.maxRecordMs + 500);
+        sp.notice = speechExpires;
+      }
+    }
     return false;
   }
   ambientRecording = false;

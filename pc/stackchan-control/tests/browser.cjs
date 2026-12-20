@@ -322,7 +322,8 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  const waitCall=text=>page.waitForFunction(t=>document.querySelector('#mic-last-call').textContent.includes(t),text);
  await waitCall('96ミリ秒');
  assert.match(await page.textContent('#mic-live-level'),/620.*350/);
- assert.match(await page.textContent('#mic-last-call'),/送信しませんでした/);
+ assert.match(await page.textContent('#mic-last-call'),/合計 96ミリ秒.*間が空いた.*送信しませんでした/);
+ assert.match(await page.textContent('#mic-sensitivity-help'),/周囲の音.*1段下げて/);
  microphone.listening.result='noise';
  await page.click('#mic-reload');
  await waitCall('一定の音');

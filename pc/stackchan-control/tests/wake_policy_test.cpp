@@ -33,8 +33,10 @@ int main() {
   assert(feed(600) == Event::Waiting);
   assert(feed(600) == Event::Waiting);
   assert(feed(600) == Event::Started);
+  assert(!s.preview());
   assert(recording[(kPreroll - 4) * kSamples] == 90);
   for (int i = 0; i < 12; ++i) assert(feed(400) == Event::Waiting);
+  assert(s.preview());
   const auto end = s.captured;
   for (int i = 0; i < 31; ++i) assert(feed(10) == Event::Waiting);
   assert(feed(10) == Event::Ready);
@@ -47,6 +49,33 @@ int main() {
   for (int i = 0; i < 31; ++i) assert(feed(20) == Event::Waiting);
   assert(feed(20) == Event::Discarded);
 
+  // At 1.5 s silence, a 160 ms clatter and a later tap used to light up
+  // the face and add up to a transcription. Neither should happen.
+  s = {};
+  settings = {225, 4, 1500, 4000, 8000};
+  noise = 30;
+  for (int i = 0; i < 5; ++i) {
+    assert(feed(i % 2 ? 140 : 330) == (i == 2 ? Event::Started : Event::Waiting));
+    assert(!s.preview());
+  }
+  for (int i = 0; i < 18; ++i) assert(feed(30) == Event::Waiting);
+  assert(feed(200) == Event::Waiting);
+  assert(!s.confirmed() && !s.preview());
+  for (int i = 0; i < 46; ++i) assert(feed(30) == Event::Waiting);
+  assert(feed(30) == Event::Discarded);
+
+  // A real call can still start in the same recording after the tap.
+  s = {};
+  for (int i = 0; i < 3; ++i) feed(200);
+  for (int i = 0; i < 20; ++i) feed(30);
+  for (int i = 0; i < 6; ++i) {
+    assert(feed(i % 2 ? 230 : 120) == Event::Waiting);
+    assert(s.preview() == (i == 5));
+  }
+  for (int i = 0; i < 46; ++i) assert(feed(30) == Event::Waiting);
+  assert(feed(30) == Event::Ready);
+  settings = {};
+
   // The first three syllables need not form one unbroken 96 ms sound.
   // Do not count intervening pauses as voice or inflate the room estimate.
   s = {};
@@ -55,7 +84,7 @@ int main() {
   assert(feed(613) == Event::Started);
   assert(s.voiced == 3 && noise == 218);
   for (int i : {405, 220, 430, 218, 410}) assert(feed(i) == Event::Waiting);
-  assert(s.voiced == 6);
+  assert(s.voiced == 6 && s.preview());
   for (int i = 0; i < 31; ++i) assert(feed(218) == Event::Waiting);
   assert(feed(218) == Event::Ready);
 
@@ -74,10 +103,12 @@ int main() {
   settings.sensitivity = 4;
   noise = 31;
   for (int i = 0; i < 3; ++i) assert(feed(330) == (i == 2 ? Event::Started : Event::Waiting));
-  for (int i = 0; i < SteadySound::kWindow - 1; ++i)
+  for (int i = 0; i < SteadySound::kWindow - 1; ++i) {
     assert(feed(i % 2 ? 320 : 340) == Event::Waiting);
+    assert(!s.preview());
+  }
   assert(feed(320) == Event::Noise);
-  assert(noise == 330 && s.voiced < kMinChunks);
+  assert(noise == 330 && !s.confirmed());
   s = {};
   for (int i = 0; i < 500; ++i) assert(feed(340) == Event::Waiting);
   for (int i = 0; i < 10; ++i) assert(feed(900) == (i == 2 ? Event::Started : Event::Waiting));
@@ -87,6 +118,50 @@ int main() {
   assert(feed(620) == Event::Ready);
   assert(s.voiced == 10 && s.voicedEnd == lastWord);
   assert(s.spoken() == lastWord + kRate * scv_mic::kSpeechTailMs / 1000);
+
+  // A fan with occasional single-frame dips below the old room level
+  // should settle once, without sending a full recording on every pass.
+  s = {};
+  noise = 30;
+  int rejected = 0;
+  for (int i = 0; i < 600; ++i) {
+    const auto event = feed(i % 20 == 15 ? 28 : (i % 2 ? 135 : 145));
+    assert(!s.preview() && event != Event::Ready);
+    if (event == Event::Noise) {
+      ++rejected;
+      s = {};
+    }
+  }
+  assert(rejected == 1 && !s.capturing());
+
+  // A strong syllable followed by much quieter audio can have a small
+  // average change over 40 frames. Don't erase it across an isolated dip.
+  s = {};
+  noise = 30;
+  for (int i = 0; i < 3; ++i) feed(160);
+  for (int i = 0; i < SteadySound::kWindow + 1; ++i) {
+    const int level = i == 12 ? 28 : (i < 4 ? 300 : 90);
+    assert(feed(level) == Event::Waiting);
+  }
+  assert(s.confirmed() && s.preview());
+  for (int i = 0; i < 31; ++i) assert(feed(30) == Event::Waiting);
+  assert(feed(30) == Event::Ready);
+
+  // Separate knocks do not qualify, even if the following fan briefly
+  // supplies enough voiced frames before the steady tail is trimmed.
+  s = {};
+  noise = 30;
+  for (int i = 0; i < 3; ++i) feed(160);
+  for (int i = 0; i < 2; ++i) {
+    for (int j = 0; j < 18; ++j) feed(30);
+    for (int j = 0; j < 3; ++j) feed(160);
+  }
+  assert(s.voiced == 9 && !s.confirmed());
+  for (int i = 0; i < 3; ++i) feed(30);
+  for (int i = 0; i < SteadySound::kWindow - 1; ++i) assert(feed(160) == Event::Waiting);
+  assert(s.confirmed());
+  assert(feed(160) == Event::Noise);
+  assert(!s.confirmed() && s.voiced == 9);
 
   // Background crossing the continuation threshold used to restart the
   // steady-sound window indefinitely, resulting in a full eight-second upload.
@@ -133,6 +208,11 @@ int main() {
   auto compareRoom = [&] { return compare(recording.data(), recording.size(), 20, settings); };
   assert(compareRoom().sensitivity == 0);
   auto start = recording.begin() + kRate;
+  // Calibration must not accept sparse sounds at the end of its buffer.
+  std::fill_n(recording.end() - 26 * kSamples, 3 * kSamples, 1200);
+  std::fill_n(recording.end() - 3 * kSamples, 3 * kSamples, 1200);
+  assert(compareRoom().sensitivity == 0);
+  recording.fill(20);
   std::fill_n(start, 3 * kSamples, 3000);
   assert(compareRoom().sensitivity == 0);  // a knock
   std::fill_n(start, kRate, 150);

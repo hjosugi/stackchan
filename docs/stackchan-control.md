@@ -136,6 +136,8 @@ On 0.7.10 or later, enable voice input and save the behavior settings. The tests
 
 On 0.7.13 or later, normal hands-free mode shows the recent peak level and speech threshold. If you speak and the peak stays below the threshold, raise sensitivity by one step and save, or try the phrase test. A brief knock alone is not sent.
 
+If background noise keeps triggering the device, lower 声の検出感度 by one step, save and try calling from your usual distance. 話し終わりを待つ時間 controls the pause that ends a recording. To keep standby audio on the device, turn on 合図の後だけ音声を送る.
+
 The latest detection result stays visible for up to five minutes. It distinguishes a sound too short to send, a recognition error, an empty transcript and a missing name. The panel shows no recording or transcript. These readings pause during a microphone test and in wake-only mode.
 
 1. Press 指定文で感度を調べる and stay quiet while the device measures room noise.

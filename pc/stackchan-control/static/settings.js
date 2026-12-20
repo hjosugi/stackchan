@@ -19,7 +19,7 @@
   const trialActive = () => ['queued', 'preparing', 'recording', 'recognizing', 'stopping'].includes(trial?.state);
   const sensitivityLabel = value => $('mic-sensitivity').querySelector(`option[value="${value}"]`)?.textContent;
   const callResults = {
-    short: '検出した音が短く、送信しませんでした。声が途切れるときは感度を上げてください。',
+    short: '音が短いか、音と音の間が空いたため、送信しませんでした。',
     noise: '一定の音が続いたため送信せず、周囲の音量に合わせて検出の目安を更新しました。',
     empty: '音は拾いましたが、言葉を聞き取れませんでした。指定文で感度を試してください。',
     error: '音声認識に失敗しました。接続と音声認識先を確認してください。',
@@ -33,7 +33,7 @@
     level.textContent = level.hidden ? '' : `直近の最大音量（RMS） ${info.peak} ／ 検出の目安 ${info.threshold}`;
     last.hidden = !Number.isFinite(info?.age_s) || !Object.hasOwn(callResults, info.result);
     if (last.hidden) { last.textContent = ''; return; }
-    const detail = info.result === 'short' ? `音の長さ ${info.voiced_ms}ミリ秒`
+    const detail = info.result === 'short' ? `検出した音の合計 ${info.voiced_ms}ミリ秒`
       : `音声認識 ${(info.stt_ms / 1000).toFixed(1)}秒`;
     const timing = info.result === 'noise' ? '' : `（${detail}）`;
     last.textContent = `${info.age_s}秒前${timing} ${callResults[info.result]}`;

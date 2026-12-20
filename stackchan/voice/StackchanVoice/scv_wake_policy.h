@@ -8,6 +8,8 @@ namespace scv_wake {
 constexpr int kRate = 16000, kSamples = 512, kChunkMs = kSamples * 1000 / kRate;
 constexpr int kPreroll = 12;  // 約0.4秒。言い始めの「ス」を残す
 constexpr int kStartChunks = 3, kStartWindow = 6, kMinChunks = 6;
+// 先頭は短い音でも先読みから残す。離れた物音を無音待ちの間ずっと足し続けない。
+constexpr int kVoiceWindow = 16;  // 512 ms の中に有声 192 ms
 constexpr size_t kMicBytes = 8 * 1024;  // 実測 8,376 バイト。確保済みの分は切り下げて見積もる
 constexpr size_t kWakeBytes = 26 * 1024;  // モデル・マイクと Wi-Fi のための余裕
 
@@ -24,13 +26,26 @@ enum class Event { Waiting, Started, Discarded, Noise, Ready };
 struct SteadySound {
   static constexpr int kWindow = 40;
   int count = 0, priorVoiced = 0;
-  uint32_t sum = 0, change = 0, last = 0;
+  int dips = 0;
+  bool dipped = false;
+  uint32_t sum = 0, change = 0, last = 0, peak = 0;
   size_t priorEnd = 0;
 
   bool note(uint32_t level, int voiced, size_t voicedEnd, float& noise) {
+    // 1塊だけ周囲の音量を下回っても、直後に元の音量に戻れば同じ一定音。
+    // 連続した無音や、別の音の始まりをまたいで前の言葉まで消さない。
     if (level <= noise) {
-      *this = {};
+      if (count && !dipped && dips < 2) {
+        dipped = true;
+        ++dips;
+      } else {
+        *this = {};
+      }
       return false;
+    }
+    if (dipped) {
+      dipped = false;
+      if (level * 5 < last * 4 || level * 5 > last * 6) *this = {};
     }
     if (!count) {
       priorEnd = voicedEnd;
@@ -39,9 +54,12 @@ struct SteadySound {
       change += std::max(level, last) - std::min(level, last);
     }
     last = level;
+    peak = std::max(peak, level);
     sum += level;
     if (++count < kWindow) return false;
-    if (sum >= noise * 1.25f * kWindow && change * 5 * kWindow <= sum * (kWindow - 1)) {
+    // 一瞬の谷をまたぐときは、音節の山まで一定音に含めない。谷がない場合は従来の判定を保つ。
+    if (sum >= noise * 1.25f * kWindow && (!dips || peak * 2 * kWindow <= 3 * sum) &&
+        change * 5 * kWindow <= sum * (kWindow - 1)) {
       noise = float(sum) / kWindow;
       return true;
     }
@@ -53,11 +71,16 @@ struct SteadySound {
 struct Speech {
   SteadySound steady;
   int head = 0, filled = 0, voiced = 0;
-  unsigned onset = 0;  // 直近6塊で開始閾値を超えた位置。間に促音や息継ぎがあってもよい。
-  size_t captured = 0, voicedEnd = 0;
-  uint32_t silentMs = 0, loudest = 0, level = 0, start = 0;
+  unsigned onset = 0;  // 開始前は直近6塊、開始後は直近16塊の有声位置。
+  size_t captured = 0, voicedEnd = 0, confirmedAt = 0;
+  uint32_t silentMs = 0, loudest = 0, quietest = 0, level = 0, start = 0;
 
   bool capturing() const { return voiced != 0; }
+  // 末尾の一定音を切り戻したときは、その音で初めて成立した判定も取り消す。
+  bool confirmed() const { return confirmedAt && confirmedAt <= voicedEnd; }
+  // ファンのような一定音を調べている間は画面やランプを起こさない。
+  // 音量差は表示にだけ使い、抑揚の少ない声も文字起こしの対象に残す。
+  bool preview() const { return confirmed() && loudest * 2 >= quietest * 3; }
 
   // preroll と録音先は PSRAM。録音待ちに期限を設けず、話し始めてから録音時間を数える。
   Event note(const int16_t* chunk, int16_t* preroll, int16_t* recording, size_t capacity,
@@ -84,7 +107,7 @@ struct Speech {
       }
       voiced = kStartChunks;  // 間の無音は有声時間に足さない
       voicedEnd = captured = filled * kSamples;
-      loudest = level;
+      loudest = quietest = level;
       return Event::Started;
     }
     if (captured + kSamples <= limit) {
@@ -94,19 +117,22 @@ struct Speech {
         // 先に話した部分があれば残す。一定音だけなら送信せず、すぐ次の呼びかけを待つ。
         voiced = steady.priorVoiced;
         voicedEnd = steady.priorEnd;
-        return voiced >= kMinChunks ? Event::Ready : Event::Noise;
+        return confirmed() ? Event::Ready : Event::Noise;
       }
+      onset = ((onset << 1) | unsigned(speech)) & ((1u << kVoiceWindow) - 1);
       if (speech) {
         ++voiced;
         voicedEnd = captured;
+        if (!confirmedAt && __builtin_popcount(onset) >= kMinChunks) confirmedAt = captured;
         silentMs = 0;
         loudest = std::max(loudest, level);
+        quietest = std::min(quietest, level);
       } else {
         silentMs += kChunkMs;
       }
       if (silentMs < settings.silenceMs && captured + kSamples <= limit) return Event::Waiting;
     }
-    return voiced >= kMinChunks ? Event::Ready : Event::Discarded;
+    return confirmed() ? Event::Ready : Event::Discarded;
   }
 
   size_t spoken() const { return scv_mic::spokenSamples(captured, voicedEnd, kRate); }
