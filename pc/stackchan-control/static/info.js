@@ -26,6 +26,29 @@
   }
 
   let usagePolling = false, usageSequence = 0;
+  const outcomes = ['noise', 'short', 'empty', 'stt_error', 'no_name', 'replied', 'reply_error'];
+  function listeningState(message, error = false) {
+    $('listening-counts').hidden = true;
+    setState('listening-state', message, error);
+  }
+  async function refreshListening(range, sequence) {
+    try {
+      const stats = await api(`/api/listening-stats?${new URLSearchParams(range)}`);
+      if (sequence !== usageSequence) return;
+      if (!stats.time_ready) return listeningState('本体の時刻を同期しています。');
+      if (!stats.recorded_days) return listeningState('この期間に判定の記録はありません。');
+      for (const key of outcomes) {
+        $(`listening-${key}`).textContent = `${stats[key].toLocaleString('ja-JP')} 回`;
+      }
+      $('listening-counts').hidden = false;
+      const period = range.from === range.to ? range.from : `${range.from} 〜 ${range.to}`;
+      const coverage = stats.partial ? `。記録がある${stats.recorded_days}日分のみ集計` : '';
+      const warning = stats.save_error ? '。本体への保存に失敗しています。' : '';
+      setState('listening-state', period + coverage + warning, !!stats.save_error);
+    } catch (error) {
+      if (sequence === usageSequence) listeningState(error.message, true);
+    }
+  }
   // 期間の初めと終わり (YYYY-MM-DD)。今日は日本時間で数える。
   function usageRange() {
     const today = new Date(Date.now() + tokyoOffsetMs), end = today.toISOString().slice(0, 10);
@@ -42,7 +65,11 @@
   async function refreshUsage() {
     if (!connected || switching || usagePolling) return;
     const range = usageRange();
-    if (!range.from || !range.to) { $('usage-state').textContent = '開始日と終了日を選んでください。'; return; }
+    if (!range.from || !range.to) {
+      $('usage-state').textContent = '開始日と終了日を選んでください。';
+      listeningState('集計する期間を指定してください。');
+      return;
+    }
     usagePolling = true; const sequence = usageSequence;
     try {
       const data = await api(`/api/usage?${new URLSearchParams(range)}`);
@@ -52,18 +79,30 @@
       $('usage-stt').textContent = data.time_ready ? `${(data.stt_ms / 1000).toFixed(1)} 秒` : '—';
       setState('usage-state', !data.time_ready ? '本体の時刻を同期しています。'
         : `${range.from} 〜 ${range.to}${data.partial ? '。指定期間の一部だけ記録されています。' : ''}${data.save_error ? ' 本体への記録に失敗しています。' : ''}`, !!data.save_error);
-    } catch (error) { setState('usage-state', error.message, true); }
+      if (!data.listening_supported) listeningState('判定の記録には AKFW 0.7.15 以降が必要です。');
+      else if (!data.time_ready) listeningState('本体の時刻を同期しています。');
+      else await refreshListening(range, sequence);
+    } catch (error) {
+      if (sequence !== usageSequence) return;
+      setState('usage-state', error.message, true);
+      listeningState('期間を確認できませんでした。', true);
+    }
     finally { usagePolling = false; if (sequence !== usageSequence) refreshUsage(); }
   }
+  function changePeriod() {
+    usageSequence++;
+    listeningState('集計中…');
+    refreshUsage();
+  }
   $('usage-period').addEventListener('change', () => {
-    usageSequence++; $('usage-dates').hidden = $('usage-period').value !== 'custom';
+    $('usage-dates').hidden = $('usage-period').value !== 'custom';
     if ($('usage-period').value === 'custom' && !$('usage-to').value) {
       const today = new Date(Date.now() + tokyoOffsetMs).toISOString().slice(0, 10);
       $('usage-from').value = today; $('usage-to').value = today;
     }
-    refreshUsage();
+    changePeriod();
   });
-  $('usage-form').addEventListener('submit', event => { event.preventDefault(); usageSequence++; refreshUsage(); });
+  $('usage-form').addEventListener('submit', event => { event.preventDefault(); changePeriod(); });
 
   panels.shown.info = () => { refreshInfo(); refreshUsage(); };
   setInterval(() => { if (!document.hidden && paneShown('info')) { refreshInfo(); refreshUsage(); } }, 5000);

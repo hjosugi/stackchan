@@ -360,6 +360,8 @@ bool wakeSpeechNote(const int16_t* chunk, const scv_mic::Settings& settings) {
   }
   ambientRecording = false;
   voicePreview = false;
+  if (event == scv_wake::Event::Noise) recordListening(ListeningOutcome::Noise);
+  if (event == scv_wake::Event::Discarded) recordListening(ListeningOutcome::Short);
   sp.captured = event == scv_wake::Event::Ready ? sp.speech.spoken() : 0;
   Serial.printf("SCV_VAD end ms=%u sent_ms=%u voiced_ms=%u loudest=%u send=%d\n",
                 unsigned(sp.speech.captured * 1000 / kSampleRate), unsigned(sp.captured * 1000 / kSampleRate),

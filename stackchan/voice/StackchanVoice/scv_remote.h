@@ -67,6 +67,7 @@ void remoteChatTick() {
     say(completed, 30000);
     if (action == "sleep") { autonomyPaused = true; sleepRequested = true; }
     if (action == "wake") noteActivity();
+    if (!remoteResult) recordListening(expired ? ListeningOutcome::ReplyError : ListeningOutcome::Replied);
     if (remoteResult) {
       std::lock_guard<std::mutex> guard(remoteMutex);
       remoteChatAnswer = completed;
@@ -237,7 +238,7 @@ String remoteRequest(const char *body, size_t size) {
           !input["state"].is<uint8_t>() ||
           !acknowledgePlugin(input["request_id"], input["state"]))
         error = "invalid_update_request";
-    } else if (op == "usage") {
+    } else if (op == "usage" || op == "listening_stats") {
       if ((!input["from"].isNull() && !input["from"].is<uint32_t>()) ||
           (!input["to"].isNull() && !input["to"].is<uint32_t>()))
         error = "invalid_period";
@@ -372,9 +373,9 @@ String remoteRequest(const char *body, size_t size) {
         assistantJson(output.as<JsonObject>());
       else if (op == "hardware")
         hardwareJson(output.as<JsonObject>());
-      else if (op == "usage") {
+      else if (op == "usage" || op == "listening_stats") {
         if (!usageJson(output.as<JsonObject>(), input["from"] | 0u,
-                       input["to"] | 0u))
+                       input["to"] | 0u, op == "listening_stats"))
           error = "invalid_period";
       } else if (op == "history")
         conversationJson(output.as<JsonObject>(),

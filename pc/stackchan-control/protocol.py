@@ -44,7 +44,7 @@ def validate_command(data):
         raise ValueError("操作の形式が不正です。")
     op = data.get("op")
     if op not in ("timer", "move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "mic_calibrate", "mic_cancel", "screen_settings", "screen_config",
-                  'assistant_settings', 'assistant_config', 'hardware', 'usage', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize', 'memory_summary',
+                  'assistant_settings', 'assistant_config', 'hardware', 'usage', 'listening_stats', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize', 'memory_summary',
                   'memory_config', 'brain', 'sensors', 'sensor_test'):
         raise ValueError("未対応の操作です。")
     result = {"op": op}
@@ -98,7 +98,7 @@ def validate_command(data):
         if data.get('event') not in SENSOR_EVENTS:
             raise ValueError('試すセンサーを選んでください。')
         result['event'] = data['event']
-    if op == 'usage':
+    if op in ('usage', 'listening_stats'):
         for name in ('from', 'to'):
             value = data.get(name, 0)
             if type(value) is not int or (value and not 20200101 <= value <= 20991231):

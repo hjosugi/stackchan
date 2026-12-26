@@ -3,12 +3,76 @@
 #include <cmath>
 #include "../../../stackchan/voice/StackchanVoice/scv_behavior_policy.h"
 #include "../../../stackchan/voice/StackchanVoice/scv_lights_policy.h"
+#include "../../../stackchan/voice/StackchanVoice/scv_listening_policy.h"
 #include "../../../stackchan/voice/StackchanVoice/scv_usage_policy.h"
 #include "../../../stackchan/voice/StackchanVoice/scv_voice_policy.h"
 #include <cstring>
 #include <initializer_list>
 
+static void testListeningLedger() {
+  using namespace scv_listening;
+  const uint32_t start = scv_usage::toDay(20261231);
+  Day stored[scv_usage::RetainedDays]{};
+  unsigned writes = 0;
+  bool writable = true;
+  auto save = [&](uint32_t index, const Day& value) {
+    ++writes;
+    if (!writable) return false;
+    stored[index] = value;
+    return true;
+  };
+  Ledger ledger;
+  ledger.record(0, Outcome::Replied);
+  ledger.tick(0, 1, save);
+  assert(writes == 0);
+  const uint32_t boot = UINT32_MAX - 1000;
+  ledger.tick(start, boot, save);
+  assert(writes == 1);
+  assert(ledger.between(start - 1, start - 1, start).days == 0);
+  const auto zero = ledger.between(start, start, start);
+  assert(zero.first == start && zero.days == 1 && zero.counts == Counts{});
+  for (int i = 0; i < 100; ++i) {
+    ledger.record(start, Outcome::Noise);
+    ledger.tick(start, boot + i * 1000, save);
+  }
+  ledger.record(start, Outcome::Short);
+  assert(writes == 1 && ledger.between(start, start, start).counts[0] == 100);
+  ledger.tick(start, boot + Ledger::SaveIntervalMs, save);
+  assert(writes == 2);  // millis() が一周しても雑音をまとめて保存
+  for (auto outcome : {Outcome::Empty, Outcome::Error, Outcome::NoName, Outcome::Replied, Outcome::ReplyError})
+    ledger.record(start, outcome);
+  const uint32_t then = boot + Ledger::SaveIntervalMs + 1;
+  ledger.tick(start, then, save);
+  assert(writes == 3);
+  Ledger rebooted;
+  for (unsigned i = 0; i < scv_usage::RetainedDays; ++i) rebooted.restore(i, stored[i]);
+  rebooted.tick(start, 1, save);
+  assert(writes == 3);
+  assert((rebooted.between(start, start, start).counts == Counts{100, 1, 1, 1, 1, 1, 1}));
+  // 日付が変わったら前日の未保存分も確定する。時刻同期待ちや電源オフの日を0件と誤表示しない。
+  rebooted.record(start, Outcome::Short);
+  rebooted.tick(start + 2, 2, save);
+  assert(writes == 5 && stored[start % scv_usage::RetainedDays].counts[1] == 2);
+  writable = false;
+  rebooted.record(start + 2, Outcome::Replied);
+  rebooted.tick(start + 2, 3, save);
+  assert(rebooted.saveError() && writes == 6);
+  rebooted.record(start + 2, Outcome::NoName);
+  rebooted.tick(start + 2, 4, save);
+  assert(writes == 6);
+  writable = true;
+  rebooted.tick(start + 2, 3 + Ledger::SaveIntervalMs, save);
+  assert(!rebooted.saveError() && writes == 7);
+  const auto both = rebooted.between(start, start + 2, start + 2);
+  assert(both.days == 2 && both.first == start);
+  assert((both.counts == Counts{100, 2, 1, 1, 2, 2, 1}));
+  assert(rebooted.between(start, start, start + 32).days == 0);
+  rebooted.tick(start + 32, 5, save);
+  assert(rebooted.between(start + 32, start + 32, start + 32).counts == Counts{});
+}
+
 int main() {
+  testListeningLedger();
   using namespace scv_behavior;
   assert(valid(Settings{}));
   Settings voice;

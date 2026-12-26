@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-M5Stack StackChan K151（CoreS3）用 AKFW 0.7.14 のソースです。使い方は [AKFW ファームウェア](../../docs/ja/stackchan-voice-firmware.md) を読んでください。
+M5Stack StackChan K151（CoreS3）用 AKFW 0.7.15 のソースです。使い方は [AKFW ファームウェア](../../docs/ja/stackchan-voice-firmware.md) を読んでください。
 
 ```sh
 task setup:stackchan       # .env に Wi-Fi、会話先、音声認識先、キーを書く
@@ -40,4 +40,4 @@ task stackchan:flash:run   # 書き込み。固定した実機と検証済みバ
 | `scv_plugin.h`、`scv_features.h` | 本体でのプラグイン選択、ビルドに含めたプラグイン |
 | `scv_remote*.h` | Wi-Fi と BLE の遠隔操作、サーボ、自律動作 |
 | `scv_video.h`、`scv_cloudface.h` | 顔とカメラの画像、RapidAPI の顔照合 |
-| `scv_usage*.h`、`scv_device_info.h` | 使用量、電池と SD |
+| `scv_usage*.h`、`scv_listening_policy.h`、`scv_device_info.h` | 使用量、マイクの判定回数、電池と SD |

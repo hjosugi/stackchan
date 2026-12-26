@@ -370,7 +370,8 @@ def create_app(controller, public_hosts=()):
             period = {key: int(request.query.get(key, '0').replace('-', '')) for key in ('from', 'to')}
         except ValueError as error:
             raise ValueError('期間を年月日で指定してください。') from error
-        return web.json_response(await controller.command({'op': 'usage'} | period))
+        op = 'listening_stats' if request.path == '/api/listening-stats' else 'usage'
+        return web.json_response(await controller.command({'op': op} | period))
 
     async def behavior(request):
         command = {'op': 'behavior_settings'}
@@ -515,6 +516,7 @@ def create_app(controller, public_hosts=()):
     app.router.add_post('/api/display', display_settings)
     app.router.add_get('/api/hardware', hardware)
     app.router.add_get('/api/usage', usage)
+    app.router.add_get('/api/listening-stats', usage)
     app.router.add_get('/api/history', history)
     app.router.add_get('/api/memory', memory)
     app.router.add_post('/api/memory', memory)

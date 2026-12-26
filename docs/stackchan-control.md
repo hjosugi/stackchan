@@ -28,7 +28,7 @@ The video panel shows 顔を見る (the device screen) or カメラを見る (th
 | 会話 | Text and voice conversation, device timer and reminders |
 | 操作 | Neck joystick and angles |
 | 設定 | Connection, name, people, sleep and modes, sensor actions, memory, microphone, speech bubble |
-| 情報 | Battery, SD card, firmware version, usage by period |
+| 情報 | Battery, SD card, firmware version, usage and microphone outcomes by period |
 | ランチャー | Plugins, firmware build and USB write, PC app and docs |
 
 ## Connect
@@ -186,6 +186,21 @@ Drag the joystick on 操作, hold a direction button, or use the arrow keys; Spa
 ## Info and usage
 
 情報 shows battery (estimated from the INA226 voltage), charge state, SD capacity and the firmware version. Usage covers input, cached input and output tokens, speech-recognition seconds and AI calls, by today, 7 days, this month, 30 days or a date range (Japan time). The device keeps 32 days of daily records.
+
+### Device microphone outcomes
+
+In AKFW 0.7.15 and later, 本体マイクの判定回数 uses the same period as usage. Select 今日 for today or set both dates to the same day. The device counts each microphone input once, according to its final outcome.
+
+| Outcome | Meaning |
+| --- | --- |
+| Noise or short sound | The device discarded steady noise or a short sound during standby before transcription. |
+| Empty transcript or recognition error | The recognizer returned no words, or recognition failed during a request or while reading the response. |
+| No name | The device recognized words but heard no name and was outside the follow-up window. |
+| Reply or reply failure | Replies include local answers and acknowledgments of the name alone. A failed reply or a timed-out PC request counts as a failure. |
+
+Counting starts after clock synchronization. Only daily counts are stored for this feature. Microphone tests and text chat are excluded. The counts cannot tell whether someone intended to call the device.
+
+Only days with records in the last 32 days are included. Dates before the update have no records. Noise and short sounds appear immediately in the totals and are saved in batches about every five minutes. Power loss discards unsaved counts. The PC also exposes the totals through `GET /api/listening-stats?from=2026-12-24&to=2026-12-24`.
 
 ## Remote access with Tailscale
 

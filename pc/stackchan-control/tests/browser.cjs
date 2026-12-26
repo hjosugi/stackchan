@@ -11,6 +11,7 @@ async function checkTabLayout(page) {
       let first;
       for (const pane of ['conversation', 'control', 'settings-panel', 'info', 'launcher']) {
         await page.click(`[data-panel=${pane}]`);
+        if (pane === 'info') await page.locator('#listening-counts').waitFor({state:'visible'});
         const layout = await page.evaluate(() => {
           const nav = document.querySelector('.page-switch');
           const panel = document.querySelector('[data-pane]:not([hidden])');
@@ -103,6 +104,7 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  let commands=[]; let chatId=0; let chatText=''; let packageAction=null; let packagePosts=0;
  let timer={state:'idle',revision:0,label:'',duration_ms:0,remaining_ms:0,lights:true};
  let microphone={gain:100,sensitivity:3,silence_ms:1000,wait_start_ms:4000,max_record_ms:8000,save_state:'saved'}; let microphonePosts=0;
+ let listeningStats = null, statsRange;
  let behavior={sleep_enabled:true,sleep_after_s:180,dim_percent:10,history_mode:2,voice_mode:0,autonomy_mode:0,autonomy_interval_s:60,save_state:'saved',asleep:false,autonomy_paused:true};
  let memories=[{entry_id:1,text:'画面検証用の記憶',kind:'preference',manual:false,updated:1796210000,mentions:1,strength:80,importance:40}], memoryPosts=0, organizeMode=0;
  let display={font_size:12,bubble_width:160,scroll_speed:38,save_state:'saved'};
@@ -124,7 +126,11 @@ async function checkAppearanceAndVideo(browser, mockApi) {
    if(path==='/api/history') {await route.fulfill({json:{entries:[]}});return;}
    if(path==='/api/behavior') {if(request.method()==='POST')behavior={...behavior,...request.postDataJSON()};await route.fulfill({json:behavior});return;}
    if(path==='/api/hardware') {await route.fulfill({json:{version:'0.3.0',battery_percent:85,battery_mv:4050,charge_state:'charging',sd_mounted:false,age_ms:100}});return;}
-   if(path==='/api/usage') {await route.fulfill({json:{time_ready:true,partial:true,input_tokens:100,cached_input_tokens:20,output_tokens:10,stt_ms:0,calls:1}});return;}
+   if(path==='/api/usage') {await route.fulfill({json:{time_ready:true,partial:true,input_tokens:100,cached_input_tokens:20,output_tokens:10,stt_ms:0,calls:1,listening_supported:!!listeningStats}});return;}
+   if(path==='/api/listening-stats'){
+     statsRange=Object.fromEntries(new URL(request.url()).searchParams);
+     await route.fulfill({json:listeningStats});return;
+   }
 
    if(path==='/api/display') { if(request.method()==='POST')display={...display,...request.postDataJSON()}; await route.fulfill({json:display});return; }
    if(path==='/api/chat/reset') { await route.fulfill({json:{ok:true}});return; }
@@ -398,7 +404,29 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.waitForFunction(()=>document.querySelector('#device-battery').textContent.includes('85%'));
  assert.equal(await page.locator('#device-version').textContent(), 'AKFW 0.3.0');
  if(!await page.locator('#device-storage').textContent().then(t=>t.includes('未認識')))throw Error('Unknown SD shown as empty');
- await page.selectOption('#usage-period','week');await page.waitForFunction(()=>document.querySelector('#usage-input').textContent==='100');
+ await page.waitForFunction(()=>document.querySelector('#listening-state').textContent.includes('0.7.15'));
+ assert.equal(statsRange,undefined,'Unsupported firmware must not receive a new command');
+ assert.ok(await page.locator('#listening-counts').isHidden());
+ listeningStats={time_ready:true,partial:true,recorded_days:3,noise:1234,short:12,empty:5,stt_error:2,no_name:8,replied:4,reply_error:1};
+ await page.selectOption('#usage-period','week');
+ await page.locator('#listening-counts').waitFor({state:'visible'});
+ assert.equal(await page.locator('#usage-input').textContent(),'100');
+ assert.deepEqual(await page.locator('#listening-counts dd').allTextContents(),['1,234 回','12 回','5 回','2 回','8 回','4 回','1 回']);
+ assert.match(await page.locator('#listening-state').textContent(),/3日分/);
+ listeningStats={...listeningStats,recorded_days:0};
+ await page.selectOption('#usage-period','custom');
+ await page.waitForFunction(()=>document.querySelector('#listening-state').textContent.includes('記録はありません'));
+ assert.ok(await page.locator('#listening-counts').isHidden());
+ listeningStats={...listeningStats,recorded_days:1,partial:false,noise:0,save_error:true};
+ await page.fill('#usage-from','2026-12-22');
+ await page.fill('#usage-to','2026-12-22');
+ await page.click('#usage-form button');
+ await page.waitForFunction(()=>document.querySelector('#listening-state').textContent.includes('保存に失敗'));
+ assert.deepEqual(statsRange,{from:'2026-12-22',to:'2026-12-22'});
+ assert.equal(await page.locator('#listening-noise').textContent(),'0 回');
+ listeningStats={...listeningStats,save_error:false,noise:1234};
+ await page.selectOption('#usage-period','today');
+ await page.locator('#listening-counts').waitFor({state:'visible'});
  if(commands.slice(beforeInfo).some(c=>['stop','wake','heartbeat'].includes(c.op)))throw Error('Info view wakes robot');
  await page.click('[data-panel=conversation]');
  await page.fill('#chat-input','テキストでこんにちは'); holdStop=true; await page.click('#chat-send');

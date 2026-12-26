@@ -273,6 +273,20 @@
         <p id="usage-state" class="hint" role="status"></p>
         <p class="hint">本体が記録したクラウドAPIの使用量です。日別記録は直近32日分。更新前の月次合計は日別記録に含みません。</p>
       </section>
+      <section class="remote-info" aria-labelledby="listening-title">
+        <h2 id="listening-title">本体マイクの判定回数</h2>
+        <p id="listening-state" class="hint" role="status">使用量と同じ期間で集計します。</p>
+        <dl id="listening-counts" class="device-info" hidden>
+          <div><dt>雑音で送信せず</dt><dd id="listening-noise">—</dd></div>
+          <div><dt>短い音で送信せず</dt><dd id="listening-short">—</dd></div>
+          <div><dt>言葉を認識できず</dt><dd id="listening-empty">—</dd></div>
+          <div><dt>音声認識エラー</dt><dd id="listening-stt_error">—</dd></div>
+          <div><dt>呼び名がなく応答せず</dt><dd id="listening-no_name">—</dd></div>
+          <div><dt>応答成功</dt><dd id="listening-replied">—</dd></div>
+          <div><dt>応答失敗</dt><dd id="listening-reply_error">—</dd></div>
+        </dl>
+        <p class="hint">呼びかけとタップ後の音声を、最後の結果ごとに数えます。雑音や呼び名なしの回数だけでは誤反応かどうかは分かりません。</p>
+      </section>
     </section>
     <section data-pane="launcher" hidden aria-labelledby="launcher-title">
       <h2 id="launcher-title">本体の更新</h2>

@@ -8,7 +8,7 @@ uint32_t agentId = 0, agentStarted = 0;
 String agentQuestion, agentAnswer, agentAction;
 bool agentFromRemote = false;
 
-bool queueAgent(String text, bool remote) {
+bool queueAgent(String text, bool remote, bool* deferred) {
   // 「パソコン、」で始まる依頼だけを PC の Codex へ回す。かなの折りたたみは長さを変えない。
   const size_t prefix = scv_voice::pcRequestPrefixBytes(foldReading(text).c_str());
   if (!prefix) return false;
@@ -26,6 +26,7 @@ bool queueAgent(String text, bool remote) {
       agentStarted = millis();
       agentPhase = AgentPhase::Queued;
       agentFromRemote = remote;
+      if (deferred) *deferred = true;
     }
   }
   say(busy ? "まえの依頼を確認中だよ。" : "パソコンに聞いているよ。");

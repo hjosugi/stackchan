@@ -91,10 +91,11 @@ class ValidationTests(unittest.TestCase):
         for event in (None, 'head', 0):
             with self.subTest(event=event), self.assertRaises(ValueError):
                 control.validate_command({'op': 'sensor_test', 'event': event})
-        self.assertEqual(control.validate_command({'op': 'usage', 'from': 20240229, 'to': 20240301})['from'], 20240229)
-        for values in [{'from': 20260229}, {'from': True}, {'from': 20261301}, {'from': 20261202, 'to': 20261101}]:
-            with self.subTest(values=values), self.assertRaises(ValueError):
-                control.validate_command({'op': 'usage'} | values)
+        for op in ('usage', 'listening_stats'):
+            self.assertEqual(control.validate_command({'op': op, 'from': 20240229, 'to': 20240301})['from'], 20240229)
+            for values in [{'from': 20260229}, {'from': True}, {'from': 20261301}, {'from': 20261202, 'to': 20261101}]:
+                with self.subTest(op=op, values=values), self.assertRaises(ValueError):
+                    control.validate_command({'op': op} | values)
         for index in [-1, 4, True, '0']:
             with self.assertRaises(ValueError):
                 control.validate_command({'op': 'history', 'index': index})
@@ -260,11 +261,14 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         client = TestClient(TestServer(control.create_app(self.controller)))
         await client.start_server()
         try:
-            for path in ['/api/hardware', '/api/usage?from=20261201&to=20261202', '/api/behavior', '/api/history', '/api/memory']:
+            for path in ['/api/hardware', '/api/usage?from=20261201&to=20261202',
+                         '/api/listening-stats?from=2026-12-01&to=2026-12-02', '/api/behavior', '/api/history', '/api/memory']:
                 self.assertEqual((await client.get(path)).status, 200)
-            self.assertEqual(self.events, [('wifi', op) for op in ['hardware', 'usage', 'behavior_settings', 'history',
+            self.assertEqual(self.events, [('wifi', op) for op in ['hardware', 'usage', 'listening_stats', 'behavior_settings', 'history',
                                                                    'memory_summary', 'brain']])
             self.assertEqual((await client.get('/api/usage?from=2026-02-29')).status, 400)
+            self.assertEqual((await client.get('/api/listening-stats?from=2026-02-29')).status, 400)
+            self.assertEqual((await client.get('/api/listening-stats?from=20261203&to=20261202')).status, 400)
             self.assertEqual((await client.post('/api/behavior', json=[] , headers={'X-Stackchan-UI': '1'})).status, 400)
         finally:
             await client.close()

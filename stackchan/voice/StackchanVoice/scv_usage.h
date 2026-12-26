@@ -1,10 +1,13 @@
 #pragma once
 #include <mutex>
 #include "scv_usage_policy.h"
+#include "scv_listening_policy.h"
 
 namespace {
 std::mutex usageMutex;
 scv_usage::Ledger usageLedger;
+scv_listening::Ledger listeningLedger;
+using ListeningOutcome = scv_listening::Outcome;
 uint32_t usageToday = 0, usageStarted = 0;
 bool usageSaveFailed = false;
 uint32_t currentUsageDay() {
@@ -18,8 +21,16 @@ void loadUsageLedger() {
     auto& day = usageLedger.days[i];
     if (prefs.getBytesLength(key) == sizeof(day)) prefs.getBytes(key, &day, sizeof(day));
     if (day.day % scv_usage::RetainedDays != i) day = {};
+    snprintf(key, sizeof(key), "listen%02lu", static_cast<unsigned long>(i));
+    scv_listening::Day saved;
+    if (prefs.getBytesLength(key) == sizeof(saved) && prefs.getBytes(key, &saved, sizeof(saved)) == sizeof(saved))
+      listeningLedger.restore(i, saved);
   }
   usageStarted = prefs.getUInt("usage_start", 0);
+}
+void recordListening(ListeningOutcome outcome) {
+  std::lock_guard<std::mutex> guard(usageMutex);
+  listeningLedger.record(currentUsageDay(), outcome);
 }
 void usageClockTick() {
   const uint32_t day = currentUsageDay();
@@ -29,24 +40,40 @@ void usageClockTick() {
     usageStarted = day;
     prefs.putUInt("usage_start", day);
   }
+  listeningLedger.tick(day, millis(), [](uint32_t index, const scv_listening::Day& entry) {
+    char key[12];
+    snprintf(key, sizeof(key), "listen%02lu", static_cast<unsigned long>(index));
+    return prefs.putBytes(key, &entry, sizeof(entry)) == sizeof(entry);
+  });
 }
 scv_usage::Totals usageFor(uint32_t first, uint32_t last) {
   std::lock_guard<std::mutex> guard(usageMutex);
   return usageLedger.between(first, last);
 }
-bool usageJson(JsonObject out, uint32_t from, uint32_t to) {
+bool usageJson(JsonObject out, uint32_t from, uint32_t to, bool listening) {
   std::lock_guard<std::mutex> guard(usageMutex);
   uint32_t today = usageToday, first = from ? scv_usage::toDay(from) : 0,
            last = to ? scv_usage::toDay(to) : today;
   if (!from && today) first = scv_usage::toDay(scv_usage::fromDay(today) / 100 * 100 + 1);
   if ((from && !first) || (to && !last) || (today && (first > last || last > today))) return false;
-  const auto total = usageLedger.between(first, last);
   out["from"] = scv_usage::fromDay(first);
   out["to"] = scv_usage::fromDay(last);
   out["today"] = scv_usage::fromDay(today);
   out["retained_from"] = today ? scv_usage::fromDay(today - scv_usage::RetainedDays + 1) : 0;
-  out["recorded_from"] = scv_usage::fromDay(usageStarted);
   out["time_ready"] = today != 0;
+  // 全項目を1回で返すと BLE の512バイトに収まらないため、期間指定だけ共通にする。
+  if (listening) {
+    const auto stats = listeningLedger.between(first, last, today);
+    out["recorded_from"] = scv_usage::fromDay(stats.first);
+    out["recorded_days"] = stats.days;
+    out["partial"] = today && stats.days < last - first + 1;
+    out["save_error"] = listeningLedger.saveError();
+    for (unsigned i = 0; i < stats.counts.size(); ++i) out[scv_listening::Keys[i]] = stats.counts[i];
+    return true;
+  }
+  const auto total = usageLedger.between(first, last);
+  out["listening_supported"] = true;
+  out["recorded_from"] = scv_usage::fromDay(usageStarted);
   out["partial"] = today && first < max(usageStarted, today - scv_usage::RetainedDays + 1);
   out["input_tokens"] = total.input;
   out["cached_input_tokens"] = total.cached;

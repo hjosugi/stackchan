@@ -81,14 +81,14 @@ bool isWhoAmI(const String& text) {
 
 // 本体の音声入力と管理画面のテキスト入力で、記憶・回答・表示を共有する。
 // identifyFace: 本体マイクの会話。PCの照合結果が無ければカメラで相手を確かめる。
-bool processText(String question, String speaker, bool remote, bool identifyFace = false) {
+bool processText(String question, String speaker, bool remote, bool identifyFace = false, bool* deferred = nullptr) {
   noteActivity();
   behaviorTick(false);
   lastAnswerCached = false;
   lastInputTokens = lastCachedTokens = lastOutputTokens = 0;
   stripWakeName(question);
   if (question.isEmpty()) { say("うん、なあに？"); return true; }
-  if (queueAgent(question, remote)) return true;
+  if (queueAgent(question, remote, deferred)) return true;
   if (timerConversation(question)) return true;
   if (cloudFaceCommand(question)) return true;
   // 短い挨拶は、顔照合の通信を待たずにその場で返す。
@@ -146,6 +146,14 @@ void followReplied() {
   if (voiceFollow.active) voiceFollow.repliedAt = millis();
 }
 
+// 呼び名の検出だけでは成功にしない。PCに預けた依頼は返事または時間切れの時点で数える。
+void answerVoiceText(const String& question, const String& speaker) {
+  bool deferred = false;
+  const bool answered = processText(question, speaker, false, true, &deferred);
+  if (answered) followReplied();
+  if (!deferred) recordListening(answered ? ListeningOutcome::Replied : ListeningOutcome::ReplyError);
+}
+
 // 録音した言葉に答える。タップの後と「ハイ、スタックチャン」の後に話した言葉。
 void answerRecording(size_t samples, const String& speaker) {
   loopStage = "transcribe";
@@ -154,13 +162,14 @@ void answerRecording(size_t samples, const String& speaker) {
   String question;
   bool received = false;
   if (!transcribeRecording(samples, question, &received)) {
+    recordListening(received ? ListeningOutcome::Empty : ListeningOutcome::Error);
     if (received) say("声は聞こえたよ。もう一度話してね。");
     else if (speechBacking == "聞き取り中…") say("音声認識に失敗したよ。");
     moodSad();
     return;
   }
   loopStage = "reply";
-  if (processText(question, speaker, false, true)) followReplied();
+  answerVoiceText(question, speaker);
 }
 
 // 呼ばれていないときに聞こえた話し声。先頭が呼び名のときと、名前なしで答える間だけ答える。
@@ -180,6 +189,7 @@ void answerHeard(size_t samples, String speaker) {
   if (showProgress && speechBacking == "聞き取り中…") say("");
   if (!allowed || !scv_behavior::transcribeAmbient(behaviorSnapshot())) return;
   if (!recognized) {
+    recordListening(received ? ListeningOutcome::Empty : ListeningOutcome::Error);
     listeningReport.finish(received ? "empty" : "error", elapsed);
     if (received && follow && showProgress) say("もう一度話してね。");
     return;
@@ -188,16 +198,20 @@ void answerHeard(size_t samples, String speaker) {
   const bool called = stripWakeName(question);
   listeningReport.finish(called ? "called" : follow ? "follow" : "no_name", elapsed);
   Serial.printf("SCV_STT called=%d follow=%d ms=%u\n", called ? 1 : 0, follow ? 1 : 0, unsigned(elapsed));
-  if (!called && !follow) return;
+  if (!called && !follow) {
+    recordListening(ListeningOutcome::NoName);
+    return;
+  }
   if (called) followStart();
   if (question.isEmpty()) {
     // 呼び名だけなら、顔照合の通信で次の一言を聞き逃さないようにすぐに聞き返す。
     noteActivity();
     behaviorTick(false);
     say(speaker.isEmpty() ? String("うん、なあに？") : speaker + "さん、なあに？");
+    recordListening(ListeningOutcome::Replied);
     return;
   }
-  if (processText(question, speaker, false, true)) followReplied();
+  answerVoiceText(question, speaker);
 }
 
 // 「ハイ、スタックチャン」と呼ばれた。続けて話した言葉を録って答える。
@@ -210,6 +224,7 @@ void answerCall() {
   const size_t samples = recordUtterance(speaker, 5000);
   if (samples < kMinSpeechSamples) {
     say("うん、なあに？");
+    recordListening(ListeningOutcome::Replied);
     followReplied();  // 声を待った5秒ぶんを、名前なしで話せる時間から引かない
     return;
   }
