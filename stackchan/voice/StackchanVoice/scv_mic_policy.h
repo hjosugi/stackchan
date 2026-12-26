@@ -2,15 +2,40 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace scv_mic {
+enum class Source : uint16_t { Internal, PdmB };
+inline const char* sourceName(Source source) { return source == Source::PdmB ? "pdm_b" : "internal"; }
+inline bool parseSource(const char* name, Source& source) {
+  if (!name) return false;
+  if (!strcmp(name, "pdm_b")) source = Source::PdmB;
+  else if (!strcmp(name, "internal")) source = Source::Internal;
+  else return false;
+  return true;
+}
+
 struct Settings {
   uint16_t gain = 100;
   uint16_t sensitivity = 3;
   uint16_t silenceMs = 1000;
   uint16_t waitStartMs = 4000;
   uint16_t maxRecordMs = 8000;
+  Source source = Source::Internal;
 };
+constexpr size_t kV2Bytes = 5 * sizeof(uint16_t);
+static_assert(offsetof(Settings, source) == kV2Bytes && sizeof(Settings) == 12);
+// 旧版の感度・音量・録音時間をそのまま移す。未設定の入力は内蔵マイク。
+inline Settings restore(const uint16_t* words, size_t count) {
+  if (count != 3 && count != 5 && count != 6) return {};
+  Settings value{words[0], words[1], words[2]};
+  if (count >= 5) {
+    value.waitStartMs = words[3];
+    value.maxRecordMs = words[4];
+  }
+  if (count == 6 && words[5] == static_cast<uint16_t>(Source::PdmB)) value.source = Source::PdmB;
+  return value;
+}
 inline bool valid(int gain, int sensitivity, int silenceMs, int waitStartMs = 4000, int maxRecordMs = 8000) {
   return gain >= 50 && gain <= 300 && gain % 25 == 0 && sensitivity >= 1 && sensitivity <= 5 &&
          silenceMs >= 500 && silenceMs <= 5000 && silenceMs % 250 == 0 &&

@@ -272,11 +272,13 @@ String remoteRequest(const char *body, size_t size) {
       else
         error = requestTrial(input["level_only"].as<bool>());
     } else if (op == "mic_config") {
+      auto source = micSnapshot().source;  // 古い管理アプリからの保存でも接続先を保つ
       if (!scv_features::has(scv_features::Microphone))
         error = "feature_not_installed";
       else if (trialBusy())
         error = "mic_busy";
-      else if (!input["gain"].is<int>() || !input["sensitivity"].is<int>() ||
+      else if ((!input["source"].isNull() && !scv_mic::parseSource(input["source"].as<const char*>(), source)) ||
+               !input["gain"].is<int>() || !input["sensitivity"].is<int>() ||
                !input["silence_ms"].is<int>() ||
                !input["wait_start_ms"].is<int>() ||
                !input["max_record_ms"].is<int>() ||
@@ -291,7 +293,7 @@ String remoteRequest(const char *body, size_t size) {
                            input["sensitivity"].as<uint16_t>(),
                            input["silence_ms"].as<uint16_t>(),
                            input["wait_start_ms"].as<uint16_t>(),
-                           input["max_record_ms"].as<uint16_t>()});
+                           input["max_record_ms"].as<uint16_t>(), source});
     } else if (op == "mic_settings") {
       // Query only; neither settings nor reads renew the motion deadman.
       if (!scv_features::has(scv_features::Microphone))

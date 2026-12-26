@@ -275,7 +275,9 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.click('#mic-save'); await page.waitForFunction(()=>!document.querySelector('#mic-save').disabled);
  if(microphone.gain!==100||microphone.sensitivity!==3||microphone.silence_ms!==1000)throw Error('Microphone defaults');
  if(await page.locator('#mic-trial').isVisible())throw Error('Calibration shown on old firmware');
+ assert.ok(await page.isHidden('#mic-source-row') && !('source' in microphone));
  assert.ok(await page.isHidden('#mic-live-level') && await page.isHidden('#mic-last-call'));
+ microphone.source='internal';
  microphone.calibration={id:0,name:'すたっくちゃん',state:'idle'};
  await page.waitForSelector('#mic-trial');
  if(!await page.locator('#trial-start').isDisabled())throw Error('Mic test with voice disabled');
@@ -368,6 +370,23 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  await page.locator('#mic-gain').fill('125');
  await page.click('#mic-undo');
  if(await page.locator('#mic-sensitivity').inputValue()!=='3'||await page.locator('#mic-gain').inputValue()!=='125'||microphonePosts!==3)throw Error('Undo must only update the sensitivity draft');
+ await page.click('#mic-reload');
+ await page.waitForFunction(()=>document.querySelector('#mic-sensitivity').value==='4');
+ await page.selectOption('#mic-source','pdm_b');
+ assert.equal(microphone.source,'internal');
+ assert.ok(await page.isDisabled('#trial-level'));
+ await page.click('#mic-save');
+ await page.waitForFunction(()=>!document.querySelector('#microphone-fields').disabled);
+ assert.equal(microphone.source,'pdm_b');
+ assert.equal(microphone.sensitivity,4);
+ await page.click('#mic-defaults');
+ assert.equal(await page.inputValue('#mic-source'),'pdm_b');
+ await page.click('#mic-reload');
+ await page.waitForFunction(()=>document.querySelector('#mic-sensitivity').value==='4');
+ await page.selectOption('#mic-source','internal');
+ await page.click('#mic-save');
+ await page.waitForFunction(()=>!document.querySelector('#microphone-fields').disabled);
+ assert.equal(microphone.source,'internal');
  await page.click('#mic-reload');
  await page.waitForFunction(()=>document.querySelector('#mic-sensitivity').value==='4');
  // 0.7.5 までの本体はセンサーの動作を返さない。更新を促し、選べない。

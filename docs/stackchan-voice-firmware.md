@@ -2,7 +2,7 @@
 
 [日本語](ja/stackchan-voice-firmware.md)
 
-AKFW 0.7.15 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
+AKFW 0.7.16 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
 
 ## Plugins
 
@@ -60,6 +60,15 @@ Normal hands-free listening keeps the start of the call and checks for about 0.2
 A brief noise alone will not show the listening bubble, turn on the recording lights or brighten the sleeping display. These cues wait for sustained speech with changes in volume. Speech with little variation may still go to transcription without the recording cue. See the [microphone settings](stackchan-control.md#microphone) for the level and latest result.
 
 In the default mode, if the model is missing or internal RAM is low, the microphone keeps listening for speech and the device checks the transcript for its name. Local detection resumes when enough RAM is available. With the admin app running, use `task stackchan:status` to see the current listening mode and the number of local detections since boot. This count excludes calls recognized from transcripts.
+
+AKFW 0.7.16 adds experimental [Unit Mini PDM input](stackchan-control.md#microphone) on PORT.B. Without Wi-Fi, connect the registered device over USB, close the menu and run these commands while the device is listening for calls.
+
+```bash
+./scripts/stackchan-mic.sh status
+./scripts/stackchan-mic.sh pdm_b
+```
+
+`status` reports settings, recent levels and today's outcome counts. `pdm_b` saves the input selection and runs a local level test. Speak when 話してね appears and compare `peak` with `room`. Use `level` to measure again or `internal` to switch back. Test audio stays on the device. Normal listening resumes after the test.
 
 For on-device wake detection only, open 呼ばれた後の会話 and set 音声送信 to 合図の後だけ. Say 「ハイ、スタックチャン」 and wait for 「どうぞ…」 before each request. Standby speech stays on the device even if the wake model is unavailable. See the [admin page](stackchan-control.md) for trigger and light settings.
 
@@ -123,7 +132,7 @@ Hold the screen for 700 ms. Tap a row to change its value; the next value after 
 | Tab | Rows |
 | --- | --- |
 | 会話 | LLM (cloud / local), voice input, history, follow-up → autonomy → sensor actions |
-| マイク | Gain, sensitivity, recording times, reset to defaults |
+| マイク | Gain, sensitivity, recording times, input (built-in or PORT.B PDM), reset gain, sensitivity and times |
 | 表示 | Font size, bubble width, scroll speed → sleep settings, sleep now |
 | 情報 | Battery, SD, usage by period, plugin selection and install over the PC |
 | 記憶 | Memory on/off, browse and delete memories, organize now, what to do above 75% |
@@ -190,10 +199,10 @@ The PC admin page is the client. Wi-Fi uses `POST /api/remote` on port 80 (mDNS 
 | --- | --- |
 | Neck | `status`, `move`, `home`, `stop`, `heartbeat` |
 | Chat | `chat`, `chat_status`, `chat_reset`, `history` |
-| Settings | `behavior_settings`, `behavior_config` (optional `sensor_actions`, 7 values), `mic_settings`, `mic_config`, `screen_settings`, `screen_config`, `assistant_settings`, `assistant_config` |
-| State | `sleep`, `wake`, `autonomy_pause`, `autonomy_resume`, `hardware`, `usage` |
+| Settings | `behavior_settings`, `behavior_config` (optional `sensor_actions`, 7 values), `mic_settings`, `mic_config` (optional `source` of `internal` or `pdm_b`), `screen_settings`, `screen_config`, `assistant_settings`, `assistant_config` |
+| State | `sleep`, `wake`, `autonomy_pause`, `autonomy_resume`, `hardware`, `usage`, `listening_stats` |
 | Timer | `timer` accepts `action` values `status`, `start`, `pause`, `resume`, `cancel` or `snooze`. Changes require the current `revision`. Starting also takes `seconds` and `label` (72 bytes max). See [device timer](stackchan-control.md#device-timer-and-reminders). |
-| Built-in microphone test | `mic_calibrate` (set `level_only` to true for levels or false for a phrase), read `calibration` in `mic_settings`, cancel before sending with `mic_cancel` and `trial_id` |
+| Selected microphone test | `mic_calibrate` (set `level_only` to true for levels or false for a phrase), read `calibration` in `mic_settings`, cancel before sending with `mic_cancel` and `trial_id` |
 | Sensors | `sensors` (readings and last event), `sensor_test` (runs the saved action for one event) |
 | Memory | `memory`, `memory_delete`, `memory_organize`, `memory_summary`, `memory_config`, `brain` |
 | PC | `speaker`, `agent_take`, `agent_reply`, `device_update`, `device_update_ack` |

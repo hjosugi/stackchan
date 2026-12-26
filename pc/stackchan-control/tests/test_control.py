@@ -44,6 +44,11 @@ class ValidationTests(unittest.TestCase):
     def test_microphone_settings_reject_wrong_types_bounds_and_steps(self):
         valid = {'op': 'mic_config', 'gain': 125, 'sensitivity': 4, 'silence_ms': 1500, 'wait_start_ms': 4000, 'max_record_ms': 8000}
         self.assertEqual(control.validate_command(valid), valid)
+        for source in ('internal', 'pdm_b'):
+            self.assertEqual(control.validate_command(valid | {'source': source}), valid | {'source': source})
+        for source in (None, 0, True, 'gpio8', 'pdm', {}):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                control.validate_command(valid | {'source': source})
         for key, value in [('gain', True), ('gain', 101), ('gain', 301), ('gain', 25), ('gain', 100.0),
                            ('sensitivity', 0), ('sensitivity', 6), ('silence_ms', 1100), ('silence_ms', 5250),
                            ('wait_start_ms', 0), ('wait_start_ms', 11000), ('max_record_ms', 3000), ('max_record_ms', 21000)]:
@@ -215,8 +220,10 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await client.get('/api/microphone', headers=headers)).status, 200)
             values = {'gain': 125, 'sensitivity': 4, 'silence_ms': 1500, 'wait_start_ms': 4000, 'max_record_ms': 8000}
             self.assertEqual((await client.post('/api/microphone', headers=headers, json=values)).status, 200)
-            self.assertEqual(self.events, [('wifi', 'mic_settings'), ('wifi', 'mic_config')])
-            for invalid in [[], values | {'gain': True}, values | {'op': 'home'}]:
+            self.assertEqual((await client.post('/api/microphone', headers=headers, json=values | {'source': 'pdm_b'})).status, 200)
+            self.assertEqual(self.events, [('wifi', 'mic_settings'), ('wifi', 'mic_config'), ('wifi', 'mic_config')])
+            for invalid in [[], values | {'gain': True}, values | {'op': 'home'}, values | {'source': 'unknown'},
+                            values | {'source': 'pdm_b', 'pin': 8}]:
                 self.assertEqual((await client.post('/api/microphone', headers=headers, json=invalid)).status, 400)
         finally:
             await client.close()

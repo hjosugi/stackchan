@@ -344,7 +344,8 @@ def create_app(controller, public_hosts=()):
             command = {'op': 'mic_settings'}
         else:
             data = await request.json()
-            if not isinstance(data, dict) or set(data) != {'gain', 'sensitivity', 'silence_ms', 'wait_start_ms', 'max_record_ms'}:
+            required = {'gain', 'sensitivity', 'silence_ms', 'wait_start_ms', 'max_record_ms'}
+            if not isinstance(data, dict) or set(data) - {'source'} != required:
                 raise ValueError('マイク設定の形式が不正です。')
             command = data | {'op': 'mic_config'}
         return web.json_response(await controller.command(command))

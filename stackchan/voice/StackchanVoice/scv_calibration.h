@@ -162,4 +162,50 @@ bool calibrationTick() {
   say(!strcmp(result, "matched") ? "聞き取れたよ！" : "テスト終了", 2500);
   return true;
 }
+
+// Wi-Fi がなくても呼びかけ待機中に USB で入力を切り替えられる。音量テストだけを予約する。
+bool microphoneSerialCommand(const char* command) {
+  ScvJsonDocument reply;
+  bool queued = false;
+  if (!strcmp(command, "status")) {
+    reply["version"] = SCV_FIRMWARE_VERSION;
+    reply["build_id"] = SCV_BUILD_ID;
+    reply["plugins_mask"] = scv_features::Mask;
+    reply["wifi_connected"] = WiFi.status() == WL_CONNECTED;
+    reply["voice_mode"] = behaviorSnapshot().voiceMode;
+    micSettingsJson(reply.as<JsonObject>());
+    {
+      std::lock_guard<std::mutex> lock(trialMutex);
+      reply["test"] = trial.state;
+      reply["room"] = trial.room;
+      reply["peak"] = trial.peak;
+      reply["levels"] = trial.levels;
+    }
+    const uint32_t date = scv_usage::fromDay(currentUsageDay());
+    usageJson(reply["stats"].to<JsonObject>(), date, date, true);
+    if (wakeAudioLast.chunks) {
+      auto audio = reply["audio"].to<JsonObject>();
+      audio["chunks"] = wakeAudioLast.chunks;
+      audio["rms_min"] = wakeAudioLast.rmsMin;
+      audio["rms_max"] = wakeAudioLast.rmsMax;
+      audio["diff"] = wakeAudioLast.diffMax;
+      audio["clip"] = wakeAudioLast.clipped;
+      audio["gaps"] = wakeAudioLast.gaps;
+    }
+  } else {
+    auto settings = micSnapshot();
+    const bool level = !strcmp(command, "level");
+    if (!level && !scv_mic::parseSource(command, settings.source)) reply["error"] = "invalid_source";
+    else if (const char* error = requestTrial(true)) reply["error"] = error;
+    else {
+      if (!level) updateMicSettings(settings);
+      queued = true;
+      reply["queued"] = true;
+    }
+  }
+  Serial.print("SCV_MIC ");
+  serializeJson(reply, Serial);
+  Serial.println();
+  return queued;
+}
 }  // namespace

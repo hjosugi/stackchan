@@ -229,6 +229,14 @@
         <form id="microphone-form">
           <fieldset id="microphone-fields" disabled>
             <legend class="sr-only">本体のマイク設定</legend>
+            <div id="mic-source-row" hidden>
+              <label for="mic-source">入力マイク</label>
+              <select id="mic-source" aria-describedby="mic-source-help">
+                <option value="internal">内蔵マイク</option>
+                <option value="pdm_b">Unit Mini PDM（PORT.B）</option>
+              </select>
+              <p id="mic-source-help" class="hint">PDM入力は実験機能です。電源を切り、Unit Mini PDM（U089）をPORT.Bに接続します。起動後に入力を選んで保存し、「音量だけ測る」で確認してください。</p>
+            </div>
             <label class="speed-label" for="mic-gain">録音音量 <output id="mic-gain-value">100%</output></label>
             <input id="mic-gain" type="range" min="50" max="300" step="25" value="100" aria-describedby="mic-gain-help">
             <p id="mic-gain-help" class="hint">標準は100%。音が割れたら下げてください。</p>

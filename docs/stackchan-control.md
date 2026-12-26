@@ -132,7 +132,17 @@ The list shows 20 memories at a time. 削除を選ぶ, then この記憶を削�
 
 ### Microphone
 
-On 0.7.10 or later, enable voice input and save the behavior settings. The tests under 本体のマイク use the built-in microphone. No browser microphone permission is required.
+On 0.7.10 or later, enable voice input and save the behavior settings. Tests under 本体のマイク use the device microphone, which defaults to the built-in pair. No browser microphone permission is required.
+
+#### Use a Unit Mini PDM (experimental, AKFW 0.7.16 or later)
+
+1. Turn off the device. Plug a [Unit Mini PDM (U089)](https://docs.m5stack.com/en/unit/Unit_Mini_PDM) into [StackChan K151 PORT.B](https://docs.m5stack.com/en/StackChan) with its Grove cable. Yellow carries data (G9) and white carries the clock (G8). This setting targets the U089.
+2. Power up and select 設定 → 本体のマイク → 入力マイク → Unit Mini PDM（PORT.B）. Press マイク設定を保存する. Alternatively, long-press the device screen and choose マイク → 入力 → PDM (PORT.B) を使う → とじる.
+3. Press 音量だけ測る and speak from your usual distance when the face says 話してね. Look for a peak above the room level. This test keeps audio on the device. The selected input is a setting. The device cannot automatically detect a connected microphone.
+
+Calls, taps and microphone tests use the same input and share gain, sensitivity and timing settings. Select 内蔵マイク and save to switch back before unplugging the unit or if it produces no signal.
+
+#### Check calls and sensitivity
 
 On 0.7.13 or later, normal hands-free mode shows the recent peak level and speech threshold. If you speak and the peak stays below the threshold, raise sensitivity by one step and save, or try the phrase test. A brief knock alone is not sent.
 

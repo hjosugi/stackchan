@@ -140,6 +140,10 @@ def validate_command(data):
             raise ValueError('中止するテストを選んでください。')
         result['trial_id'] = data['trial_id']
     if op == 'mic_config':
+        if 'source' in data:
+            if data['source'] not in ('internal', 'pdm_b'):
+                raise ValueError('内蔵マイクか PORT.B の Unit Mini PDM を選んでください。')
+            result['source'] = data['source']
         for name, low, high, step in (('gain', 50, 300, 25), ('sensitivity', 1, 5, 1), ('silence_ms', 500, 5000, 250),
                                       ('wait_start_ms', 1000, 10000, 1000), ('max_record_ms', 4000, 20000, 1000)):
             value = data.get(name)

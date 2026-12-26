@@ -231,6 +231,7 @@ void loop() {
   behaviorTick(inMenu);
   speechTick(inMenu || asleep);
   micSettingsTick();
+  if (micSourceTick()) voiceFollow.active = false;
   screenSettingsTick();
   menuMicTick();
   assistantTick();

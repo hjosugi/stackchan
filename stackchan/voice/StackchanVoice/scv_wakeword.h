@@ -60,6 +60,12 @@ struct ListeningReport {
   uint32_t since = 0, peak = 0, previous = 0, threshold = 0, voicedMs = 0, finished = 0, sttMs = 0;
   const char* result = nullptr;
 
+  void reset() {
+    std::lock_guard<std::mutex> lock(mutex);
+    since = peak = previous = threshold = voicedMs = finished = sttMs = 0;
+    result = nullptr;
+  }
+
   void note(const scv_wake::Speech& speech, scv_wake::Event event) {
     std::lock_guard<std::mutex> lock(mutex);
     const uint32_t now = millis();
@@ -290,9 +296,44 @@ void wakeWordRelease() {
   }
 }
 
+// 入力の切り替えは録音・会話が終わった loop だけで行う。前の入力の音や判定を持ち越さない。
+bool micSourceTick() {
+  if (!scv_features::has(scv_features::Microphone)) return false;
+  static const auto internal = M5.Mic.config();
+  static auto active = scv_mic::Source::Internal;
+  const auto requested = micSnapshot().source;
+  if (active == requested) return false;
+  wakeWordRelease();
+  auto cfg = internal;
+  if (requested == scv_mic::Source::PdmB) {
+    // StackChan K151 PORT.B + Unit Mini PDM (U089)。M5Unified は BCK なしで PDM を選ぶ。
+    cfg.pin_data_in = GPIO_NUM_9;  // 黄、DATA
+    cfg.pin_ws = GPIO_NUM_8;       // 白、CLK
+    cfg.pin_bck = cfg.pin_mck = -1;
+    cfg.i2s_port = I2S_NUM_0;
+    cfg.use_adc = false;
+    cfg.input_channel = m5::input_only_right;
+    cfg.sample_rate = kSampleRate;
+    cfg.over_sampling = 1;
+    // PDM はモノラル。左右を要求する呼びかけと感度テストでは M5Unified が複製する。
+  }
+  M5.Mic.config(cfg);
+  active = requested;
+  micNoiseFloor = 100.0f;
+  wakeAudioNow = wakeAudioLast = {};
+  wakeAudioSince = 0;
+  wakeWord.startFailed = false;
+  wakeSpeech = {};
+  lastSentSamples = 0;
+  listeningReport.reset();
+  return true;
+}
+
+bool microphoneSerialCommand(const char* command);  // scv_calibration.h
+
 // 調べ用: シリアルから「wake ch=1 boost=4」で WakeNet に渡す音を変える（再起動で元に戻る）。
 // 「wake send」「wake send=4」は1秒・4秒話したことにする。
-void wakeWordSerialTick() {
+bool wakeWordSerialTick() {
   static char line[48];
   static size_t len = 0;
   while (Serial.available() > 0) {
@@ -302,6 +343,11 @@ void wakeWordSerialTick() {
       continue;
     }
     line[len] = 0;
+    if (strncmp(line, "mic ", 4) == 0) {
+      len = 0;
+      if (microphoneSerialCommand(line + 4)) return true;
+      continue;
+    }
     unsigned ch = wakeWord.channel, boost = wakeWord.boost;
     unsigned seconds = 1;
     if (len && wakeWord.queued && scv_behavior::transcribeAmbient(behaviorSnapshot()) &&
@@ -330,6 +376,7 @@ void wakeWordSerialTick() {
     }
     len = 0;
   }
+  return false;
 }
 
 // 話し終わったら true（recBuffer に wakeSpeech.captured サンプル）。
@@ -432,7 +479,7 @@ WakeEvent wakeWordListen(bool wakeOnly) {
     lastSentSamples = 0;
     previousWakeOnly = wakeOnly;
   }
-  wakeWordSerialTick();
+  if (wakeWordSerialTick()) return WakeEvent::None;  // 次の loop で入力を反映してから音量を測る
   if (wakeWord.queued && !M5.Mic.isRunning()) wakeWordPause();
   // 始められなかった直後は、モデルの読み込みもマイクの導入も試し直さない。
   if (!wakeWord.queued && wakeWord.startFailed && millis() - wakeWord.startFailedAt < kWakeStartRetryMs)

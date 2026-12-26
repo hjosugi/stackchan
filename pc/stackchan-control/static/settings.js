@@ -116,10 +116,13 @@
     if (connected && !hasPlugin(plugin.microphone)) setState('mic-state', '本体の音声入力は未導入です。ランチャーから追加できます。');
   }
   function micValues() {
-    return {gain: Number($('mic-gain').value), sensitivity: Number($('mic-sensitivity').value), silence_ms: Number($('mic-silence').value),
+    const source = $('mic-source-row').hidden ? {} : {source: $('mic-source').value};
+    return {...source, gain: Number($('mic-gain').value), sensitivity: Number($('mic-sensitivity').value), silence_ms: Number($('mic-silence').value),
       wait_start_ms: Number($('mic-wait').value), max_record_ms: Number($('mic-maximum').value)};
   }
   function showMic(values) {
+    $('mic-source-row').hidden = !['internal', 'pdm_b'].includes(values.source);
+    if (!$('mic-source-row').hidden) $('mic-source').value = values.source;
     $('mic-gain').value = values.gain; $('mic-gain-value').textContent = `${values.gain}%`;
     $('mic-sensitivity').value = values.sensitivity; $('mic-silence').value = values.silence_ms;
     $('mic-wait').value = values.wait_start_ms ?? 4000; $('mic-maximum').value = values.max_record_ms ?? 8000;
@@ -159,12 +162,12 @@
     for (let value = minimum; value <= maximum; value += step) $(id).add(new Option(`${value / 1000}秒${value === initial ? '（標準）' : ''}`, value));
     $(id).value = initial;
   }
-  for (const id of ['mic-gain', 'mic-sensitivity', 'mic-silence', 'mic-wait', 'mic-maximum']) $(id).addEventListener('input', () => {
+  for (const id of ['mic-source', 'mic-gain', 'mic-sensitivity', 'mic-silence', 'mic-wait', 'mic-maximum']) $(id).addEventListener('input', () => {
     micEditing = true; $('mic-gain-value').textContent = `${$('mic-gain').value}%`;
     setState('mic-state', '変更は未保存です。'); updateMicControls();
   });
   $('mic-defaults').addEventListener('click', () => {
-    showMic({gain: 100, sensitivity: 3, silence_ms: 1000, wait_start_ms: 4000, max_record_ms: 8000}); micEditing = true;
+    showMic({...micValues(), gain: 100, sensitivity: 3, silence_ms: 1000, wait_start_ms: 4000, max_record_ms: 8000}); micEditing = true;
     updateMicControls();
     setState('mic-state', '標準値を選びました。「マイク設定を保存する」で反映します。');
   });
@@ -180,7 +183,9 @@
     if ($('microphone-fields').disabled) return;
     micSaving = true; micSequence++; updateChatControls();
     try {
-      const result = await api('/api/microphone', micValues());
+      const values = micValues();
+      const result = await api('/api/microphone', values);
+      if (values.source && result.source !== values.source) throw new Error('マイクの切り替えに対応した AKFW 0.7.16 以降が必要です。');
       if (savedSensitivity !== result.sensitivity) previousSensitivity = savedSensitivity;
       savedSensitivity = result.sensitivity;
       showMic(result); micEditing = false; trialId = undefined; trialError = ''; showMicSaveState(result);

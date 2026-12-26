@@ -19,6 +19,7 @@ const char* kFollowLabels[] = {"毎回名前で呼ぶ", "応答継続", "絶対�
 constexpr int kFollowPage = 14;
 // 自律動作の「センサーの動作へ」から開く。15 に頭の3つ、16 にほかの4つ。
 constexpr int kSensorPage = 15, kSensorPage2 = 16, kSensorRows = 4;
+constexpr int kMicSourcePage = 17;
 bool sensorPage(int page) { return page == kSensorPage || page == kSensorPage2; }
 // センサーのページの行に対応する起きたこと。「ほかのセンサーへ」の行と、起きたことのない行は -1。
 int sensorPageEvent(int page, int row) {
@@ -31,7 +32,7 @@ int menuTab(int page) {
   if (memoryPage(page)) return 4;
   switch (page) {
     case 0: case 7: case kFollowPage: case kSensorPage: case kSensorPage2: return 0;
-    case 1: case 3: return 1;
+    case 1: case 3: case kMicSourcePage: return 1;
     case 2: case 6: return 2;
     default: return 3;  // 情報: 4, 5, 8, 9, 10
   }
@@ -58,13 +59,19 @@ void drawMenuPanel() {
   rows[2] = String("履歴: ") + kHistoryLabels[behavior.historyMode];
   rows[3] = "呼ばれた後の会話・自律動作へ";
   rows[4] = "とじる";
-  if (menuPage == 1 || menuPage == 3) {
+  if (menuPage == 1 || menuPage == 3 || menuPage == kMicSourcePage) {
     const auto mic = micSnapshot();
     const char* sensitivities[] = {"ひくい", "ややひくい", "ふつう", "ややたかい", "たかい"};
     rows[0] = String("録音音量: ") + mic.gain + "%";
     rows[1] = String("検出感度: ") + sensitivities[mic.sensitivity - 1];
     rows[2] = "録音時間の設定へ";
-    rows[3] = "マイクを標準に戻す";
+    rows[3] = mic.source == scv_mic::Source::PdmB ? "入力: PDM (PORT.B)・設定へ" : "入力: 内蔵マイク・設定へ";
+    if (menuPage == kMicSourcePage) {
+      rows[0] = mic.source == scv_mic::Source::Internal ? "選択中: 内蔵マイク" : "内蔵マイクを使う";
+      rows[1] = mic.source == scv_mic::Source::PdmB ? "選択中: PDM (PORT.B)" : "PDM (PORT.B) を使う";
+      rows[2] = "音量・感度・時間を標準に戻す";
+      rows[3] = "音量・感度の設定へ";
+    }
     if (menuPage == 3) {
       rows[0] = String("無音終了: ") + String(mic.silenceMs / 1000.0f, 2) + "秒";
       rows[1] = String("話し始め: ") + mic.waitStartMs / 1000 + "秒待つ";
@@ -290,10 +297,15 @@ void menuApply() {
     if (menuIndex == 2 && live) behavior.wakeOnly ^= 1;
     commit();
     if (menuIndex == 3) menuPage = 7;
-  } else if (menuPage == 1 || menuPage == 3) {
+  } else if (menuPage == 1 || menuPage == 3 || menuPage == kMicSourcePage) {
     if (!scv_features::has(scv_features::Microphone)) return;
     auto mic = micSnapshot();
-    if (menuPage == 3) {
+    if (menuPage == kMicSourcePage) {
+      if (menuIndex == 0) mic.source = scv_mic::Source::Internal;
+      if (menuIndex == 1) mic.source = scv_mic::Source::PdmB;
+      if (menuIndex == 2) { const auto source = mic.source; mic = {}; mic.source = source; }
+      if (menuIndex == 3) menuPage = 1;
+    } else if (menuPage == 3) {
       if (menuIndex == 0) mic.silenceMs = mic.silenceMs >= 5000 ? 500 : mic.silenceMs + 250;
       if (menuIndex == 1) mic.waitStartMs = mic.waitStartMs >= 10000 ? 1000 : mic.waitStartMs + 1000;
       if (menuIndex == 2) mic.maxRecordMs = mic.maxRecordMs >= 20000 ? 4000 : mic.maxRecordMs + 1000;
@@ -302,7 +314,7 @@ void menuApply() {
       if (menuIndex == 0) mic.gain = mic.gain >= 300 ? 50 : mic.gain + 25;
       if (menuIndex == 1) mic.sensitivity = mic.sensitivity >= 5 ? 1 : mic.sensitivity + 1;
       if (menuIndex == 2) menuPage = 3;
-      if (menuIndex == 3) mic = {};
+      if (menuIndex == 3) menuPage = kMicSourcePage;
     }
     updateMicSettings(mic);
     micSettingsTick();

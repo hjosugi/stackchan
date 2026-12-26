@@ -7,6 +7,25 @@
 using namespace scv_wake;
 
 int main() {
+  using scv_mic::Source;
+  Source source = Source::Internal;
+  assert(scv_mic::parseSource("pdm_b", source) && source == Source::PdmB);
+  assert(!scv_mic::parseSource("gpio8", source) && source == Source::PdmB);
+  assert(!scv_mic::parseSource(nullptr, source));
+  assert(scv_mic::parseSource("internal", source) && source == Source::Internal);
+  const uint16_t previous[] = {225, 4, 1500, 6000, 11000, 1};
+  const auto v1 = scv_mic::restore(previous, 3);
+  assert(v1.source == Source::Internal && v1.gain == 225 && v1.waitStartMs == 4000);
+  const auto v2 = scv_mic::restore(previous, 5);
+  assert(v2.source == Source::Internal && v2.sensitivity == 4 && v2.silenceMs == 1500 &&
+         v2.waitStartMs == 6000 && v2.maxRecordMs == 11000);
+  const auto pdm = scv_mic::restore(previous, 6);
+  assert(pdm.source == Source::PdmB && !strcmp(scv_mic::sourceName(pdm.source), "pdm_b"));
+  assert(!memcmp(&pdm, previous, sizeof(pdm)));
+  uint16_t corrupt[] = {225, 4, 1500, 4000, 8000, 9};
+  assert(scv_mic::restore(corrupt, 6).source == Source::Internal);
+  assert(scv_mic::restore(corrupt, 4).source == Source::Internal);
+
   // The affected K151 had 23,696 bytes free at boot. Keep listening without
   // WakeNet there. Retry without charging for a running microphone twice.
   assert(!canLoad(23696, false, false));

@@ -2,7 +2,7 @@
 
 [English](../stackchan-voice-firmware.md)
 
-AKFW 0.7.15 は M5Stack StackChan K151（CoreS3）で動きます。顔を表示し、吹き出しで答え、Wi-Fi か Bluetooth で[管理画面](stackchan-control.md)から操作します。返事はクラウドか LAN の LLM から受け取ります。本体のスピーカーは使いません。
+AKFW 0.7.16 は M5Stack StackChan K151（CoreS3）で動きます。顔を表示し、吹き出しで答え、Wi-Fi か Bluetooth で[管理画面](stackchan-control.md)から操作します。返事はクラウドか LAN の LLM から受け取ります。本体のスピーカーは使いません。
 
 ## プラグイン
 
@@ -60,6 +60,15 @@ task stackchan:status              # 本体の版・ビルド ID と導入記録
 短い物音だけでは「聞いてるよ…」や録音ランプを出さず、自動スリープ中の画面も明るくしません。声の長さと強弱を確認してから表示します。抑揚が小さい声は録音表示が出なくても音声認識に進む場合があります。[管理画面のマイク設定](stackchan-control.md#microphone)で音量と直前の判定を確認できます。
 
 通常モードではモデルがないときや内部 RAM が足りないときも、マイクで声の始まりを拾い続け、文字起こしで呼び名を探します。内部 RAM に空きが戻れば、本体での検出も再開します。管理アプリを起動して `task stackchan:status` を実行すると、現在の聞き取り方と起動後の本体検出回数が分かります。文字起こしで呼び名を見つけた回数は含みません。
+
+AKFW 0.7.16 以降では、[Unit Mini PDM（実験機能）](stackchan-control.md#microphone) を PORT.B に接続できます。Wi-Fi が使えない場合は、登録済みの本体を USB でつなぎ、メニューを閉じて呼びかけ待機中に次のコマンドを使います。
+
+```bash
+./scripts/stackchan-mic.sh status
+./scripts/stackchan-mic.sh pdm_b
+```
+
+`status` は設定、直近の音量と当日の判定回数を表示します。`pdm_b` は入力を保存して音量だけを測ります。「話してね」が出たら声を出し、周囲の音量（`room`）と最大音量（`peak`）を比べます。`level` で再測定、`internal` で内蔵に戻せます。測定音声は送信しません。測定後は元の呼びかけモードに戻ります。
 
 本体の「呼ばれた後の会話」画面で「音声送信」を「合図の後だけ」にすると、「ハイ、スタックチャン」の検出は本体で行い、待機中の声を送りません。毎回「どうぞ…」が出てから1回分の用件を話してください。モデルが使えない間も文字起こしでの待ち受けには切り替えません。[管理画面](stackchan-control.md)で送信方法や音声ランプも変更できます。
 
@@ -124,7 +133,7 @@ task stackchan:status              # 本体の版・ビルド ID と導入記録
 | タブ | 項目 |
 | --- | --- |
 | 会話 | 会話先（cloud・local）、音声入力、履歴、呼ばれた後の会話 → 自律動作 → センサーの動作 |
-| マイク | 録音音量、感度、録音時間、標準に戻す |
+| マイク | 録音音量、感度、録音時間、入力（内蔵または PORT.B の PDM）、音量・感度・時間を標準に戻す |
 | 表示 | 文字サイズ、吹き出し幅、文字の速さ → スリープ設定、今すぐ眠る |
 | 情報 | 電池、SD、期間別の使用量、PC 経由のプラグイン選択と導入 |
 | 記憶 | 記憶の ON・OFF、記憶の確認と削除、今すぐ整理、75%をこえたときの動き |
@@ -191,10 +200,10 @@ PC の管理画面が使います。Wi-Fi はポート80の `POST /api/remote`�
 | --- | --- |
 | 首 | `status`、`move`、`home`、`stop`、`heartbeat` |
 | 会話 | `chat`、`chat_status`、`chat_reset`、`history` |
-| 設定 | `behavior_settings`、`behavior_config`（`sensor_actions` に7つの値を付けてもよい）、`mic_settings`、`mic_config`、`screen_settings`、`screen_config`、`assistant_settings`、`assistant_config` |
-| 状態 | `sleep`、`wake`、`autonomy_pause`、`autonomy_resume`、`hardware`、`usage` |
+| 設定 | `behavior_settings`、`behavior_config`（`sensor_actions` に7つの値を付けてもよい）、`mic_settings`、`mic_config`（任意の `source` は `internal` または `pdm_b`）、`screen_settings`、`screen_config`、`assistant_settings`、`assistant_config` |
+| 状態 | `sleep`、`wake`、`autonomy_pause`、`autonomy_resume`、`hardware`、`usage`、`listening_stats` |
 | タイマー | `timer` の `action` は `status`、`start`、`pause`、`resume`、`cancel`、`snooze`。変更には最新の `revision`、開始には `seconds` と `label`（72バイト以内）も必要 |
-| 内蔵マイクのテスト | `mic_calibrate`（`level_only` は音量だけなら true、指定文なら false）、`mic_settings` の `calibration` で進み具合を確認、送信前に `mic_cancel`（`trial_id`）で中止 |
+| 選択したマイクのテスト | `mic_calibrate`（`level_only` は音量だけなら true、指定文なら false）、`mic_settings` の `calibration` で進み具合を確認、送信前に `mic_cancel`（`trial_id`）で中止 |
 | センサー | `sensors`（読み取り値と最後に起きたこと）、`sensor_test`（1つの起きたことに保存済みの動作をする） |
 | 記憶 | `memory`、`memory_delete`、`memory_organize`、`memory_summary`、`memory_config`、`brain` |
 | PC | `speaker`、`agent_take`、`agent_reply`、`device_update`、`device_update_ack` |
