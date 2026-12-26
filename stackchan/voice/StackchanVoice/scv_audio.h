@@ -68,7 +68,7 @@ size_t recordUtterance(String& speaker, uint32_t minWaitStartMs = 0) {
     double rms = chunkRms(recBuffer + total, kChunkSamples);
     if (rms > loudest) loudest = rms;
     // 呼びかけの聞き取りと同じく、部屋の雑音に合わせた閾値を使う。話し始めた後は低い方で数える。
-    const uint32_t start = scv_mic::speechStart(settings.sensitivity, micNoiseFloor);
+    const uint32_t start = scv_mic::speechStart(settings.sensitivity, micNoiseFloor, settings.source);
     const uint32_t level = heard ? scv_mic::speechContinue(start, micNoiseFloor) : start;
     if (!heard && rms <= start) micNoiseFloor = scv_mic::nextNoiseFloor(micNoiseFloor, uint32_t(rms));
     const bool voiced = rms > level;
@@ -93,7 +93,7 @@ size_t recordUtterance(String& speaker, uint32_t minWaitStartMs = 0) {
   if (M5.Mic.isRunning()) M5.Mic.end();
   const size_t spoken = heard && voicedMs >= kMinVoicedMs ? scv_mic::spokenSamples(total, voicedEnd, kSampleRate) : 0;
   Serial.printf("SCV_REC loudest_rms=%d threshold=%u noise=%u heard=%d samples=%u sent=%u\n", int(loudest),
-                unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor)), unsigned(micNoiseFloor),
+                unsigned(scv_mic::speechStart(settings.sensitivity, micNoiseFloor, settings.source)), unsigned(micNoiseFloor),
                 heard ? 1 : 0, unsigned(heard ? total : 0), unsigned(spoken));
   return spoken;
 }

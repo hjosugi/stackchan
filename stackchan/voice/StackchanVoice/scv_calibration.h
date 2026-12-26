@@ -101,7 +101,7 @@ const char* runTrial(const scv_mic::Settings& settings, bool levelOnly) {
   M5.Mic.end();
   if (trialStopped()) return "cancelled";
   if (clipped >= kTrialSamples / 1000) return "clipped";
-  if (!scv_calibration::aboveRoom(1, room) || (room > 100 && peak < room * 2)) return "noisy";
+  if (!scv_calibration::aboveRoom(1, room, settings.source) || (room > 100 && peak < room * 2)) return "noisy";
   const auto comparison = scv_calibration::compare(recBuffer, kTrialSamples, room, settings);
   {
     std::lock_guard<std::mutex> lock(trialMutex);

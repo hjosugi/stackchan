@@ -114,6 +114,53 @@ int main() {
   }
   settings.sensitivity = 5;
   for (int i = 0; i < 100; ++i) assert(feed(218) == Event::Waiting);
+
+  // Only PORT.B at maximum sensitivity has a lower minimum in a quiet room.
+  for (int sensitivity = 1; sensitivity < 5; ++sensitivity)
+    assert(scv_mic::speechStart(sensitivity, 8, Source::PdmB) == scv_mic::speechStart(sensitivity, 8));
+  assert(scv_mic::speechStart(5, 8, Source::Internal) == 66);
+  assert(scv_mic::speechStart(5, 8, Source::PdmB) == 24);
+  assert(scv_mic::speechStart(5, 16, Source::PdmB) == 40);
+  for (int room = 27; room <= 500; ++room)
+    assert(scv_mic::speechStart(5, room, Source::PdmB) == scv_mic::speechStart(5, room));
+  settings = {225, 5, 1500, 4000, 8000, Source::PdmB};
+  // Only one frame of this call crosses the old floor of 66.
+  s = {};
+  noise = 8;
+  for (int i = 0; i < 30; ++i) assert(feed(8) == Event::Waiting);
+  for (int level : {30, 10, 42, 10, 11}) assert(feed(level) == Event::Waiting);
+  assert(feed(37) == Event::Started);
+  for (int level : {19, 61, 22, 73, 33, 48}) assert(feed(level) == Event::Waiting);
+  assert(s.confirmed() && s.preview());
+  for (int i = 0; i < 46; ++i) assert(feed(8) == Event::Waiting);
+  assert(feed(8) == Event::Ready);
+  // Neither a short isolated knock nor a soft constant hum should be sent.
+  for (int length : {5, 24}) {
+    s = {};
+    noise = 8;
+    for (int i = 0; i < length; ++i) {
+      assert(feed(length == 5 && i % 2 ? 55 : 31) == (i == 2 ? Event::Started : Event::Waiting));
+      assert(!s.preview() && !s.confirmed());
+    }
+    for (int i = 0; i < 46; ++i) assert(feed(8) == Event::Waiting);
+    assert(feed(8) == Event::Discarded);
+  }
+  s = {};
+  noise = 8;
+  for (int i = 0; i < 3; ++i) feed(36);
+  for (int i = 0; i < SteadySound::kWindow - 1; ++i) assert(feed(36) == Event::Waiting);
+  assert(feed(36) == Event::Noise && noise == 36);
+  s = {};
+  for (int i = 0; i < 100; ++i) assert(feed(36) == Event::Waiting);
+
+  // The same quiet phrase is found at level 5 in the on-device microphone test.
+  recording.fill(8);
+  for (int i = 0; i < 16; ++i)
+    std::fill_n(recording.begin() + kRate + i * kSamples, kSamples, i % 2 ? 52 : 30);
+  const auto pdmTrial = scv_calibration::compare(recording.data(), recording.size(), 8, settings);
+  assert(pdmTrial.sensitivity == 5 && pdmTrial.detected == 16);
+  settings.source = Source::Internal;
+  assert(!scv_calibration::compare(recording.data(), recording.size(), 8, settings).detected);
   settings = {};
   noise = 20;
 

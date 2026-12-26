@@ -79,8 +79,8 @@ struct Speech {
   // 末尾の一定音を切り戻したときは、その音で初めて成立した判定も取り消す。
   bool confirmed() const { return confirmedAt && confirmedAt <= voicedEnd; }
   // ファンのような一定音を調べている間は画面やランプを起こさない。
-  // 音量差は表示にだけ使い、抑揚の少ない声も文字起こしの対象に残す。
-  bool preview() const { return confirmed() && loudest * 2 >= quietest * 3; }
+  bool varied() const { return loudest * 2 >= quietest * 3; }
+  bool preview() const { return confirmed() && varied(); }
 
   // preroll と録音先は PSRAM。録音待ちに期限を設けず、話し始めてから録音時間を数える。
   Event note(const int16_t* chunk, int16_t* preroll, int16_t* recording, size_t capacity,
@@ -90,7 +90,7 @@ struct Speech {
     uint64_t squares = 0;
     for (int i = 0; i < kSamples; ++i) squares += uint64_t(int32_t(chunk[i]) * chunk[i]);
     level = uint32_t(std::sqrt(double(squares) / kSamples));
-    start = scv_mic::speechStart(settings.sensitivity, noise);
+    start = scv_mic::speechStart(settings.sensitivity, noise, settings.source);
     const bool speech = forced || level > (capturing() ? scv_mic::speechContinue(start, noise) : start);
     constexpr size_t bytes = kSamples * sizeof(int16_t);
     if (!capturing()) {
@@ -123,10 +123,13 @@ struct Speech {
       if (speech) {
         ++voiced;
         voicedEnd = captured;
-        if (!confirmedAt && __builtin_popcount(onset) >= kMinChunks) confirmedAt = captured;
         silentMs = 0;
         loudest = std::max(loudest, level);
         quietest = std::min(quietest, level);
+        // PDM の下限を下げて初めて拾う弱い音は、短時間の一定音も送らない。
+        const bool soft = !forced && settings.source == scv_mic::Source::PdmB && settings.sensitivity == 5 &&
+                          loudest <= uint32_t(scv_mic::threshold(settings.sensitivity)) / 3;
+        if (!confirmedAt && __builtin_popcount(onset) >= kMinChunks && (!soft || varied())) confirmedAt = captured;
       } else {
         silentMs += kChunkMs;
       }

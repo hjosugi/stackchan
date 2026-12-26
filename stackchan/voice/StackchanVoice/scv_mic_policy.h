@@ -53,11 +53,15 @@ inline float nextNoiseFloor(float floor, uint32_t level) {
 }
 // 周囲の音に合わせる。高感度でも標準と同じ雑音の5倍にすると、静かな部屋で感度を上げても差が出ない。
 // 大きな雑音が続くときは、設定値だけで録音が繰り返されないよう周囲の1.5倍を下限にする。
-inline uint32_t speechStart(uint16_t sensitivity, float noiseFloor) {
+constexpr uint32_t kPdmQuietFloor = 24;
+inline uint32_t speechStart(uint16_t sensitivity, float noiseFloor, Source source = Source::Internal) {
   const uint32_t setting = uint32_t(threshold(sensitivity));
   const float ratio = sensitivity == 5 ? 2.5f : sensitivity == 4 ? 3.0f : 5.0f;
   const uint32_t relative = uint32_t(noiseFloor * ratio);
-  return std::max(uint32_t(noiseFloor * 1.5f), std::min(setting, std::max(setting / 3, relative)));
+  // PORT.B の静かな部屋では周囲が 5〜15、呼びかけ時も最大 73 程度。感度5だけ
+  // 下限を下げる。周囲の2.5倍が従来の下限 (66) に達すれば元の判定と同じ。
+  const uint32_t minimum = source == Source::PdmB && sensitivity == 5 ? kPdmQuietFloor : setting / 3;
+  return std::max(uint32_t(noiseFloor * 1.5f), std::min(setting, std::max(minimum, relative)));
 }
 // 最初の音節より小さな語尾も数える。周囲の音だけで延長しない。
 inline uint32_t speechContinue(uint32_t start, float noiseFloor) {

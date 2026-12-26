@@ -14,8 +14,8 @@ inline bool matches(const char* text, const char* name) {
 }
 
 // 話し始める閾値が部屋の音量の1.5倍以下なら、周囲の音だけで反応するおそれがある。
-inline bool aboveRoom(unsigned sensitivity, uint32_t room) {
-  return scv_mic::speechStart(sensitivity, room) * 2 > room * 3;
+inline bool aboveRoom(unsigned sensitivity, uint32_t room, scv_mic::Source source) {
+  return scv_mic::speechStart(sensitivity, room, source) * 2 > room * 3;
 }
 
 struct Segment {
@@ -35,7 +35,7 @@ inline Comparison compare(const int16_t* pcm, size_t count, uint32_t ambient, sc
   Comparison result;
   for (unsigned i = 0; i < 5; ++i) {
     settings.sensitivity = i + 1;
-    if (!aboveRoom(i + 1, ambient)) continue;
+    if (!aboveRoom(i + 1, ambient, settings.source)) continue;
     float noise = ambient;
     Speech speech;
     auto& candidate = candidates[i];

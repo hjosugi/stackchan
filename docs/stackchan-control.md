@@ -142,6 +142,8 @@ On 0.7.10 or later, enable voice input and save the behavior settings. Tests und
 
 Calls, taps and microphone tests use the same input and share gain, sensitivity and timing settings. Select 内蔵マイク and save to switch back before unplugging the unit or if it produces no signal.
 
+On AKFW 0.7.17 or later, set 声の検出感度 to 5 for soft calls on the PDM microphone. This lowers the recording threshold in quiet rooms. For hands-free calls, these newly audible sounds must vary in volume before the device sends them for transcription. In noisy rooms, bring the microphone closer to the speaker.
+
 #### Check calls and sensitivity
 
 On 0.7.13 or later, normal hands-free mode shows the recent peak level and speech threshold. If you speak and the peak stays below the threshold, raise sensitivity by one step and save, or try the phrase test. A brief knock alone is not sent.
