@@ -22,7 +22,16 @@ task device:select MODEL=stackchan # fixes product, FQBN, SoC and flash size tog
 task device:grant                  # temporary ACL on this port; lost when unplugged
 ```
 
-`task device:grant:persist:run` installs a udev rule instead (asks for pkexec).
+For access across reconnects and reboots, run `task device:grant:persist:run` as
+your usual user and authenticate at the system prompt. The rule adds a read/write
+ACL for your UID on serial ports matching the registered USB vendor ID, product
+ID and serial number. This also works over SSH. Check the match without making
+changes with `./scripts/install-udev-rule.sh --check`.
+
+The host needs `setfacl`. The rule lives in `/usr/local/lib/udev/rules.d` on
+NixOS or `/etc/udev/rules.d` on other Linux hosts. To revoke access, remove
+only the file reported by the check as administrator, run
+`sudo udevadm control --reload-rules` and reconnect the device.
 
 ## Back up the full flash
 

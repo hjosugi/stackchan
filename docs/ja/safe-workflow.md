@@ -22,7 +22,16 @@ task device:select MODEL=stackchan # 製品、FQBN、SoC、Flash 容量を一組
 task device:grant                  # このポートに一時的な ACL。抜くと消える
 ```
 
-`task device:grant:persist:run` は代わりに udev ルールを入れます（pkexec を使う）。
+USB を挿し直した後や PC の再起動後も使うには、通常のユーザーで
+`task device:grant:persist:run` を実行し、端末で管理者認証を行います。
+登録済みの VID、PID、シリアルが一致する USB 機器のポートにだけ、自分の UID の
+読み書き ACL が付きます。SSH からも使えます。`./scripts/install-udev-rule.sh --check`
+で、書き込まずに照合できます。
+
+NixOS では `/usr/local/lib/udev/rules.d`、ほかの Linux では `/etc/udev/rules.d`
+にルールを保存します。ホスト側に `setfacl` が必要です。権限を取り消すには、
+照合時に表示されたファイルだけを管理者権限で削除し、
+`sudo udevadm control --reload-rules` を実行して USB を挿し直します。
 
 ## 全 Flash をバックアップする
 

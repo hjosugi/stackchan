@@ -45,6 +45,24 @@ load_local_env
 [[ $M5_USB_SERIAL == test-serial ]]
 [[ $(stat -c %a "$M5_ENV_FILE") == 600 ]]
 
+verify_bound_device
+acl=/run/current-system/sw/bin/setfacl
+rule=$(bound_serial_rule 1000 "$acl")
+[[ $rule == *'ACTION=="add|change"'* && $rule == *'SUBSYSTEM=="tty"'* ]]
+[[ $rule == *'ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", ATTRS{serial}=="test-serial"'* ]]
+[[ $rule == *'RUN+="/run/current-system/sw/bin/setfacl -m u:1000:rw -- /dev/%k"' ]]
+[[ $rule != *GROUP* && $rule != *MODE* && $rule != *OWNER* && $rule != *uaccess* ]]
+for invalid in '' '*' '?' '[ab]' 'a|b' 's%"' $'one\ntwo' 'a b' 'id,other'; do
+  if (DETECTED_SERIAL=$invalid bound_serial_rule 1000 "$acl") > /dev/null 2>&1; then
+    die "USBシリアルのパターン文字を拒否できませんでした。"
+  fi
+done
+if (bound_serial_rule 0 "$acl") > /dev/null 2>&1 || (bound_serial_rule 1000 /tmp/setfacl) > /dev/null 2>&1; then
+  die "無効な権限設定を拒否できませんでした。"
+fi
+[[ -x $REPO_ROOT/scripts/install-udev-rule.sh ]]
+"$REPO_ROOT/scripts/install-udev-rule.sh" > /dev/null
+
 redacted_output=$(printf '%s\n' \
   'Chip type: ESP32-S3' \
   'Serial port /dev/serial/by-id/usb-device-private-id-if00:' \

@@ -21,6 +21,8 @@ expected_tasks=(
   device:init
   device:select
   device:grant-port
+  device:grant:persist
+  device:grant:persist:run
   device:backup:run
   arduino:setup
   stackchan:build

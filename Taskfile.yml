@@ -74,7 +74,7 @@ tasks:
       - ./scripts/install-udev-rule.sh
 
   device:grant:persist:run:
-    desc: "実行: udev永続ルールを配置し以後 task grant を不要にする（pkexec）"
+    desc: "実行: 登録したUSB機器1台への読み書き権限を現在のユーザーに永続付与する（管理者認証）"
     cmds:
       - ./scripts/install-udev-rule.sh --install
 

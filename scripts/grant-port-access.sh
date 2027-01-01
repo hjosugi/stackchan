@@ -18,6 +18,16 @@ if [[ -r $resolved_port && -w $resolved_port ]]; then
   exit 0
 fi
 
+# nix develop sets SHELL to a build-time bash that pkexec rejects. Use the
+# account's registered login shell only if the host accepts it. Authentication
+# and the device-specific ACL are still handled by the system polkit policy.
+if [[ ${M5STACK_DEV_SHELL:-} == 1 && -r /etc/shells ]] && command -v getent > /dev/null; then
+  login_shell=$(getent passwd "$(id -u)" | cut -d: -f7)
+  if [[ -x $login_shell ]] && grep -Fqx -- "$login_shell" /etc/shells; then
+    export SHELL="$login_shell"
+  fi
+fi
+
 log "$resolved_port に現在のユーザーだけの一時ACLを付与します。"
 pkexec setfacl -m "u:$(id -un):rw" -- "$resolved_port"
 [[ -r $resolved_port && -w $resolved_port ]] || die "ACL付与後もポートへアクセスできません。"

@@ -4,7 +4,8 @@
 # （グループ追加や再ログインは不要）。念のため GROUP=uucp / 0660 も併記。
 #
 # 対応USB ID は scripts/lib/common.sh の usb_id_is_supported と一致させること。
-# インストール: task device:grant:persist:run （pkexecで /etc/udev/rules.d/ へ配置）
+# 旧設定の参考用。device:grant:persist:run はこの一括ルールを使わず、
+# 登録された機器の USB シリアルと UID で限定したルールを生成する。
 SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", TAG+="uaccess", GROUP="uucp", MODE="0660"
 SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", TAG+="uaccess", GROUP="uucp", MODE="0660"
 SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", TAG+="uaccess", GROUP="uucp", MODE="0660"

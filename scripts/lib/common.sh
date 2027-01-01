@@ -227,6 +227,20 @@ verify_bound_device() {
   [[ $configured_port == "$detected_port" ]] || die "シリアルポートが設定対象と一致しません。"
 }
 
+# Called after verify_bound_device. A serial comes from the USB device and can
+# contain udev pattern operators, substitutions or quotes. Reject them before
+# constructing a root-owned rule. Keep device ownership and group access intact.
+bound_serial_rule() {
+  local uid=$1 acl=$2
+  local LC_ALL=C
+  [[ $uid =~ ^[1-9][0-9]*$ ]] || die "一般ユーザーで実行してください。"
+  [[ $acl == /usr/bin/setfacl || $acl == /run/current-system/sw/bin/setfacl ]] || die "setfacl の配置先が不正です。"
+  [[ $DETECTED_VID =~ ^[[:xdigit:]]{4}$ && $DETECTED_PID =~ ^[[:xdigit:]]{4}$ ]] || die "USB IDが不正です。"
+  [[ $DETECTED_SERIAL =~ ^[a-zA-Z0-9_.:-]{1,128}$ ]] || die "このUSBシリアルはルールに使用できません。"
+  printf 'ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*|ttyUSB[0-9]*", SUBSYSTEMS=="usb", ATTRS{idVendor}=="%s", ATTRS{idProduct}=="%s", ATTRS{serial}=="%s", RUN+="%s -m u:%s:rw -- /dev/%%k"\n' \
+    "${DETECTED_VID,,}" "${DETECTED_PID,,}" "$DETECTED_SERIAL" "$acl" "$uid"
+}
+
 lookup_board_key() {
   local requested_key=$1
   local key
