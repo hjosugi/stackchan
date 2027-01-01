@@ -28,31 +28,35 @@
         <p id="video-error" class="hint" role="status"></p>
       </div></div>
       <div class="monitor-footer"><span id="video-state" class="hint" role="status">接続を確認中</span><button class="secondary" id="video-toggle" type="button">映像を停止</button></div>
-      <div class="actions monitor-actions"><button class="secondary" id="face-home" type="button" disabled>正面に戻す</button><button id="face-stop" type="button" class="secondary stop" disabled>停止</button></div>
+      <div class="actions monitor-actions"><button class="secondary" id="face-home" type="button" disabled>正面に戻す</button><button id="face-stop" type="button" class="secondary stop" disabled>首を停止</button></div>
     </section>
     <div class="main-column">
     <nav class="page-switch" aria-label="管理画面の切り替え">
       <button class="secondary" type="button" data-panel="conversation" aria-pressed="true">会話</button>
       <button class="secondary" type="button" data-panel="control" aria-pressed="false">操作</button>
       <button class="secondary" type="button" data-panel="settings-panel" aria-pressed="false">設定</button>
-      <button class="secondary" type="button" data-panel="info" aria-pressed="false">情報</button>
+      <button class="secondary" type="button" data-panel="info" aria-pressed="false">情報・利用枠</button>
       <button class="secondary" type="button" data-panel="launcher" aria-pressed="false">ランチャー</button>
     </nav>
     <section id="conversation-panel" class="conversation" data-pane="conversation" aria-labelledby="chat-title">
       <div class="section-heading"><h2 id="chat-title">Stackchanと話す</h2><span id="voice-activity" hidden></span></div>
-      <p class="hint">ふだんはそのまま話しかけます。このPCのChatGPT（Codex）に頼むときは「パソコン、」で始めます。</p>
+      <p id="chat-budget" class="hint" role="status" hidden></p>
+      <p id="voice-guide" class="hint" hidden></p>
+      <p id="voice-draft" class="hint error" role="status" hidden></p>
+      <p id="agent-guide" class="hint" hidden>このPCのChatGPT（Codex）に頼むときは「パソコン、」で始めます。</p>
       <div id="conversation" role="log" aria-label="会話履歴" aria-live="polite"><p id="chat-empty" class="hint">まだ会話はありません。</p></div>
       <form id="chat-form">
         <label for="chat-input">話しかける言葉</label>
         <textarea id="chat-input" rows="3" maxlength="80" placeholder="こんにちは。今日は何を話そう？" aria-describedby="chat-limit voice-help" required></textarea>
-        <p id="chat-limit" class="hint">1回80文字まで。音声入力後は内容を確認して送信できます。</p>
-        <div class="actions chat-actions"><button class="secondary" id="voice-input" type="button" disabled>音声で入力</button><button id="chat-send" type="submit" disabled>送信する</button></div>
+        <p id="chat-limit" class="hint">1回80文字まで。この端末で入力した内容は「送信する」で本体へ送ります。</p>
+        <div class="actions chat-actions"><button class="secondary" id="voice-input" type="button" disabled>この端末で音声入力</button><button id="chat-send" type="submit" disabled>送信する</button></div>
         <p id="voice-help" class="hint"></p>
         <label class="check-label"><input id="read-answer" type="checkbox">返事をこの端末で読み上げる</label>
         <button class="secondary" id="stop-reading" type="button" hidden>読み上げを止める</button>
       </form>
       <p id="chat-state" role="status" aria-live="polite">接続を確認しています。</p>
-      <button class="secondary" id="new-chat" type="button" disabled>会話を新しくする</button>
+      <button class="secondary" id="new-chat" type="button" aria-describedby="reset-note" disabled>会話を新しくする</button>
+      <p class="hint" id="reset-note">直前の会話の続きをリセットします。記憶とSDカードの記録は残ります。</p>
       <section id="desk-timer" class="remote-info" aria-labelledby="timer-title" hidden>
         <div class="section-heading">
           <h2 id="timer-title">本体のタイマー</h2>
@@ -125,7 +129,7 @@
           <input id="assistant-name" required maxlength="16" placeholder="スタックちゃん">
           <button class="secondary" type="submit">呼び名を保存する</button></form>
         <p id="assistant-state" class="hint" role="status"></p>
-        <p class="hint">名前に続けて「おはよう」と話します。返事の後に名前を省けるかは「呼ばれた後の会話」で選びます。</p>
+        <p id="name-hint" class="hint" hidden></p>
       </section>
       <section class="remote-info" aria-labelledby="people-title">
         <h2 id="people-title">話し相手の登録</h2>
@@ -150,76 +154,36 @@
         <p id="message" role="status" aria-live="polite">本体の電源を入れてください。</p>
       </section>
       <section class="remote-info" aria-labelledby="behavior-title">
-        <h2 id="behavior-title">眠り方・会話のモード</h2>
-        <form id="behavior-form"><fieldset id="behavior-fields" disabled>
-          <legend class="sr-only">本体の動作設定</legend>
-          <label for="voice-mode">本体の音声入力</label><select id="voice-mode"><option value="0">OFF</option><option value="1">画面のタップで聞く</option><option value="2">呼びかけで聞く</option><option value="3">画面のタップと呼びかけで聞く</option></select>
-          <label class="check-label" id="wake-only-row" hidden><input id="wake-only" type="checkbox" aria-describedby="wake-hint">合図の後だけ音声を送る</label>
+        <h2 id="behavior-title">音声の送り方</h2>
+        <form id="voice-form"><fieldset id="voice-fields" disabled>
+          <legend class="sr-only">本体の音声設定</legend>
+          <label for="voice-mode">本体の音声入力</label><select id="voice-mode" aria-describedby="voice-state wake-hint"><option value="0">OFF</option><option value="1">画面タップ</option><option value="2">呼びかけ</option><option value="3">タップと声</option></select>
+          <label class="check-label" id="wake-only-row" hidden><input id="wake-only" type="checkbox" aria-describedby="voice-state wake-hint">合図の後だけ音声を送る</label>
+          <p id="voice-state" class="hint" role="status">本体の接続待ち</p>
           <p class="hint" id="wake-hint"></p>
           <div id="voice-lights-row" hidden>
             <label class="check-label"><input id="voice-lights" type="checkbox" aria-describedby="lights-hint">音声の状態をランプで知らせる</label>
             <p class="hint" id="lights-hint">左右それぞれ、録音中は緑2灯、音声認識中は青4灯、返事の準備中は紫6灯です。タイマーの終了通知が優先されます。</p>
           </div>
-          <label for="follow-mode">呼ばれた後の会話</label><select id="follow-mode"><option value="0">毎回名前で呼ぶ</option><option value="1" selected>応答継続</option><option value="2">絶対応答継続</option></select>
-          <label for="follow-minutes">応答継続で名前なしに待つ時間</label><select id="follow-minutes"><option value="1">1分</option><option value="3" selected>3分</option><option value="5">5分</option><option value="10">10分</option></select>
-          <p class="hint" id="follow-hint">応答継続は、返事の後この時間内に話すと名前なしで答えます。呼ばれてから60分たつと、また名前が要ります。絶対応答継続は時間で戻らず、音声入力をOFFにするか再起動するまで名前なしで答えます。名前なしで答える間は、聞こえた話し声すべてに答えます。タップで話した後も同じです。</p>
-          <label for="history-mode">会話の保存</label><select id="history-mode"><option value="0">保存しない</option><option value="1">履歴のみ</option><option value="2">履歴と記憶</option></select>
-          <p class="hint">履歴は直近4往復。記憶は次の会話に使います。設定を変えても保存済みのデータは残ります。</p>
-          <label class="check-label"><input id="sleep-enabled" type="checkbox" checked>呼ばれないときは眠る</label>
-          <label for="sleep-after">眠るまでの時間</label><select id="sleep-after"><option value="30">30秒</option><option value="60">1分</option><option value="180" selected>3分</option><option value="300">5分</option><option value="600">10分</option></select>
-          <label for="sleep-dim">眠っているときの明るさ</label><select id="sleep-dim"><option value="5">5%</option><option value="10" selected>10%</option><option value="20">20%</option><option value="30">30%</option></select>
-          <p class="hint">画面のタップ・会話・首の操作で起きます。頭のタッチなどは「センサーの動作」で選びます。声で起こすには呼びかけで聞く設定にします。</p>
-          <label for="autonomy-mode">自律動作</label><select id="autonomy-mode"><option value="0">OFF</option><option value="1">表情のみ</option><option value="2">表情と首</option></select>
-          <label for="autonomy-interval">動く間隔</label><select id="autonomy-interval"><option value="15">15秒</option><option value="30">30秒</option><option value="60" selected>1分</option><option value="180">3分</option><option value="300">5分</option></select>
-          <p class="hint">自律動作を導入し、保存後に「自律動作を再開する」を押します。手動操作・スリープ・再起動で一時停止します。</p>
-          <button type="submit">動作設定を保存する</button>
+          <div id="follow-fields" hidden>
+            <label for="follow-mode">呼ばれた後の会話</label><select id="follow-mode"><option value="0">毎回名前で呼ぶ</option><option value="1" selected>応答継続</option><option value="2">絶対応答継続</option></select>
+            <label for="follow-minutes">応答継続で名前なしに待つ時間</label><select id="follow-minutes"><option value="1">1分</option><option value="3" selected>3分</option><option value="5">5分</option><option value="10">10分</option></select>
+            <p class="hint" id="follow-hint">応答継続は、返事の後この時間内に話すと名前なしで答えます。呼ばれてから60分たつと、また名前が要ります。絶対応答継続は時間で戻らず、音声入力をOFFにするか再起動するまで名前なしで答えます。名前なしで答える間は、聞こえた話し声すべてに答えます。タップで話した後も同じです。</p>
+          </div>
+          <button type="submit" id="voice-save">音声設定を保存する</button>
         </fieldset></form>
-        <div class="actions mic-actions"><button class="secondary" id="sleep-now" type="button" disabled>今すぐ眠る</button><button class="secondary" id="wake-now" type="button" disabled>起こす</button><button class="secondary" id="autonomy-resume" type="button" disabled>自律動作を再開する</button><button class="secondary" id="autonomy-pause" type="button" disabled>自律動作を一時停止する</button></div>
-        <p id="behavior-state" class="hint" role="status">本体の接続待ち</p>
-      </section>
-      <section class="remote-info" aria-labelledby="sensor-title">
-        <h2 id="sensor-title">センサーの動作</h2>
-        <p id="sensor-trigger-hint" class="hint" hidden>合図の後だけ音声を送る設定です。頭のタッチ以外の「起きて聞く」は、録音せずに「起きる」動作になります。</p>
-        <p class="hint">頭のタッチ、本体のゆれ、顔の前の手、部屋の明るさで本体がすることを選びます。</p>
-        <form id="sensor-form"><fieldset id="sensor-fields" disabled>
-          <legend class="sr-only">センサーで起きたことと動作</legend>
-          <div id="sensor-list"></div>
-          <p class="hint">接続したセンサーは保存済みの動作を試せます。「起きて聞く」を試すと録音が始まり、声を検出すると音声認識に送ります。</p>
-          <button id="sensor-save" type="submit">センサーの動作を保存する</button>
-        </fieldset></form>
-        <dl class="device-info" aria-label="センサーの値"><div><dt>頭のタッチ</dt><dd id="sensor-head">—</dd></div><div><dt>加速度</dt><dd id="sensor-accel">—</dd></div><div><dt>近接・明るさ</dt><dd id="sensor-light">—</dd></div><div><dt>最後に反応したこと</dt><dd id="sensor-last">—</dd></div></dl>
-        <p id="sensor-state" class="hint" role="status">本体の接続待ち</p>
-      </section>
-      <section class="remote-info" aria-labelledby="memory-title">
-        <h2 id="memory-title">覚えていること</h2>
-        <p class="hint">会話から覚えた記憶は、思い出すほど強くなり、思い出さないと少しずつ薄れます。うれしかったこと・驚いたこと・新しい話は強く残ります。「覚えて」と頼んだ内容は削除するまで残ります。</p>
-        <fieldset id="memory-fields" disabled><legend class="sr-only">記憶の確認と整理</legend>
-          <p id="memory-usage"></p>
-          <label for="memory-organize-mode">記憶が75%をこえたら</label>
-          <select id="memory-organize-mode"><option value="0">本体が自分で整理する（60%まで）</option><option value="1">整理するか確認する</option></select>
-          <ul id="memory-list" class="memory-list"></ul>
-          <div class="actions"><button class="secondary" id="memory-newer" type="button">新しい記憶へ</button><button class="secondary" id="memory-older" type="button">古い記憶へ</button></div>
-          <button class="secondary" id="memory-organize" type="button">今すぐ記憶を整理する</button>
-        </fieldset>
-        <p id="memory-state" class="hint" role="status">本体の接続待ち</p>
-        <p class="hint">記憶を削除しても、会話履歴とSDのログは残ります。</p>
-      </section>
-      <section class="remote-info" aria-labelledby="self-title">
-        <h2 id="self-title">StackChan のいまの状態</h2>
-        <p class="hint">相手の反応から、本体が自分で少しずつ変えている値です。</p>
-        <dl id="self-state" class="device-info"></dl>
       </section>
       <section class="remote-info" aria-labelledby="microphone-title">
         <h2 id="microphone-title">本体のマイク</h2>
         <p id="mic-live-level" class="hint" hidden></p>
         <p id="mic-last-call" hidden></p>
         <div id="mic-trial" hidden>
-          <p>「話してください」と出たら、いつもの距離と声で読み上げてください。</p>
+          <p id="trial-instruction">「話してください」と出たら、いつもの距離と声で読み上げてください。</p>
           <p><strong id="trial-phrase"></strong></p>
-          <p class="hint">指定文のテストでは、本体が拾った声を設定中の音声認識先へ送ります。音量だけならテスト音声を送信しません。</p>
+          <p id="trial-help" class="hint"></p>
           <div class="actions mic-actions">
-            <button type="button" id="trial-start" disabled>指定文で感度を調べる</button>
-            <button type="button" class="secondary" id="trial-level" disabled>音量だけ測る</button>
+            <button type="button" id="trial-level" disabled>音量だけ測る</button>
+            <button type="button" class="secondary" id="trial-start" disabled>指定文の音声を送って感度を調べる</button>
             <button type="button" class="secondary" id="trial-cancel" hidden>送信せず中止する</button>
           </div>
           <p id="trial-status" role="status"></p>
@@ -233,7 +197,7 @@
               <label for="mic-source">入力マイク</label>
               <select id="mic-source" aria-describedby="mic-source-help">
                 <option value="internal">内蔵マイク</option>
-                <option value="pdm_b">Unit Mini PDM（PORT.B）</option>
+                <option value="pdm_b">PDM (PORT.B)</option>
               </select>
               <p id="mic-source-help" class="hint">PDM入力は実験機能です。電源を切り、Unit Mini PDM（U089）をPORT.Bに接続します。起動後に入力を選んで保存し、「音量だけ測る」で確認してください。</p>
             </div>
@@ -248,7 +212,7 @@
             <select id="mic-silence"></select>
             <p class="hint">話の途中で切れたら長めに。</p>
             <label for="mic-wait">話し始めを待つ時間</label><select id="mic-wait"></select>
-            <label for="mic-maximum">1回の録音上限</label><select id="mic-maximum"></select>
+            <label for="mic-maximum">話し始めてからの録音上限</label><select id="mic-maximum"></select>
             <p class="hint">録音開始からの上限です。</p>
             <div class="actions mic-actions"><button id="mic-save" type="submit">マイク設定を保存する</button><button class="secondary" id="mic-defaults" type="button">標準値に戻す</button></div>
           </fieldset>
@@ -256,12 +220,62 @@
         </form>
         <p id="mic-state" class="hint" role="status">本体の接続待ち</p>
       </section>
+      <section class="remote-info" aria-labelledby="sleep-title">
+        <h2 id="sleep-title">眠り方・会話の保存</h2>
+        <form id="behavior-form"><fieldset id="behavior-fields" disabled>
+          <legend class="sr-only">本体の動作設定</legend>
+          <label for="history-mode">会話の保存</label><select id="history-mode"><option value="0">保存しない</option><option value="1">履歴のみ</option><option value="2">履歴と記憶</option></select>
+          <p class="hint">履歴は直近4往復。記憶は次の会話に使います。設定を変えても保存済みのデータは残ります。</p>
+          <label class="check-label"><input id="sleep-enabled" type="checkbox" checked>呼ばれないときは眠る</label>
+          <label for="sleep-after">眠るまでの時間</label><select id="sleep-after"><option value="30">30秒</option><option value="60">1分</option><option value="180" selected>3分</option><option value="300">5分</option><option value="600">10分</option></select>
+          <label for="sleep-dim">眠っているときの明るさ</label><select id="sleep-dim"><option value="5">5%</option><option value="10" selected>10%</option><option value="20">20%</option><option value="30">30%</option></select>
+          <p class="hint">画面のタップ・会話・首の操作で起きます。頭のタッチなどは「センサーの動作」で選びます。声で起こすには「呼びかけ」か「タップと声」を選びます。</p>
+          <label for="autonomy-mode">自律動作</label><select id="autonomy-mode"><option value="0">OFF</option><option value="1">表情のみ</option><option value="2">表情と首</option></select>
+          <label for="autonomy-interval">動く間隔</label><select id="autonomy-interval"><option value="15">15秒</option><option value="30">30秒</option><option value="60" selected>1分</option><option value="180">3分</option><option value="300">5分</option></select>
+          <p class="hint">自律動作を導入し、保存後に「自律動作を再開する」を押します。手動操作・スリープ・再起動で一時停止します。</p>
+          <button type="submit">動作設定を保存する</button>
+        </fieldset></form>
+        <div class="actions mic-actions"><button class="secondary" id="sleep-now" type="button" disabled>今すぐ眠る</button><button class="secondary" id="wake-now" type="button" disabled>起こす</button><button class="secondary" id="autonomy-resume" type="button" disabled>自律動作を再開する</button><button class="secondary" id="autonomy-pause" type="button" disabled>自律動作を一時停止する</button></div>
+        <p id="behavior-state" class="hint" role="status">本体の接続待ち</p>
+      </section>
+      <section class="remote-info" aria-labelledby="sensor-title">
+        <h2 id="sensor-title">センサーの動作</h2>
+        <p id="sensor-trigger-hint" class="hint" hidden>合図限定のため、頭をタッチ・なでる・長くさわる動作だけが「起きて聞く」で録音できます。ゆれ・手かざし・明暗では「起きる」だけです。</p>
+        <p class="hint">頭のタッチ、本体のゆれ、顔の前の手、部屋の明るさで本体がすることを選びます。</p>
+        <form id="sensor-form"><fieldset id="sensor-fields" disabled>
+          <legend class="sr-only">センサーで起きたことと動作</legend>
+          <div id="sensor-list"></div>
+          <p class="hint">「試す」は保存済みの動作を1回実行します。「録音を試す」は声を検出すると音声認識に送ります。</p>
+          <button id="sensor-save" type="submit">センサーの動作を保存する</button>
+        </fieldset></form>
+        <dl class="device-info" aria-label="センサーの値"><div><dt>頭のタッチ</dt><dd id="sensor-head">—</dd></div><div><dt>加速度</dt><dd id="sensor-accel">—</dd></div><div><dt>近接・明るさ</dt><dd id="sensor-light">—</dd></div><div><dt>最後に反応したこと</dt><dd id="sensor-last">—</dd></div></dl>
+        <p id="sensor-state" class="hint" role="status">本体の接続待ち</p>
+      </section>
+      <section class="remote-info" aria-labelledby="memory-title">
+        <h2 id="memory-title">覚えていること</h2>
+        <p class="hint">会話から覚えた記憶は、思い出すほど強くなり、思い出さないと少しずつ薄れます。うれしかったこと・驚いたこと・新しい話は強く残ります。「覚えて」と頼んだ内容は削除するまで残ります。</p>
+        <fieldset id="memory-fields" disabled><legend class="sr-only">記憶の確認と整理</legend>
+          <p id="memory-usage"></p>
+          <label for="memory-organize-mode">記憶が75%を超えたら60%まで整理</label>
+          <select id="memory-organize-mode"><option value="0">自動で整理</option><option value="1">整理前に確認</option></select>
+          <ul id="memory-list" class="memory-list"></ul>
+          <div class="actions"><button class="secondary" id="memory-newer" type="button">新しい記憶へ</button><button class="secondary" id="memory-older" type="button">古い記憶へ</button></div>
+          <button class="secondary" id="memory-organize" type="button">今すぐ記憶を整理する</button>
+        </fieldset>
+        <p id="memory-state" class="hint" role="status">本体の接続待ち</p>
+        <p class="hint">記憶を削除しても、会話履歴とSDのログは残ります。</p>
+      </section>
+      <section class="remote-info" aria-labelledby="self-title">
+        <h2 id="self-title">StackChan のいまの状態</h2>
+        <p class="hint">相手の反応から、本体が自分で少しずつ変えている値です。</p>
+        <dl id="self-state" class="device-info"></dl>
+      </section>
       <section class="remote-info" aria-labelledby="display-title">
         <h2 id="display-title">本体の吹き出し</h2>
         <form id="display-form"><fieldset id="display-fields" disabled>
           <legend class="sr-only">吹き出しと文字の設定</legend>
-          <label for="display-font">文字サイズ</label><select id="display-font"><option value="12">小（12px）</option><option value="16">中（16px）</option><option value="20">大（20px）</option><option value="24">特大（24px）</option></select>
-          <label for="display-width">吹き出しの幅</label><select id="display-width"><option value="160">小（160px）</option><option value="220">中（220px）</option><option value="280">大（280px）</option></select>
+          <label for="display-font">文字サイズ</label><select id="display-font"><option value="12">小 12px</option><option value="16">中 16px</option><option value="20">大 20px</option><option value="24">特大 24px</option></select>
+          <label for="display-width">吹き出しの幅</label><select id="display-width"><option value="160">小 160px</option><option value="220">中 220px</option><option value="280">大 280px</option></select>
           <label for="display-speed">文字が流れる速さ</label><select id="display-speed"><option value="20">ゆっくり</option><option value="38" selected>標準</option><option value="60">速い</option></select>
           <div class="actions mic-actions"><button id="display-save" type="submit">表示設定を保存する</button><button class="secondary" id="display-defaults" type="button">表示を標準値に戻す</button></div>
         </fieldset></form>
@@ -275,20 +289,28 @@
       <p id="info-state" class="hint" role="status">本体に接続すると確認できます。</p>
       <section id="budget-panel" class="remote-info" aria-labelledby="budget-title" hidden>
         <h2 id="budget-title">本体のクラウド利用枠</h2>
-        <dl class="device-info" id="budget-counts">
-          <div><dt>今月の概算料金と上限</dt><dd id="budget-usd"></dd></div>
+        <p id="budget-state" role="status"></p>
+        <dl class="device-info" id="budget-counts" hidden>
           <div><dt id="budget-week-label">Abacus 今週</dt><dd id="budget-week"></dd></div>
-          <div><dt>Abacus 今期</dt><dd id="budget-month"></dd></div>
+          <div><dt>Abacus 今回の請求期間</dt><dd id="budget-month"></dd></div>
           <div><dt>次の枠の開始（日本時間）</dt><dd id="budget-reset"></dd></div>
+          <div><dt>今月の概算利用額 / 本体の上限</dt><dd id="budget-usd"></dd></div>
+          <div hidden><dt>会話</dt><dd id="budget-chat"></dd></div>
+          <div hidden><dt>音声認識</dt><dd id="budget-stt"></dd></div>
         </dl>
         <p id="budget-note" class="hint"></p>
-        <p id="budget-state" role="status"></p>
       </section>
       <section class="remote-info" aria-labelledby="usage-title">
         <h2 id="usage-title">期間別の使用量</h2>
         <label for="usage-period">集計する期間（日本時間）</label><select id="usage-period"><option value="today">今日</option><option value="week">直近7日</option><option value="month" selected>今月</option><option value="30days">直近30日</option><option value="custom">日付を指定</option></select>
-        <form id="usage-form"><div id="usage-dates" hidden><label for="usage-from">開始日</label><input id="usage-from" type="date"><label for="usage-to">終了日</label><input id="usage-to" type="date"><button class="secondary" type="submit">この期間で表示する</button></div></form>
-        <dl class="device-info"><div><dt>入力トークン</dt><dd id="usage-input">—</dd></div><div><dt>入力のうちキャッシュ</dt><dd id="usage-cached">—</dd></div><div><dt>出力トークン</dt><dd id="usage-output">—</dd></div><div><dt>音声認識の時間</dt><dd id="usage-stt">—</dd></div><div><dt>AIの呼び出し回数</dt><dd id="usage-calls">—</dd></div></dl>
+        <form id="usage-form"><div id="usage-dates" hidden><label for="usage-from">開始日</label><input id="usage-from" type="date" required><label for="usage-to">終了日</label><input id="usage-to" type="date" required><button class="secondary" type="submit">この期間で表示する</button></div></form>
+        <dl class="device-info" id="usage-counts" hidden>
+          <div><dt>音声認識の時間</dt><dd id="usage-stt">—</dd></div>
+          <div><dt>AIの呼び出し回数</dt><dd id="usage-calls">—</dd></div>
+          <div><dt>入力トークン</dt><dd id="usage-input">—</dd></div>
+          <div><dt>入力のうちキャッシュ</dt><dd id="usage-cached">—</dd></div>
+          <div><dt>出力トークン</dt><dd id="usage-output">—</dd></div>
+        </dl>
         <p id="usage-state" class="hint" role="status"></p>
         <p class="hint">本体が記録したクラウドAPIの使用量です。日別記録は直近32日分。更新前の月次合計は日別記録に含みません。</p>
       </section>
@@ -304,7 +326,7 @@
           <div><dt>応答成功</dt><dd id="listening-replied">—</dd></div>
           <div><dt>応答失敗</dt><dd id="listening-reply_error">—</dd></div>
         </dl>
-        <p class="hint">呼びかけとタップ後の音声を、最後の結果ごとに数えます。雑音や呼び名なしの回数だけでは誤反応かどうかは分かりません。</p>
+        <p class="hint">雑音と短い音は本体で判定して送信を止めます。ほかの項目は処理の結果です。エラーには通信前の失敗も含まれるため、外部に届いた回数はわかりません。</p>
       </section>
     </section>
     <section data-pane="launcher" hidden aria-labelledby="launcher-title">

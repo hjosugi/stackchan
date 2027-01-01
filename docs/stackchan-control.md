@@ -27,8 +27,8 @@ The video panel shows 顔を見る (the device screen) or カメラを見る (th
 | --- | --- |
 | 会話 | Text and voice conversation, device timer and reminders |
 | 操作 | Neck joystick and angles |
-| 設定 | Connection, name, people, sleep and modes, sensor actions, memory, microphone, speech bubble |
-| 情報 | Battery, SD card, firmware version, usage and microphone outcomes by period |
+| 設定 | Connection, name, people, voice triggers, microphone, sleep, history, sensors, memory, speech bubble |
+| 情報・利用枠 | Battery, SD card, firmware version, device budget, usage and microphone outcomes by period |
 | ランチャー | Plugins, firmware build and USB write, PC app and docs |
 
 ## Connect
@@ -43,7 +43,7 @@ The old connection stops before the new one is tried. Only a working setting is 
 
 Type up to 80 characters and press 送信する. The reply appears on the device and here. Usage, battery, SD, version and plugin questions are answered from device data without the LLM. 会話を新しくする clears the recent context; memories and the SD log stay. Sending waits while the device menu is open.
 
-- 音声で入力 uses the browser's Web Speech API. It needs `localhost` or HTTPS. Over plain HTTP, use the phone keyboard's dictation.
+- この端末で音声入力 uses the browser's Web Speech API. The browser may send audio to its own speech service independently of the robot’s microphone settings. It needs `localhost` or HTTPS. Over plain HTTP, use the phone keyboard's dictation.
 - 返事をこの端末で読み上げる reads replies aloud in the browser, not on the device.
 - A message starting with 「パソコン、」 goes to the official Codex CLI on the PC, signed in with ChatGPT (`codex login status`). Codex sees the request, the battery level and the PC's date. It can ask the device to sleep or wake, nothing else. Other chat uses the configured LLM.
 
@@ -59,7 +59,7 @@ On AKFW 0.7.11 or later, open 会話 → 本体のタイマー, enter a duration
 | 「タイマーをもう5分」「タイマーを止めて」 | Snooze a finished reminder for five minutes or stop |
 | 「今のまとめ」 or 「朝のまとめ」 | Read the clock, available battery estimate and current timer together |
 
-Use the usual name prefix when calling the robot. Voice input uses the configured transcription service. Recognized timer commands run locally without calling the conversation model.
+In trigger mode say 「ハイ、スタックチャン」, wait for 「どうぞ…」, then say 「3分タイマー」. In normal hands-free mode use the usual name prefix. Voice input uses the configured transcription service. Recognized timer commands run locally without calling the conversation model.
 
 The conversation panel shows the current listening, recording, recognition or reply stage. After three seconds of recognition or reply preparation, it also shows the approximate time since the panel first saw that stage. When you see 録音済み, the recording is complete and you can wait for recognition without repeating yourself.
 
@@ -72,18 +72,19 @@ With lights available, six teal segments on each side count down, turn amber on 
 | 管理画面の表示 | Text size of this browser |
 | 本体の呼び名 | The device's name, used when calling it |
 | 話し相手の登録 | People recognized by the camera (below) |
-| 眠り方・会話のモード | Voice input, follow-up, history, sleep, autonomy |
+| 音声の送り方 | Voice input, transmission mode, lights and follow-up |
+| 本体のマイク | Gain, sensitivity, recording times |
+| 眠り方・会話の保存 | History, sleep and autonomy |
 | センサーの動作 | What each sensor event does (below) |
 | 覚えていること | Memories: browse, delete, organize |
 | StackChan のいまの状態 | Mood, energy, curiosity and learning weights the device updates itself |
-| 本体のマイク | Gain, sensitivity, recording times |
 | 本体の吹き出し | Font size, bubble width, scroll speed |
 
 ### Sleep and modes
 
 | Setting | Choices (default) |
 | --- | --- |
-| 本体の音声入力 | OFF, 画面のタップで聞く, 呼びかけで聞く, 画面のタップと呼びかけで聞く (OFF) |
+| 本体の音声入力 | OFF, 画面タップ, 呼びかけ, タップと声 (OFF) |
 | 合図の後だけ音声を送る | Send only after a trigger (off) |
 | 音声の状態をランプで知らせる | Indicate voice activity with the side lights (on) |
 | 呼ばれた後の会話 | 毎回名前で呼ぶ, 応答継続, 絶対応答継続 (応答継続) |
@@ -102,7 +103,7 @@ With lights available, six teal segments on each side count down, turn amber on 
 
 #### When to send speech and how to read the lights
 
-On AKFW 0.7.12 and later, choose a mode and press 動作設定を保存する.
+On AKFW 0.7.12 and later, choose a mode under 設定 → 音声の送り方 and press 音声設定を保存する. Check the device status beside the setting. Saving sleep or sensor settings leaves any voice changes in draft. If the connection drops during a save, the page checks the device again after reconnecting. It keeps unsaved choices for you to retry and never resends the change automatically.
 
 - Leave 合図の後だけ音声を送る off for one continuous phrase such as 「スタックちゃん、おはよう」. The device sends detected speech for transcription to check the name.
 - Turn it on to keep standby audio on the device. Say 「ハイ、スタックチャン」, wait for 「どうぞ…」 and speak once. Configured screen or head touches can also start a recording, even when the wake model is unavailable.
@@ -125,19 +126,19 @@ With 履歴と記憶, the device keeps up to 8192 memories in its `memory` parti
 
 | Above 75% | Result |
 | --- | --- |
-| 本体が自分で整理する（60%まで） (default) | Removes the least valuable memories down to 60% |
-| 整理するか確認する | Notifies on the device and here; 今すぐ記憶を整理する reduces to 60%. When full, no new memories are added |
+| 自動で整理 (default) | Removes the least valuable memories down to 60% |
+| 整理前に確認 | Notifies on the device and here; 今すぐ記憶を整理する reduces to 60%. When full, no new memories are added |
 
 The list shows 20 memories at a time. 削除を選ぶ, then この記憶を削除する deletes one. The device's 記憶 tab offers the same.
 
 ### Microphone
 
-On 0.7.10 or later, enable voice input and save the behavior settings. Tests under 本体のマイク use the device microphone, which defaults to the built-in pair. No browser microphone permission is required.
+On 0.7.10 or later, enable voice input and press 音声設定を保存する. Tests under 本体のマイク use the device microphone, which defaults to the built-in pair. No browser microphone permission is required.
 
 #### Use a Unit Mini PDM (experimental, AKFW 0.7.16 or later)
 
 1. Turn off the device. Plug a [Unit Mini PDM (U089)](https://docs.m5stack.com/en/unit/Unit_Mini_PDM) into [StackChan K151 PORT.B](https://docs.m5stack.com/en/StackChan) with its Grove cable. Yellow carries data (G9) and white carries the clock (G8). This setting targets the U089.
-2. Power up and select 設定 → 本体のマイク → 入力マイク → Unit Mini PDM（PORT.B）. Press マイク設定を保存する. Alternatively, long-press the device screen and choose マイク → 入力 → PDM (PORT.B) を使う → とじる.
+2. Power up and select 設定 → 本体のマイク → 入力マイク → PDM (PORT.B). Press マイク設定を保存する. Alternatively, long-press the device screen and choose マイク → 入力 → PDM (PORT.B) を使う → とじる.
 3. Press 音量だけ測る and speak from your usual distance when the face says 話してね. Look for a peak above the room level. This test keeps audio on the device. The selected input is a setting. The device cannot automatically detect a connected microphone.
 
 Calls, taps and microphone tests use the same input and share gain, sensitivity and timing settings. Select 内蔵マイク and save to switch back before unplugging the unit or if it produces no signal.
@@ -152,7 +153,7 @@ If background noise keeps triggering the device, lower 声の検出感度 by one
 
 The latest detection result stays visible for up to five minutes. It distinguishes a sound too short to send, a recognition error, an empty transcript and a missing name. The panel shows no recording or transcript. These readings pause during a microphone test and in wake-only mode.
 
-1. Press 指定文で感度を調べる and stay quiet while the device measures room noise.
+1. Press 指定文の音声を送って感度を調べる and stay quiet while the device measures room noise.
 2. When 今、話してください appears, read the displayed name and greeting (by default, 「スタックちゃん、おはよう」) at your usual distance. Recording lasts five seconds. You can cancel before transmission.
 3. The device compares all five detection levels on the same recording. It selects the least sensitive level that captures enough speech above the room noise and sends that segment to the configured speech recognition service. Only a matching transcript produces a recommendation. The test does not enter conversation history or memory. Cloud usage still counts.
 4. Select the suggested level and press マイク設定を保存する to apply it. You can retry without changing any settings.
@@ -197,9 +198,11 @@ Drag the joystick on 操作, hold a direction button, or use the arrow keys. Rel
 
 ## Info and usage
 
-情報 shows battery (estimated from the INA226 voltage), charge state, SD capacity and the firmware version. Usage covers input, cached input and output tokens, speech-recognition seconds and AI calls, by today, 7 days, this month, 30 days or a date range (Japan time). The device keeps 32 days of daily records.
+情報・利用枠 shows battery (estimated from the INA226 voltage), charge state, SD capacity and the firmware version. Usage covers input, cached input and output tokens, speech-recognition seconds and AI calls, by today, 7 days, this month, 30 days or a date range (Japan time). The device keeps 32 days of daily records.
 
-AKFW 0.7.18 and later show current weekly and billing-cycle Abacus usage, the next reset in Japan time, the calendar-month cost estimate and any reason for pausing cloud requests. These totals include reservations and stay current when you change the historical date range.
+With Abacus on AKFW 0.7.18 or later, the conversation page shows how many credits this device has left. 情報・利用枠 shows the weekly and billing-cycle balances and usage, next reset in Japan time, estimated calendar-month cost, chat and transcription models, and any reason for pausing cloud requests. Usage includes reservations and excludes activity on the web and other devices. The page reads the device's counters without calling Abacus. While the initial balance is pending, a balance check has failed, or the device reports a budget stop, you can still test local input with 音量だけ測る. The phrase test that sends audio is disabled during this time.
+
+For a custom date range, select 日付を指定, enter both dates, then press この期間で表示する. The date range applies to usage and microphone outcomes. The budget always reflects the current period and is hidden while disconnected.
 
 ### Device microphone outcomes
 

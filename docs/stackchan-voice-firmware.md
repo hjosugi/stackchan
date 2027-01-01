@@ -187,7 +187,7 @@ Cloud HTTPS checks certificates against the CA bundle, so the clock must sync ov
 For Abacus, set `ABACUS_MONTHLY_CREDITS` to the plan allowance and `ABACUS_RENEWAL_JST` to the renewal day and time. For example, `01T12:00` means noon on the first of each month in Japan. A plan with 20,000 credits gives this device 80%, or 16,000 credits, split into four windows of 4,000. The first three last seven days each. The fourth runs until renewal. Unused credits do not carry forward.
 
 - The device reserves 40 credits before sending and settles against `usage.credits_used` in the response. If fewer than 40 remain, it stops sending. Interrupted requests and missing amounts retain their reservation across reboots.
-- See 情報 or run `task stackchan:status`. Asking by voice still consumes transcription credits.
+- See 情報・利用枠 or run `task stackchan:status`. Asking by voice still consumes transcription credits.
 - The guard covers Abacus chat, transcription and explicit speech requests from this board. Other devices and web activity are outside its ledger. The final cost is available only after the reply. A request costing more than its reservation could cross the local limit. Dollar totals are estimates.
 - The [Abacus billing FAQ](https://abacus.ai/help/chatllm-ai-super-assistant/faqs/billing) excludes the RouteLLM API from unlimited use of individual ChatLLM models. The firmware cannot disable purchases or overage billing on the account. Check your plan terms and usage log.
 

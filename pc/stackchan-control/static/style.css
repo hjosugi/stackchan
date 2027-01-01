@@ -130,6 +130,7 @@ input[type=checkbox], select {
   color-scheme: dark;
   accent-color: var(--accent);
 }
+select { padding-inline: var(--space-1); }
 input[type=checkbox]:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 
@@ -143,7 +144,8 @@ section[data-pane], aside > section, .package { margin-bottom: 0; }
 .video-frame { position: relative; width: 100%; aspect-ratio: 4 / 3; margin-top: var(--space-2); overflow: hidden; background: #000; }
 .video-frame img, #video-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; }
 .video-frame img { object-fit: contain; }
-#video-placeholder { display: grid; align-content: center; padding: var(--space-2); color: var(--muted); text-align: center; overflow: auto; overflow-wrap: anywhere; }
+#video-placeholder { display: grid; align-content: safe center; padding: var(--space-1); color: var(--muted); text-align: center; overflow: auto; overflow-wrap: anywhere; }
+#video-error { margin-top: 0; }
 #video-error:empty { display: none; }
 .monitor-footer { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
 .monitor-footer button { width: auto; }
@@ -232,11 +234,20 @@ aside > section:first-child { border: 0; padding-top: 0; margin: 0; }
 }
 #sensor-list > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); padding-block: var(--space-1); border-bottom: 1px solid var(--line); }
 #sensor-list label { margin: 0; }
-#sensor-list button { width: auto; }
+#sensor-list button { width: auto; max-width: 9rem; }
+#sensor-list [role=status] { grid-column: 1 / -1; }
+#voice-save, #behavior-form button, #voice-state { margin-top: var(--space-2); }
+#voice-state.error, #voice-draft.error, #budget-state.error, #chat-budget.error { color: var(--danger); }
+#budget-state { margin-block: var(--space-2); }
+#chat-budget { font-variant-numeric: tabular-nums; }
 #sensor-save { margin-top: var(--space-2); }
 @container (max-width: 24rem) {
   #sensor-list > div { grid-template-columns: minmax(0, 1fr) auto; }
   #sensor-list label { grid-column: 1 / -1; }
+}
+@container (max-width: 19rem) {
+  #sensor-list > div { grid-template-columns: minmax(0, 1fr); }
+  #sensor-list button { width: 100%; max-width: none; }
 }
 .device-info { margin: var(--space-2) 0 0; }
 .device-info > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); padding-block: var(--space-1); border-bottom: 1px solid var(--line); }

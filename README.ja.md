@@ -2,11 +2,14 @@
 
 [English](README.md)
 
-AKFW は M5Stack StackChan K151（CoreS3）用のファームウェアです。このリポジトリには、ファームウェア、本体を操作する PC の管理画面、安全に書き込むためのスクリプトがあります。M5Stack 全般の開発環境と Cardputer は [hjosugi/m5stack](https://github.com/hjosugi/m5stack) にあります。
+M5Stack StackChan K151（CoreS3）を机に置いて使うとき、周囲の話し声を毎回文字起こしすると、話しかけていない間も API の利用枠が減ります。
+AKFW ではマイクをオンにしたまま、本体が合図を検出した後やタップした後だけ、用件を音声認識に送れます。PC の管理画面で送信条件と、この本体の Abacus 利用枠を確認できます。
 
 AKFW 0.8.0 は顔を表示し、吹き出しで答えます。PC やスマートフォンからの文字、画面のタップ、頭のタッチ、名前での呼びかけで話せます。返事は DeepSeek、OpenAI (GPT)、OpenCode Go、Abacus RouteLLM、または LAN 上の LLM から受け取ります。頭のタッチ・なでる・長くさわる、ゆらす、顔の前に手をかざす、部屋が暗くなる・明るくなる、のそれぞれに動作を選べます。音声入力、名前での呼びかけ、記憶、カメラの顔照合、自律動作はプラグインで追加します。
 
 ## 構成
+
+M5Stack 全般の開発環境と Cardputer は [hjosugi/m5stack](https://github.com/hjosugi/m5stack) にあります。
 
 | 場所 | 内容 |
 | --- | --- |

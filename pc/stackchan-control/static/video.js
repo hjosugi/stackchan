@@ -41,8 +41,15 @@
       $('video-state').textContent = '受信中'; $('video-error').textContent = '';
     } catch (error) {
       if (version === videoVersion && !videoPaused) {
-        clearVideo('映像を受信できません'); $('video-state').textContent = '未受信';
-        $('video-error').textContent = `${error.name === 'AbortError' ? '映像の応答がありません。' : error.message} 映像には本体のWi-Fi接続が必要です。`;
+        const detail = error.name === 'AbortError' || error instanceof TypeError ? '映像に接続できません' : error.message;
+        const text = detail.includes('本体')
+          ? detail.replace(/^映像(?:を取得|に接続)できません。/, '').replace(/してください。$/, '。')
+          : detail.replace(/。$/, '') + '。本体のWi-Fiを確認。';
+        if ($('video-error').textContent !== text) {
+          clearVideo('');
+          $('video-state').textContent = '未受信';
+          $('video-error').textContent = text;
+        }
       }
     } finally { videoRequest = null; setTimeout(refreshVideo, 500); }
   }

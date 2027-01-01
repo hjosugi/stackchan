@@ -17,8 +17,11 @@
     $('write-help').textContent = localOperator ? '「USBで本体に書き込む」で選択を反映します。' : '書き込みはUSBをつないだ管理用PCで行います。';
     let summary = '本体の反映状況は未確認です。';
     if (Array.isArray(state.installed)) {
-      const differs = pluginCatalog.some(item => pluginSelected.has(item.id) !== state.installed.includes(item.id));
-      if (differs) summary = '本体に反映されていない機能の変更があります。';
+      const changes = pluginCatalog.filter(item => pluginSelected.has(item.id) !== state.installed.includes(item.id));
+      const added = changes.filter(item => pluginSelected.has(item.id)).map(item => item.name);
+      const removed = changes.filter(item => !pluginSelected.has(item.id)).map(item => item.name);
+      if (changes.length) summary = (added.length ? '書き込みで追加する機能　' + added.join('、') + '。' : '') +
+        (removed.length ? '書き込みで削除する機能　' + removed.join('、') + '。' : '');
       else if (firmware?.program_matches === false) summary = '機能は本体と一致。プログラムの変更は未反映です。';
       else if (firmware?.program_matches === true) summary = '選んだ機能とプログラムは本体に反映済みです。';
       else summary = '機能は本体と一致。プログラムの反映状況は未確認です。';

@@ -20,7 +20,8 @@ let chain = Promise.resolve(), lastMove = 0, switchError = '';
 let pose = {yaw: 0, pitch: 0}, direction = {yaw: 0, pitch: 0};
 const keys = new Set();
 let chatting = false, listening = false, recognition = null;
-let voiceWait = null;
+let voiceWait = null, voiceGuide = '', voiceBudget = 'ready';
+let liveVoice = null, voiceMode = null, recordingSensors = [];
 let devicePlugins = 0, deviceMenuOpen = false, historyLoaded = false, historyLoading = false;
 const hasPlugin = bit => !!(devicePlugins & (1 << bit));
 
@@ -36,6 +37,7 @@ async function api(path, data) {
     return result;
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('PCからの応答がありません。接続を確認してください。');
+    if (error instanceof TypeError) throw new Error('管理用PCと通信できません。接続を確認してください。');
     throw error;
   } finally { clearTimeout(timer); }
 }
@@ -55,21 +57,24 @@ function markOffline(error) {
 // 首の動作を導入していない構成では、サーボの準備を待たない
 function servoOk(status) { return !hasPlugin(plugin.motion) || status.servo_ready; }
 function clearVoiceActivity() {
-  voiceWait = null;
-  $('voice-activity').hidden = true;
+  voiceWait = null; voiceGuide = ''; liveVoice = null;
+  for (const id of ['voice-activity', 'voice-guide', 'agent-guide', 'name-hint']) $(id).hidden = true;
 }
 panels.offline.push(clearVoiceActivity);
 panels.switching.push(clearVoiceActivity);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearVoiceActivity(); });
 
-// loop_age_ms は録音開始前から数えることがある。各段階を初めて見た時点との差だけを表示する。
+// 旧版は loop_age_ms が処理中に増える。Rust 版は毎フレーム更新されるので画面での経過も測る。
 function voiceActivity(status) {
-  const {loop_stage: stage, loop_age_ms: age} = status;
+  const stage = status.loop_stage === 'chat' ? 'reply' : status.loop_stage;
+  const age = status.loop_age_ms;
   const waiting = !status.menu_open && (stage === 'transcribe' || stage === 'reply');
-  if (waiting && Number.isFinite(age)) {
-    if (voiceWait?.stage !== stage || age < voiceWait.last) voiceWait = {stage, first: age};
+  if (waiting) {
+    const now = performance.now();
+    if (voiceWait?.stage !== stage || (voiceWait.last >= 1000 && age < voiceWait.last))
+      voiceWait = {stage, first: age, started: now};
     voiceWait.last = age;
-    const seconds = Math.floor((age - voiceWait.first) / 1000);
+    const seconds = Math.floor(Math.max(now - voiceWait.started, age - voiceWait.first || 0) / 1000);
     if (seconds >= 3) return stage === 'transcribe' ?
       `録音済み・音声認識を約${seconds}秒待っています` : `返事を準備中（約${seconds}秒）`;
   } else voiceWait = null;
@@ -77,16 +82,74 @@ function voiceActivity(status) {
   if (stage === 'mic_record') return 'マイクテストの録音中';
   if (stage === 'mic_transcribe') return '指定文を音声認識中';
   if (status.loop_stage === 'mic_test') return 'マイクをテスト中';
-  if (status.loop_stage === 'record') return 'マイクで録音中';
-  if (status.loop_stage === 'reply') return '返事を準備中';
+  if (stage === 'record' || stage === 'recording') return 'マイクで録音中';
+  if (stage === 'reply' || stage === 'agent' || stage === 'working' || stage === 'queued') return '返事を準備中';
   if (status.loop_stage === 'transcribe') return '音声認識中';
-  if (!status.hands_free) return '';
+  if (!status.hands_free) return status.hands_free === false && hasPlugin(plugin.liveVoice) ? '呼びかけ待ちはオフ' : '';
   if (status.wake_word === 'unavailable') return 'マイクの起動を再試行中';
+  if (status.wake_word === 'no_trigger') return '合図を検出できません';
+  if (status.microphone_running === false) return '呼びかけ待ちを休止中';
   if (status.wake_word === 'trigger') return '「ハイ、スタックチャン」の合図待ち';
-  if (status.wake_word === 'no_trigger') return '合図を検出できません。待機中の音声は送りません。';
   if (status.microphone_running && status.wake_word === 'device') return '呼びかけ待ち';
   if (status.microphone_running && status.wake_word === 'transcription') return '呼び名を音声認識で確認中';
   return '呼びかけ待ちを休止中';
+}
+// 保存前の状態応答は破棄する。次の状態応答までは本体が返した設定だけを案内する。
+function voicePolicyChanged(description) {
+  commandSerial++;
+  clearVoiceActivity();
+  voiceGuide = description;
+  renderVoiceGuide();
+}
+function updateVoiceBudget(state) {
+  if (voiceBudget === state) return;
+  voiceBudget = state;
+  callHooks(panels.controls);
+  renderVoiceGuide();
+}
+function renderVoiceGuide() {
+  const guide = $('voice-guide');
+  guide.hidden = !voiceGuide || voiceBudget !== 'ready';
+  if (guide.textContent !== voiceGuide) guide.textContent = voiceGuide;
+}
+// status knows whether wake listening is running. Only behavior_settings has the tap bit.
+function syncVoiceMode(mode, sensors = []) {
+  voiceMode = mode; recordingSensors = sensors;
+  if (liveVoice) showVoiceGuide(liveVoice);
+}
+function triggerPrompt(mode, wake) {
+  if (wake === 'unavailable') return 'マイクの起動を再試行中です。文字でも質問できます。';
+  if (wake === 'no_trigger') return (mode === 3 ? '合図の代わりに本体の画面をタップしてください。'
+    : mode === 2 ? '画面タップの録音はオフです。' : 'タップを設定していればタップで話せます。') + '文字でも質問できます。';
+  const start = mode === 3 ? '本体の画面をタップするか、「ハイ、スタックチャン」と呼んでください。'
+    : '「ハイ、スタックチャン」と呼んでください。';
+  return start + '「どうぞ…」が出てから用件を1回話します。';
+}
+function showVoiceGuide(status) {
+  liveVoice = status;
+  const calls = status.hands_free && hasPlugin(plugin.microphone);
+  const strict = ['trigger', 'no_trigger'].includes(status.wake_word);
+  const ambient = ['device', 'transcription'].includes(status.wake_word);
+  voiceGuide = '';
+  if (calls && strict) {
+    const prompt = triggerPrompt(voiceMode, status.wake_word);
+    voiceGuide = status.wake_word === 'trigger'
+      ? prompt + '待機中の音声は送りません。録音した用件を音声認識に送る設定です。'
+      : '待機中の音声は送りません。' + prompt;
+  } else if (calls && ambient) {
+    voiceGuide = '呼び名を調べるため、待機中も検出した話し声を音声認識に送る設定です。' +
+      (voiceMode === 3 ? '本体の画面をタップしても録音できます。' : '');
+  } else if (status.hands_free === false && hasPlugin(plugin.microphone)) {
+    if (voiceMode === 0) voiceGuide = '本体の音声入力はオフです。';
+    if (voiceMode === 1) voiceGuide = '本体の画面をタップし、「どうぞ…」が出てから話します。録音した用件を音声認識に送る設定です。';
+  }
+  if (voiceGuide && voiceMode && recordingSensors.length)
+    voiceGuide += 'センサーで録音を始める設定　' + recordingSensors.join('、') + '。';
+  renderVoiceGuide();
+  $('name-hint').hidden = !calls || (!strict && !ambient);
+  $('name-hint').textContent = strict ? '呼び名を変えても、合図は「ハイ、スタックチャン」のままです。'
+    : '保存した名前に続けて用件を話します。名前を省ける時間は「呼ばれた後の会話」で選びます。';
+  $('agent-guide').hidden = !status.voice_agent;
 }
 function showStatus(status) {
   if (status.transport) selected = status.transport;
@@ -95,7 +158,8 @@ function showStatus(status) {
   deviceMenuOpen = !!status.menu_open;
   const activity = voiceActivity(status);
   $('voice-activity').hidden = !activity;
-  $('voice-activity').textContent = activity;
+  if ($('voice-activity').textContent !== activity) $('voice-activity').textContent = activity;
+  showVoiceGuide(status);
   if (hasPlugin(plugin.microphone)) initializeVoice(); else stopReading();
   if (!connected && switchError) {
     // 切り替えに失敗した後の再接続。理由を消さず、今つながっている通信方法を選び直す。
@@ -273,9 +337,12 @@ function updateChatControls() {
   callHooks(panels.controls);
   $('chat-send').disabled = !connected || deviceMenuOpen || switching || chatting || listening;
   $('new-chat').disabled = $('chat-send').disabled;
-  $('voice-input').disabled = !hasPlugin(plugin.microphone) || !recognition || chatting || switching;
+  $('voice-input').disabled = !listening && (!connected || !hasPlugin(plugin.microphone) || !recognition || chatting || switching);
   $('read-answer').disabled = !hasPlugin(plugin.microphone) || !window.speechSynthesis;
-  if (!hasPlugin(plugin.microphone)) $('voice-help').textContent = '音声機能は未導入です。テキストで会話できます。追加するときはランチャーで音声プラグインを選んでください。';
+  $('voice-help').textContent = !connected ? '本体に接続すると音声入力の対応状況がわかります。'
+    : !hasPlugin(plugin.microphone) ? '音声機能は未導入です。テキストで会話できます。追加するときはランチャーで音声プラグインを選んでください。'
+    : recognition ? 'この端末のマイクを使います。文字起こしのためにブラウザーが外部へ音声を送る場合があります。'
+    : 'スマホのキーボードのマイクでも音声入力できます。画面のマイクボタンにはHTTPSと音声認識対応ブラウザーが必要です。';
   document.querySelector('[data-video=camera]').disabled = !hasPlugin(plugin.camera);
   $('chat-input').disabled = chatting;
   // Preserve the transport while a reply is pending.
@@ -292,6 +359,7 @@ function addMessage(speaker, text) {
   entry.append(label, body);
   if (speaker === 'Stackchan' && hasPlugin(plugin.microphone) && window.speechSynthesis) {
     const button = document.createElement('button'); button.className = 'secondary'; button.type = 'button'; button.textContent = 'この返事を読み上げる';
+    button.setAttribute('aria-label', 'この返事を読み上げる「' + [...text].slice(0, 24).join('') + '」');
     button.addEventListener('click', () => readAnswer(text, true)); entry.append(button);
   }
   $('conversation').append(entry);
@@ -341,7 +409,7 @@ $('chat-form').addEventListener('submit', async (event) => {
       if (Date.now() > deadline) throw new Error('返事を待つ時間を超えました。本体の設定メニューを閉じ、Wi-Fiと会話設定を確認してください。');
     }
   } catch (error) { state = error.message; failed = true; }
-  finally { chatting = false; updateChatControls(); chatState(state, failed); }
+  finally { chatting = false; updateChatControls(); chatState(state, failed); panels.shown.conversation?.(); }
 });
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 $('new-chat').addEventListener('click', async () => {
@@ -373,11 +441,8 @@ function initializeVoice() {
     };
     recognition.onend = () => {
       const text = $('chat-state').textContent, error = $('chat-state').classList.contains('error');
-      listening = false; updateChatControls(); $('voice-input').textContent = '音声で入力'; chatState(text, error);
+      listening = false; updateChatControls(); $('voice-input').textContent = 'この端末で音声入力'; chatState(text, error);
     };
-    $('voice-help').textContent = 'マイクを許可して話してください。音声認識はブラウザーの機能を使用します。';
-  } else {
-    $('voice-help').textContent = 'スマホのキーボードのマイクでも音声入力できます。画面のマイクボタンにはHTTPSと音声認識対応ブラウザーが必要です。';
   }
 }
 $('voice-input').addEventListener('click', () => {

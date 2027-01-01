@@ -5,7 +5,8 @@
 (() => {
   // 状態の案内。error のときは赤くする。
   function setState(id, text, error = false) {
-    $(id).textContent = text; $(id).classList.toggle('error', error);
+    if ($(id).textContent !== text) $(id).textContent = text;
+    $(id).classList.toggle('error', error);
   }
   // 本体の save_state (saved・pending・error) を、各設定の案内にする。
   function saveStateText(state, texts) { return texts[state] || texts.saved; }
@@ -36,21 +37,27 @@
     const detail = info.result === 'short' ? `検出した音の合計 ${info.voiced_ms}ミリ秒`
       : `音声認識 ${(info.stt_ms / 1000).toFixed(1)}秒`;
     const timing = info.result === 'noise' ? '' : `（${detail}）`;
-    last.textContent = `${info.age_s}秒前${timing} ${callResults[info.result]}`;
+    const age = info.age_s < 60 ? `${info.age_s}秒前` : `${Math.floor(info.age_s / 60)}分前`;
+    last.textContent = `${age}${timing} ${callResults[info.result]}`;
   }
   const trialMessages = {
     queued: '本体が空くのを待っています。', preparing: '周囲の音を測っています。少し静かにしてください。',
     recording: '今、話してください。録音は5秒間です。', recognizing: '声を検出しました。指定文と照合しています…',
     stopping: '中止しています…', cancelled: '中止しました。テスト音声は送信していません。',
-    measured: '計測が終わりました。音量と検出できた感度を確認してください。',
+    measured: '音量を測りました。テスト音声は送っていません。',
     quiet: '続けて聞こえる声がありませんでした。少し近づいて試してください。',
     noisy: '周囲の音が大きく、声を区別できません。静かな場所で試してください。',
     clipped: '音が割れています。録音音量を下げて保存し、もう一度試してください。',
     mismatch: '指定文と一致しませんでした。呼び名から続けて話してください。',
     empty: '音は拾いましたが、言葉を聞き取れませんでした。もう一度試してください。',
     stt_error: '音声認識に失敗しました。接続と音声認識先を確認してください。',
-    mic_error: '内蔵マイクを使えませんでした。少し待って試してください。',
+    mic_error: '本体のマイクを使えませんでした。少し待って試してください。',
     unavailable: '録音を開始できませんでした。本体の会話や設定が終わってから試してください。',
+  };
+  const budgetNotice = {
+    checking: '本体の利用枠を確認中です。',
+    blocked: '本体の予算によりクラウドへの送信を停止中です。',
+    unavailable: '本体の利用枠を確認できません。「情報・利用枠」で再確認してください。',
   };
   function updateTrial() {
     $('mic-trial').hidden = !micLoaded || !trial || !connected || !hasPlugin(plugin.microphone);
@@ -58,11 +65,22 @@
     const active = trialActive();
     const blocked = deviceMenuOpen ? '本体の設定メニューを閉じてください。'
       : !behaviorLoaded ? '音声入力の設定を確認中です。'
-      : !behaviorValue.voice_mode ? '音声入力をオンにして動作設定を保存してください。'
+      : !behaviorValue.voice_mode ? '「音声の送り方」で本体の音声入力をオンにして音声設定を保存してください。'
       : micEditing ? '未保存のマイク設定を保存するか、本体から読み直してください。' : '';
+    $('trial-help').hidden = active;
+    const levelOnly = voiceBudget !== 'ready';
+    setState('trial-help', levelOnly
+      ? budgetNotice[voiceBudget] + '指定文のテストは使えません。「音量だけ測る」は送信せずに使えます。'
+      : '指定文のテストでは、本体が拾った声を設定中の音声認識先へ送ります。音量だけならテスト音声を送信しません。',
+      levelOnly && voiceBudget !== 'checking');
+    $('trial-instruction').textContent = !active && levelOnly ? '音量だけを測るときは、普段の距離で話してください。'
+      : !active ? '「話してください」と出たら、いつもの距離と声で読み上げてください。'
+      : trial.level_only ? '音量だけを測っています。音声は送信しません。'
+      : '指定文のテスト中です。検出した声を音声認識に送ります。';
+    $('trial-phrase').hidden = active ? trial.level_only : levelOnly;
     $('trial-phrase').textContent = `「${trial.name}、おはよう」`;
     for (const id of ['trial-start', 'trial-level']) {
-      $(id).disabled = !!blocked || switching || micSaving || trialSending || active;
+      $(id).disabled = !!blocked || switching || micSaving || trialSending || active || (id === 'trial-start' && levelOnly);
       $(id).hidden = active;
     }
     $('trial-cancel').hidden = !['queued', 'preparing', 'recording'].includes(trial.state);
@@ -109,6 +127,7 @@
   });
   function updateMicControls() {
     updateTrial();
+    $('mic-source-help').hidden = $('mic-source').value !== 'pdm_b';
     $('mic-undo').hidden = !previousSensitivity || Number($('mic-sensitivity').value) === previousSensitivity;
     if (previousSensitivity) $('mic-undo').textContent = `変更前の感度「${sensitivityLabel(previousSensitivity)}」を選ぶ`;
     $('mic-reload').disabled = !hasPlugin(plugin.microphone) || !connected || switching || micSaving || trialSending || trialActive();
@@ -232,10 +251,12 @@
 
   // ---- 会話と自律動作、センサーの動作 ------------------------------------------------
   // どちらも本体の「動作の設定」(behavior) で、同じ保存形式に保存する。
-  const behaviorFields = {sleep_after_s: 'sleep-after', dim_percent: 'sleep-dim', history_mode: 'history-mode', voice_mode: 'voice-mode', follow_mode: 'follow-mode', follow_minutes: 'follow-minutes', autonomy_mode: 'autonomy-mode', autonomy_interval_s: 'autonomy-interval'};
+  const behaviorFields = {sleep_after_s: 'sleep-after', dim_percent: 'sleep-dim', history_mode: 'history-mode', autonomy_mode: 'autonomy-mode', autonomy_interval_s: 'autonomy-interval'};
   const followHint = $('follow-hint').textContent;
-  const voiceOptions = {wake_only: 'wake-only', voice_lights: 'voice-lights'};
+  const voiceOptions = {voice_mode: 'voice-mode', follow_mode: 'follow-mode', follow_minutes: 'follow-minutes', wake_only: 'wake-only', voice_lights: 'voice-lights'};
   const editedVoiceOptions = new Set();
+  let savingVoice = false, voiceError = '', voiceUncertain = false, behaviorSequence = 0;
+  let nextVoiceRead = 0;
   let behaviorLoaded = false, behaviorEditing = false, behaviorSaving = false, behaviorPolling = false, behaviorValue = null;
   // イベントと動作の順序は AKFW の sense.rs と同じ。
   const sensorEvents = [
@@ -254,25 +275,34 @@
       name.htmlFor = select.id = `sensor-action-${index}`; name.textContent = label;
       for (const [value, text] of sensorActionLabels.entries()) select.add(new Option(text, value));
       test.type = 'button'; test.className = 'secondary'; test.textContent = '試す'; test.dataset.sensorTest = key;
-      test.setAttribute('aria-label', `${label}を試す`);
-      row.append(name, select, test); $('sensor-list').append(row);
+      const note = document.createElement('span');
+      note.id = `sensor-note-${index}`; note.className = 'hint'; note.hidden = true;
+      note.setAttribute('role', 'status');
+      row.append(name, select, test, note); $('sensor-list').append(row);
     }
   }
   function updateSensorControls() {
-    $('sensor-trigger-hint').hidden = !behaviorLoaded || !behaviorValue?.wake_only;
+    $('sensor-trigger-hint').hidden = !behaviorLoaded || !behaviorValue?.wake_only || !behaviorValue.voice_mode || voiceUncertain;
     $('sensor-fields').disabled = !connected || switching || behaviorSaving || !behaviorLoaded || !sensorSupported();
     // 起きて聞くは音声、ことばで返すはAI会話を導入した本体だけ。
     for (const [index] of sensorEvents.entries()) for (const option of $(`sensor-action-${index}`).options)
       option.disabled = (Number(option.value) === sensorAction.listen && !hasPlugin(plugin.microphone)) ||
         (Number(option.value) === sensorAction.speak && !hasPlugin(plugin.chat));
     for (const [index, button] of document.querySelectorAll('[data-sensor-test]').entries()) {
-      button.disabled = !sensorReady(index) || sensorTesting || sensorEditing || deviceMenuOpen;
+      const listens = behaviorValue?.sensor_actions?.[index] === sensorAction.listen;
+      const records = listens && behaviorValue.voice_mode && (index < 3 || !behaviorValue.wake_only);
+      const label = !behaviorLoaded || voiceUncertain ? '試す' : records ? '録音を試す' : listens ? '起こすだけ' : '試す';
+      if (button.textContent !== label) button.textContent = label;
+      button.setAttribute('aria-label', sensorEvents[index][1] + 'で' + label);
+      button.disabled = !sensorReady(index) || sensorTesting || sensorEditing || deviceMenuOpen || voiceUncertain;
     }
   }
   function updateBehaviorControls() {
     updateTrial();
     updateSensorControls();
     $('behavior-fields').disabled = !connected || switching || behaviorSaving || !behaviorLoaded;
+    $('voice-fields').disabled = $('behavior-fields').disabled || !hasPlugin(plugin.microphone);
+    if (!behaviorLoaded && !editedVoiceOptions.size) $('voice-mode').selectedIndex = -1;
     for (const option of $('voice-mode').options)
       option.disabled = Number(option.value) > 0 && (!hasPlugin(plugin.microphone) || (Number(option.value) >= 2 && !hasPlugin(plugin.liveVoice)));
     for (const option of $('history-mode').options)
@@ -290,15 +320,15 @@
     $('voice-lights-row').hidden = behaviorValue?.voice_lights === undefined ||
       !hasPlugin(plugin.motion) || !hasPlugin(plugin.microphone);
     $('voice-lights').disabled = !voice;
-    $('wake-hint').textContent = !voice ? '本体の音声入力はオフです。'
-      : !calls ? '画面をタップし、「どうぞ…」が出てから話します。頭のタッチは「センサーの動作」で設定できます。'
-      : strict ? '「ハイ、スタックチャン」と呼び、「どうぞ…」が出てから1回話します。待機中の音は本体で合図を探すために使い、音声認識には送りません。'
-      : '「スタックちゃん、おはよう」のように続けて話せます。呼び名を探すため、聞こえた話し声を毎回音声認識へ送ります。';
+    showVoiceState(voice, strict);
     const following = followSupported && calls && !strict;
+    $('follow-fields').hidden = !calls || strict;
     $('follow-mode').disabled = !following;
-    $('follow-minutes').disabled = !following || $('follow-mode').value !== '1';
-    $('follow-hint').textContent = strict ? '毎回、合図か録音を始めるタッチが必要です。名前なしでの応答は休止します。'
-      : followSupported ? followHint : '本体のファームウェアを0.7.5以降に更新すると選べます。';
+    const timed = following && $('follow-mode').value === '1';
+    $('follow-minutes').disabled = !timed;
+    $('follow-minutes').hidden = !timed;
+    document.querySelector('label[for=follow-minutes]').hidden = !timed;
+    $('follow-hint').textContent = followSupported ? followHint : '本体のファームウェアを0.7.5以降に更新すると選べます。';
     for (const id of ['sleep-now', 'wake-now']) $(id).disabled = !connected || switching || behaviorSaving || !behaviorLoaded || deviceMenuOpen;
     for (const id of ['autonomy-resume', 'autonomy-pause']) $(id).disabled = !connected || switching || !hasPlugin(plugin.autonomy) || !behaviorValue?.autonomy_mode || behaviorSaving;
   }
@@ -315,11 +345,62 @@
     }
     updateSensorControls();
   }
+  function voiceSummary(mode, strict) {
+    if (!mode) return '本体の音声入力はオフです。';
+    if (mode === 1) {
+      const tap = '呼びかけ待ちはオフです。画面のタップで録音できます。';
+      if (!sensorSupported() || behaviorValue.wake_only === undefined) return tap;
+      return tap + (strict ? '「起きて聞く」で録音できるのは頭のタッチだけです。'
+        : '「起きて聞く」にしたセンサーは、ゆれや明暗の変化でも録音を始めます。');
+    }
+    return strict ? '合図限定です。待機中の音声は送りません。'
+      : '待機中も検出した話し声を毎回、音声認識に送る設定です。';
+  }
+  function showVoiceState(mode, strict) {
+    const dirty = editedVoiceOptions.size > 0;
+    const current = behaviorLoaded && connected && !switching && !voiceUncertain;
+    const saved = !connected || switching ? '本体に接続すると送信条件がわかります。'
+      : !hasPlugin(plugin.microphone) ? '本体に音声機能が入っていません。'
+      : current ? voiceSummary(behaviorValue.voice_mode, behaviorValue.wake_only) : '本体の送信条件を確認できません。';
+    const note = savingVoice ? '本体に保存しています…'
+      : voiceError || (dirty ? '未保存です。「音声設定を保存する」で反映します。' : '');
+    const confirmed = current && hasPlugin(plugin.microphone);
+    const prefix = confirmed ? (note ? ' 現在の設定　' : '本体に保存済み。') : '';
+    setState('voice-state', note + prefix + saved,
+      voiceUncertain || !!voiceError || (dirty && !savingVoice));
+    $('voice-draft').hidden = !(dirty || voiceError);
+    setState('voice-draft', savingVoice ? '音声設定を保存しています。'
+      : voiceError || '「設定」に未保存の音声設定があります。', !savingVoice);
+    $('voice-save').disabled = !dirty || savingVoice;
+    const description = !mode ? '本体での音声入力を止めます。'
+      : mode === 1 ? '画面をタップし、「どうぞ…」が出てから話します。'
+      : strict || liveVoice?.wake_word === 'unavailable'
+        ? (liveVoice?.wake_word === 'no_trigger' ? '現在、合図を検出できません。' : '') + triggerPrompt(mode, liveVoice?.wake_word)
+      : (mode === 3 ? '本体の画面をタップするか、' : '') + '保存した呼び名に続けて用件を話します。';
+    const change = dirty && (editedVoiceOptions.has('wake-only') || editedVoiceOptions.has('voice-mode'));
+    $('wake-hint').hidden = !hasPlugin(plugin.microphone) || (!current && !change) || (!mode && !change);
+    const notice = mode && budgetNotice[voiceBudget];
+    setState('wake-hint', (change ? '保存後の設定　' + (mode ? voiceSummary(mode, strict) : '') : '') +
+      (notice || description), !!notice && voiceBudget !== 'checking');
+  }
   function showBehavior(value) {
     behaviorValue = value; behaviorLoaded = true;
+    voiceUncertain = value.save_state === 'error' || value.save_state === 'pending';
+    if (voiceUncertain) voiceError = value.save_state === 'error' ? '本体への保存に失敗しました。' : '本体で保存待ちです。';
     for (const [key, id] of Object.entries(voiceOptions)) {
-      if (!editedVoiceOptions.has(id)) $(id).checked = value[key] === 1;
+      if (value[key] === undefined) continue;
+      if (!voiceUncertain && voiceInput(id) === value[key]) editedVoiceOptions.delete(id);
+      if (!editedVoiceOptions.has(id)) {
+        if ($(id).type === 'checkbox') $(id).checked = value[key] === 1;
+        else $(id).value = value[key];
+      }
     }
+    if (!voiceUncertain && voiceError) voiceError = editedVoiceOptions.size
+      ? '音声設定の保存を確認できません。変更は未保存です。' : '';
+    const listeningSensors = sensorEvents.filter((_, i) =>
+      value.sensor_actions?.[i] === sensorAction.listen && (i < 3 || !value.wake_only));
+    syncVoiceMode(voiceUncertain ? null : value.voice_mode, listeningSensors.map(([, label]) => label));
+    nextVoiceRead = performance.now() + (voiceUncertain ? 3000 : 30000);
     showSensorActions(value);
     if (!behaviorEditing) {
       for (const [key, id] of Object.entries(behaviorFields)) if (value[key] !== undefined) $(id).value = value[key];
@@ -333,37 +414,87 @@
   }
   async function refreshBehavior() {
     if (!connected || switching || behaviorSaving || behaviorPolling) return;
-    behaviorPolling = true; const version = generation;
-    try { const value = await api('/api/behavior'); if (version === generation && !behaviorSaving) showBehavior(value); }
-    catch (error) { setState('behavior-state', error.message, true); }
+    behaviorPolling = true; const version = generation, sequence = behaviorSequence;
+    try {
+      const value = await api('/api/behavior');
+      if (version === generation && sequence === behaviorSequence && !behaviorSaving) showBehavior(value);
+    } catch (error) {
+      if (version !== generation || sequence !== behaviorSequence) return;
+      voiceUncertain = true;
+      syncVoiceMode(null);
+      updateBehaviorControls();
+      setState('behavior-state', error.message, true);
+    }
     finally { behaviorPolling = false; }
   }
-  $('behavior-form').addEventListener('input', event => {
-    if (Object.values(voiceOptions).includes(event.target.id)) editedVoiceOptions.add(event.target.id);
+  function voiceInput(id) {
+    const el = $(id);
+    return Number(el.type === 'checkbox' ? el.checked : el.value);
+  }
+  $('voice-form').addEventListener('input', event => {
+    const id = event.target.id;
+    const key = Object.keys(voiceOptions).find(key => voiceOptions[key] === id);
+    if (!key) return;
+    if (!voiceUncertain && behaviorValue[key] === voiceInput(id)) editedVoiceOptions.delete(id);
+    else editedVoiceOptions.add(id);
+    voiceError = '';
+    updateBehaviorControls();
+  });
+  $('behavior-form').addEventListener('input', () => {
     behaviorEditing = true;
     setState('behavior-state', '変更は未保存です。');
     updateBehaviorControls();
   });
-  $('behavior-form').addEventListener('submit', async event => {
-    event.preventDefault(); if (!connected || behaviorSaving || !behaviorLoaded) return;
-    const values = {sleep_enabled: $('sleep-enabled').checked};
-    for (const [key, id] of Object.entries(behaviorFields)) values[key] = Number($(id).value);
-    // 他の端末で変えた送信範囲を、眠り方などの保存で元に戻さない。
-    for (const [key, id] of Object.entries(voiceOptions)) {
-      if (behaviorValue[key] !== undefined && editedVoiceOptions.has(id)) values[key] = Number($(id).checked);
-    }
-    behaviorSaving = true; updateChatControls();
+  // The device uses a single record. Re-read its required fields at save time.
+  // Never include changes from a different form or reset unedited optional fields.
+  async function saveGroup(group) {
+    if (!connected || switching || behaviorSaving || !behaviorLoaded) return;
+    const version = generation;
+    behaviorSequence++;
+    behaviorSaving = true; savingVoice = group === 'voice'; updateChatControls();
     try {
+      const current = await api('/api/behavior');
+      if (version !== generation) return;
+      const values = {sleep_enabled: current.sleep_enabled, voice_mode: current.voice_mode};
+      for (const key of Object.keys(behaviorFields)) values[key] = current[key];
+      if (group === 'voice') {
+        for (const [key, id] of Object.entries(voiceOptions)) {
+          if (!editedVoiceOptions.has(id)) continue;
+          if (current[key] === undefined) throw new Error('本体がこの音声設定に対応していません。');
+          values[key] = voiceInput(id);
+        }
+      } else if (group === 'behavior') {
+        values.sleep_enabled = $('sleep-enabled').checked;
+        for (const [key, id] of Object.entries(behaviorFields)) values[key] = Number($(id).value);
+      } else {
+        values.sensor_actions = sensorEvents.map((_, index) => Number($(`sensor-action-${index}`).value));
+      }
+      if (savingVoice) voicePolicyChanged('音声の送信条件を確認中です。');
       const result = await api('/api/behavior', values);
-      if (Object.keys(voiceOptions).some(key => key in values && result[key] !== values[key]))
-        throw new Error('本体が音声設定を反映できませんでした。ファームウェアと管理アプリの版を確認してください。');
-      editedVoiceOptions.clear();
-      behaviorEditing = false;
+      if (version !== generation) return;
+      if (group === 'voice') {
+        if (result.save_state === 'error' || Object.keys(voiceOptions).some(key => key in values && result[key] !== values[key]))
+          throw new Error('本体が音声設定を反映できませんでした。');
+      } else if (group === 'behavior') behaviorEditing = false;
+      else sensorEditing = false;
       showBehavior(result);
+      if (savingVoice) voicePolicyChanged(voiceUncertain ? '' : voiceSummary(result.voice_mode, result.wake_only));
+    } catch (error) {
+      if (version !== generation) return;
+      if (group === 'voice') {
+        voicePolicyChanged('');
+        voiceError = '音声設定の保存を確認できません。' + error.message;
+        voiceUncertain = true;
+      } else setState(group + '-state', error.message, true);
+    } finally {
+      behaviorSaving = savingVoice = false;
+      updateChatControls();
+      if (voiceUncertain && connected) refreshBehavior();
     }
-    catch (error) { setState('behavior-state', error.message, true); }
-    finally { behaviorSaving = false; updateChatControls(); }
-  });
+  }
+  for (const group of ['voice', 'behavior', 'sensor']) {
+    $(group + '-form').addEventListener('submit', event => { event.preventDefault(); saveGroup(group); });
+  }
   for (const [id, op] of [['sleep-now', 'sleep'], ['wake-now', 'wake'], ['autonomy-resume', 'autonomy_resume'], ['autonomy-pause', 'autonomy_pause']]) $(id).addEventListener('click', async () => {
     if (!connected || behaviorSaving) return;
     if (moving || holding) { stop(); await chain; }
@@ -403,30 +534,37 @@
     }
     finally { sensorPolling = false; }
   }
-  $('sensor-form').addEventListener('input', () => { sensorEditing = true; setState('sensor-state', '変更は未保存です。'); updateSensorControls(); });
-  $('sensor-form').addEventListener('submit', async event => {
-    event.preventDefault(); if (!connected || behaviorSaving || !behaviorLoaded || !sensorSupported()) return;
-    // 眠り方などは本体に保存済みの値のまま、センサーの動作だけを変える。
-    const values = {sleep_enabled: behaviorValue.sleep_enabled};
-    for (const key of Object.keys(behaviorFields)) if (behaviorValue[key] !== undefined) values[key] = behaviorValue[key];
-    values.sensor_actions = sensorEvents.map((_, index) => Number($(`sensor-action-${index}`).value));
-    behaviorSaving = true; updateChatControls();
-    try { const result = await api('/api/behavior', values); sensorEditing = false; showBehavior(result); }
-    catch (error) { setState('sensor-state', error.message, true); }
-    finally { behaviorSaving = false; updateChatControls(); }
-  });
+  function clearSensorNotes() {
+    for (const note of document.querySelectorAll('#sensor-list [role=status]')) note.hidden = true;
+  }
+  $('sensor-form').addEventListener('input', () => { sensorEditing = true; clearSensorNotes(); setState('sensor-state', '変更は未保存です。'); updateSensorControls(); });
   // 「試す」。本体に保存済みの動作で、その起きたことを1回動かす。
   $('sensor-list').addEventListener('click', async event => {
     const key = event.target.dataset?.sensorTest;
     if (!key || !connected || switching || sensorTesting || event.target.disabled) return;
+    clearSensorNotes();
+    const index = sensorEvents.findIndex(([k]) => k === key);
+    const note = $('sensor-note-' + index);
+    const before = sensorReadings?.event_counts?.[index];
+    note.hidden = false;
+    setState(note.id, '本体の反応を確認中…');
     const version = generation;
     sensorTesting = true; updateSensorControls();
     try {
-      const data = await api('/api/command', {op: 'sensor_test', event: key});
+      let data = await api('/api/command', {op: 'sensor_test', event: key});
       if (version !== generation) return;
+      // sensor_test queues one event. Only poll read-only state afterwards.
+      const detected = () => data.last_event === key && data.event_counts?.[index] > before;
+      for (let i = 0; i < 3 && !detected(); i++) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (version !== generation) return;
+        data = await api('/api/command', {op: 'sensors'});
+        if (version !== generation) return;
+      }
       showSensorReadings(data);
-      setState('sensor-state', '本体にテストを送りました。'); setTimeout(refreshSensors, 800);
-    } catch (error) { if (version === generation) setState('sensor-state', error.message, true); }
+      const action = sensorActionLabels[data.last_action];
+      setState(note.id, detected() && action ? '本体の判定　' + action : 'テストを送りましたが、反応を確認できませんでした。', !detected());
+    } catch (error) { if (version === generation) setState(note.id, error.message, true); }
     finally { sensorTesting = false; updateSensorControls(); }
   });
 
@@ -434,6 +572,17 @@
   let memoryPolling = false, memoryBusy = false, memorySignature = '';
   let memoryOffset = 0, memoryPage = 20, memoryCount = 0;
   let memoryStale = false;  // 読み込み中にページが選ばれた。読み終えたら選ばれたページを読み直す
+  let pendingRemoval = null;
+  function cancelRemoval() {
+    if (!pendingRemoval) return;
+    pendingRemoval.textContent = '削除を選ぶ';
+    pendingRemoval = null;
+  }
+  document.addEventListener('click', event => {
+    if (event.target !== pendingRemoval) cancelRemoval();
+  }, true);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') cancelRemoval(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelRemoval(); });
   const memoryKinds = {fact: '本人のこと', habit: '習慣', preference: '好み', event: 'できごと', feeling: '自分の気持ち'};
   function updateMemoryControls() {
     $('memory-fields').disabled = !connected || switching || memoryBusy || !hasPlugin(plugin.memory);
@@ -470,47 +619,65 @@
   async function refreshMemory() {
     if (!connected || switching || memoryBusy || !hasPlugin(plugin.memory)) return;
     if (memoryPolling) { memoryStale = true; return; }
+    const version = generation;
     memoryPolling = true; memoryStale = false;
     try {
       const data = await api('/api/memory?offset=' + memoryOffset);
-      if (memoryStale) return;
+      if (memoryStale || version !== generation) return;
       memoryOffset = data.offset || 0; memoryPage = data.page || 20; memoryCount = data.count || 0;
       $('memory-usage').textContent = data.available === false ? '本体の記憶領域を使えません。'
         : `${memoryCount} / ${data.capacity}件${data.percent != null ? `（${data.percent}%）` : ''}`;
       $('memory-organize-mode').value = data.organize_mode === 'ask' ? '1' : '0';
       $('memory-organize-mode').disabled = data.organize_mode == null;
+      $('memory-organize').disabled = !memoryCount;
       setState('memory-state', memoryStateText(data), data.save_state === 'error');
       $('memory-newer').disabled = memoryOffset === 0; $('memory-older').disabled = memoryOffset + memoryPage >= memoryCount;
       renderSelf(data.self);
       const signature = JSON.stringify(data.entries);
       if (signature !== memorySignature) {
-        memorySignature = signature; $('memory-list').replaceChildren();
+        cancelRemoval(); memorySignature = signature; $('memory-list').replaceChildren();
         for (const entry of data.entries) {
           const row = document.createElement('li'), text = document.createElement('p'), note = document.createElement('p'), remove = document.createElement('button');
           text.textContent = entry.text; note.className = 'hint'; note.textContent = memoryNote(entry);
           // 削除は2回押して確定する。1回目で確認の文言に変える。
-          let confirming = false;
+          text.id = 'memory-entry-' + entry.entry_id;
+          remove.setAttribute('aria-describedby', text.id);
           remove.className = 'secondary'; remove.type = 'button'; remove.textContent = '削除を選ぶ';
           remove.addEventListener('click', () => {
-            if (!confirming) { confirming = true; remove.textContent = 'この記憶を削除する'; return; }
-            changeMemory({action: 'delete', entry_id: entry.entry_id});
+            if (pendingRemoval !== remove) {
+              pendingRemoval = remove;
+              remove.textContent = 'この記憶を削除する';
+              return;
+            }
+            cancelRemoval();
+            changeMemory({action: 'delete', entry_id: entry.entry_id}, note);
           });
           row.append(text, note, remove); $('memory-list').append(row);
         }
       }
-    } catch (error) { setState('memory-state', error.message, true); }
+    } catch (error) { if (version === generation) setState('memory-state', error.message, true); }
     finally { memoryPolling = false; updateMemoryControls(); if (memoryStale) refreshMemory(); }
   }
   // 整理する、整理のしかたを変える、1件削除する。
-  async function changeMemory(action) {
+  async function changeMemory(action, entryNote) {
     if (memoryBusy || !connected) return;
+    const version = generation;
     memoryBusy = true; updateMemoryControls();
     try {
       const result = await api('/api/memory', action);
+      if (version !== generation) return;
       setState('memory-state', action.action === 'organize' ? `${result.removed || 0}件を整理しました。`
         : action.action === 'config' ? '整理のしかたを本体に保存しました。' : '記憶を削除しました。');
       memorySignature = '';
-    } catch (error) { setState('memory-state', error.message, true); }
+    } catch (error) {
+      if (version !== generation) return;
+      if (entryNote) {
+        entryNote.classList.add('error');
+        entryNote.setAttribute('role', 'status');
+        entryNote.textContent = '削除を確認できません。' + error.message;
+      }
+      setState('memory-state', error.message, true);
+    }
     finally { memoryBusy = false; updateMemoryControls(); setTimeout(refreshMemory, 500); }
   }
   $('memory-organize').addEventListener('click', () => changeMemory({action: 'organize'}));
@@ -522,16 +689,26 @@
   buildSensorRows();
   panels.controls.push(() => { updateMicControls(); updateScreenControls(); updateBehaviorControls(); updateMemoryControls(); });
   // 保存中は、接続先を切り替えない。
-  panels.saving.push(() => micSaving || trialSending || screenSaving || behaviorSaving);
+  panels.saving.push(() => micSaving || trialSending || screenSaving || behaviorSaving || memoryBusy);
   // 切れたときは読めたことにした値を捨てる。未保存の変更は残す。
   function resetTrial() {
     showListening();
     trial = trialId = savedSensitivity = previousSensitivity = undefined; trialError = '';
   }
-  panels.offline.push(() => { resetTrial(); micLoaded = false; screenLoaded = false; behaviorLoaded = false; });
+  function clearMemoryView() {
+    cancelRemoval();
+    memorySignature = '';
+    $('memory-list').replaceChildren(); $('self-state').replaceChildren();
+    $('memory-usage').textContent = '';
+    setState('memory-state', '本体の接続待ち');
+  }
+  panels.offline.push(clearMemoryView);
+  panels.switching.push(clearMemoryView);
+  panels.offline.push(() => { clearSensorNotes(); resetTrial(); micLoaded = false; screenLoaded = false; behaviorLoaded = false; });
   // 接続先を切り替えるときは、未保存の変更も捨てる。
   panels.switching.push(() => {
-    editedVoiceOptions.clear();
+    editedVoiceOptions.clear(); voiceUncertain = false; voiceError = '';
+    clearSensorNotes();
     sensorReadings = undefined;
     for (const id of ['sensor-head', 'sensor-accel', 'sensor-light', 'sensor-last']) $(id).textContent = '—';
     behaviorValue = null;
@@ -539,6 +716,23 @@
     updateBehaviorControls();
     resetTrial(); micLoaded = false; micEditing = false; updateMicControls();
     screenLoaded = false; screenEditing = false; updateScreenControls();
+  });
+  let firstSettings = true;
+  function newConnection() {
+    firstSettings = true; nextVoiceRead = 0;
+    syncVoiceMode(null);
+  }
+  panels.offline.push(newConnection);
+  panels.switching.push(newConnection);
+  panels.status.push(() => {
+    if (firstSettings && paneShown('settings-panel')) panels.shown['settings-panel']();
+    // Reconcile lost save responses by reading, never by repeating the write.
+    if (hasPlugin(plugin.microphone) && paneShown('conversation') && !behaviorSaving && !behaviorPolling &&
+        !document.hidden && performance.now() >= nextVoiceRead) {
+      nextVoiceRead = performance.now() + 5000;
+      refreshBehavior();
+    }
+    firstSettings = false;
   });
   panels.shown['settings-panel'] = () => { refreshMic(); refreshScreen(); refreshBehavior(); refreshMemory(); refreshSensors(); };
   setInterval(() => { if (trialActive() && !document.hidden && paneShown('settings-panel')) refreshMic(); }, 350);
