@@ -98,7 +98,7 @@ With lights available, six teal segments on each side count down, turn amber on 
 - Voice input needs タップして音声入力; calls need ライブ音声会話. Follow-up is described in [AKFW firmware](stackchan-voice-firmware.md#talk-to-it).
 - Sleep dims the screen and narrows the eyes. A screen tap, a chat, neck control or a sensor action wakes it. Reading info or video does not.
 - 保存しない keeps the conversation in RAM only. 履歴のみ saves the last 4 turns. 履歴と記憶 also learns memories. Changing the mode does not delete saved data.
-- Autonomy starts only after 自律動作を再開する. Manual control, conversation, sleep and restart pause it. The neck moves only near home, within ±8° yaw and 0–6° pitch.
+- Autonomy starts only after 自律動作を再開する. A mode change, manual control, conversation, sleep or restart pauses it. Glances begin only near home (±12° yaw, −3° to 10° pitch) and move at 8°/s toward a target within ±8° yaw and 3–6° pitch.
 
 #### When to send speech and how to read the lights
 
@@ -115,9 +115,9 @@ With 音声の状態をランプで知らせる enabled and the motion plugin in
 
 Pick an action for each event and press センサーの動作を保存する. Events, actions and defaults are listed in [AKFW firmware](stackchan-voice-firmware.md#sensor-actions).
 
-- 試す runs the saved action on the device. It is disabled while there are unsaved changes or the device menu is open.
+- 試す runs the saved action on the device. It is disabled for disconnected sensors, while edits are pending or while the device menu is open. It becomes available again after a successful reading. 起きて聞く starts recording and sends detected speech for transcription.
 - The readings show 頭のタッチ (front, middle, back, 0–3), 加速度 (G), 近接・明るさ (raw proximity and lux) and 最後に反応したこと (last event, its action and when). From 0.7.10, the reported delay runs from detection to the start of the action. A tap is detected after release. Rendering and transcription time are excluded.
-- 起きて聞く is available with the voice-input plugin, ことばで返す with AI chat.
+- The admin page offers 起きて聞く with voice input and ことばで返す with AI chat. AKFW 0.8.0 uses local phrases for ことばで返す with no API charge. You can also inspect sensor state via [MCP](stackchan-mcp.md).
 
 ### Memory
 
@@ -181,7 +181,7 @@ Settings apply from the next recording and survive restarts. 本体の設定を�
 | 吹き出しの幅 | 160, 220, 280 px | 160 px |
 | 文字が流れる速さ | ゆっくり, 標準, 速い | 標準 |
 
-Long replies scroll sideways inside the bubble. Guidance messages disappear after 10 s; LLM replies after 30 s.
+Long replies scroll inside the bubble. AKFW 0.8.0 displays replies for 4–45 seconds based on their length.
 
 ## People and names
 
@@ -193,11 +193,13 @@ Only the name and a 128-dimension feature vector are saved, to `.local/stackchan
 
 ## Neck
 
-Drag the joystick on 操作, hold a direction button, or use the arrow keys; Space stops. Releasing stops. 正面に戻す returns to the calibrated 0°, 0°. Left and right are from StackChan's point of view. Hiding the page, switching tabs or losing the connection stops the neck; the device also stops 900 ms after the last command. Use one browser at a time to move the neck.
+Drag the joystick on 操作, hold a direction button, or use the arrow keys. Release or press Space to stop. On AKFW 0.8.0 正面に戻す returns to 0° yaw and 3° pitch relative to the calibrated position. Left and right are from StackChan's point of view. Hiding the page, switching tabs or losing the connection stops the neck. The device also stops 900 ms after the last command. Use one browser at a time to move the neck.
 
 ## Info and usage
 
 情報 shows battery (estimated from the INA226 voltage), charge state, SD capacity and the firmware version. Usage covers input, cached input and output tokens, speech-recognition seconds and AI calls, by today, 7 days, this month, 30 days or a date range (Japan time). The device keeps 32 days of daily records.
+
+AKFW 0.7.18 and later show current weekly and billing-cycle Abacus usage, the next reset in Japan time, the calendar-month cost estimate and any reason for pausing cloud requests. These totals include reservations and stay current when you change the historical date range.
 
 ### Device microphone outcomes
 

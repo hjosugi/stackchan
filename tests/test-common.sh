@@ -63,6 +63,18 @@ fi
 [[ -x $REPO_ROOT/scripts/install-udev-rule.sh ]]
 "$REPO_ROOT/scripts/install-udev-rule.sh" > /dev/null
 
+(
+  # shellcheck source=../scripts/lib/rust-paths.sh
+  source "$REPO_ROOT/scripts/lib/rust-paths.sh"
+  shared="$TEST_ROOT/shared toolchain"
+  mkdir -p "$shared"
+  ln -s "$shared" "$TEST_ROOT/tools"
+  export CARGO_ENCODED_RUSTFLAGS=$'-C\x1fopt-level=1'
+  rust_path_flags "$TEST_ROOT/tools"
+  [[ $CARGO_ENCODED_RUSTFLAGS == $'-C\x1fopt-level=1\x1f'* ]]
+  [[ $CARGO_ENCODED_RUSTFLAGS == *$'\x1f'"--remap-path-prefix=$(realpath "$shared")=."$'\x1f'* ]]
+)
+
 redacted_output=$(printf '%s\n' \
   'Chip type: ESP32-S3' \
   'Serial port /dev/serial/by-id/usb-device-private-id-if00:' \

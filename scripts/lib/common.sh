@@ -37,8 +37,8 @@ env_get() { grep -aE "^$1=" "$2" 2> /dev/null | tail -1 | cut -d= -f2- | sed 's/
 resolve_stt_provider() {
   if [[ ${1:-auto} != auto ]]; then
     printf '%s\n' "$1"
-  elif [[ $2 == opencode-go ]]; then
-    echo opencode-go
+  elif [[ $2 == opencode-go || $2 == abacus ]]; then
+    echo "$2"
   elif [[ ${3:-api.openai.com} == api.openai.com ]]; then
     echo openai
   else

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # AKFWの設定（Wi-Fi・APIキー・予算）を対話で stackchan/voice/.env に入れるウィザード。
-# Wi-Fiの取り込みは既存スクリプトを再利用する。実キーはこの.envのみ。
+# Wi-Fiの取り込みは既存スクリプトを再利用する。ルートのキーはコピーせず参照する。
 # LAN の会話サーバーや PREFER_LOCAL は .env を直接編集する。
 #
 # 関数(ask/get_key/set_key)は tests/test-setup-wizard.sh から source して
@@ -128,6 +128,22 @@ ask_opencode_key() {
   ask OPENCODE_API_KEY "OpenCode Go APIキー" '^[A-Za-z0-9._-]+$' secret
 }
 
+ask_abacus_key() {
+  if is_unset "$(get_key ABACUS_API_KEY)" && ! is_unset "$(env_get ABACUS_API_KEY "$M5_ENV_FILE")"; then
+    log "Abacus のキーは、リポジトリ直下の .env の ABACUS_API_KEY を使います。"
+    return
+  fi
+  ask ABACUS_API_KEY "Abacus RouteLLM APIキー" '^[A-Za-z0-9._~+/-]+=*$' secret
+}
+
+ask_abacus_budget() {
+  if [[ $(get_key CLOUD_LLM_PROVIDER) == abacus || $(get_key STT_PROVIDER) == abacus ]]; then
+    log "Abacus は本体の会話と文字起こしで月間枠の80%を4週に分けます。"
+    ask ABACUS_MONTHLY_CREDITS "契約の月間クレジット総数（例 20000）" '^[0-9]{1,7}$'
+    ask ABACUS_RENEWAL_JST "毎月の更新日と時刻（日本時間、例 01T12:30）" '^(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):([0-5][0-9])$'
+  fi
+}
+
 ask_face_id() {
   local current answer
   current=$(get_key FACE_ID)
@@ -153,7 +169,7 @@ ask_chat_provider() {
   provider=$(get_key CLOUD_LLM_PROVIDER)
   provider=${provider:-deepseek}
   while true; do
-    read -r -p "クラウドの会話先  1) DeepSeek  2) OpenAI (GPT)  3) OpenCode Go  [Enter: $provider] " answer
+    read -r -p "クラウドの会話先  1) DeepSeek  2) OpenAI (GPT)  3) OpenCode Go  4) Abacus (DeepSeek V4.1 Flash)  [Enter: $provider] " answer
     answer=${answer:-$provider}
     case "${answer,,}" in
       1 | deepseek)
@@ -177,8 +193,12 @@ ask_chat_provider() {
         ask OPENCODE_MODEL "Go 会話モデル（deepseek-v4.1-flash / glm-5.3-flash / hy4-flash）" \
           '^(deepseek-v4\.1-flash|glm-5\.3-flash|hy4-flash)$'
         ;;
+      4 | abacus)
+        provider=abacus
+        ask_abacus_key
+        ;;
       *)
-        warn "1・2・3 のどれかを選んでください。"
+        warn "1〜4 のいずれかを選んでください。"
         continue
         ;;
     esac
@@ -194,7 +214,7 @@ ask_stt_provider() {
   setting=${setting:-auto}
   provider=$(resolve_stt_provider "$setting" "$chat" "$(get_key STT_HOST)")
   while true; do
-    read -r -p "本体マイクの音声認識  1) OpenCode Go  2) OpenAI (gpt-transcribe)  3) Deepgram  4) LANのWhisper  5) 互換API (STT_HOST)  0) 自動  [Enter: $setting → $provider] " answer
+    read -r -p "本体マイクの音声認識  1) OpenCode Go  2) OpenAI (gpt-transcribe)  3) Deepgram  4) LANのWhisper  5) 互換API (STT_HOST)  6) Abacus (Gemini 3.5 Flash Lite)  0) 自動  [Enter: $setting → $provider] " answer
     case "${answer,,}" in
       '') break ;;
       0 | auto) setting=auto ;;
@@ -203,8 +223,9 @@ ask_stt_provider() {
       3 | deepgram) setting=deepgram ;;
       4 | local) setting=local ;;
       5 | compatible) setting=compatible ;;
+      6 | abacus) setting=abacus ;;
       *)
-        warn "0〜5 のいずれかを選んでください。"
+        warn "0〜6 のいずれかを選んでください。"
         continue
         ;;
     esac
@@ -212,6 +233,11 @@ ask_stt_provider() {
   done
   provider=$(resolve_stt_provider "$setting" "$chat" "$(get_key STT_HOST)")
   case "$provider" in
+    abacus)
+      if [[ $chat != abacus ]]; then
+        ask_abacus_key
+      fi
+      ;;
     opencode-go)
       if [[ $chat != opencode-go ]]; then
         ask_opencode_key
@@ -272,6 +298,7 @@ main() {
 
   ask_chat_provider
   ask_stt_provider
+  ask_abacus_budget
   ask MONTHLY_BUDGET_USD "1か月の予算USD" '^[0-9]+(\.[0-9]+)?$'
   ask_face_id
 

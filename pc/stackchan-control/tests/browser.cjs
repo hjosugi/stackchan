@@ -105,6 +105,8 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  let timer={state:'idle',revision:0,label:'',duration_ms:0,remaining_ms:0,lights:true};
  let microphone={gain:100,sensitivity:3,silence_ms:1000,wait_start_ms:4000,max_record_ms:8000,save_state:'saved'}; let microphonePosts=0;
  let listeningStats = null, statsRange;
+ let budget = null, budgetReads = 0;
+ let card = {};
  let behavior={sleep_enabled:true,sleep_after_s:180,dim_percent:10,history_mode:2,voice_mode:0,autonomy_mode:0,autonomy_interval_s:60,save_state:'saved',asleep:false,autonomy_paused:true};
  let memories=[{entry_id:1,text:'画面検証用の記憶',kind:'preference',manual:false,updated:1796210000,mentions:1,strength:80,importance:40}], memoryPosts=0, organizeMode=0;
  let display={font_size:12,bubble_width:160,scroll_speed:38,save_state:'saved'};
@@ -125,8 +127,9 @@ async function checkAppearanceAndVideo(browser, mockApi) {
    if(path==='/api/memory'){if(request.method()==='POST'){const action=request.postDataJSON();if(action.action==='config'){organizeMode=action.organize_mode;await route.fulfill({json:{ok:true}});return;}memoryPosts++;if(action.action==='delete')memories=[];await route.fulfill({json:{removed:0}});}else await route.fulfill({json:{available:true,count:memories.length,capacity:8192,percent:0,organize_mode:organizeMode?'ask':'auto',organize_needed:false,save_state:'saved',offset:0,page:20,entries:memories,self:{mood:30,energy:55,curiosity:62,expected_reward:12,learning_rate:17,rewards:4,salience:[35,25,25],kind_bias:[20,25,30,15,10]}}});return;}
    if(path==='/api/history') {await route.fulfill({json:{entries:[]}});return;}
    if(path==='/api/behavior') {if(request.method()==='POST')behavior={...behavior,...request.postDataJSON()};await route.fulfill({json:behavior});return;}
-   if(path==='/api/hardware') {await route.fulfill({json:{version:'0.3.0',battery_percent:85,battery_mv:4050,charge_state:'charging',sd_mounted:false,age_ms:100}});return;}
-   if(path==='/api/usage') {await route.fulfill({json:{time_ready:true,partial:true,input_tokens:100,cached_input_tokens:20,output_tokens:10,stt_ms:0,calls:1,listening_supported:!!listeningStats}});return;}
+   if(path==='/api/hardware') {await route.fulfill({json:{version:'0.3.0',battery_percent:85,battery_mv:4050,charge_state:'charging',sd_mounted:false,age_ms:100,...card}});return;}
+   if(path==='/api/usage') {await route.fulfill({json:{time_ready:true,partial:true,input_tokens:100,cached_input_tokens:20,output_tokens:10,stt_ms:0,calls:1,listening_supported:!!listeningStats,budget_supported:!!budget}});return;}
+   if(path==='/api/budget') {budgetReads++; await route.fulfill({json:budget});return;}
    if(path==='/api/listening-stats'){
      statsRange=Object.fromEntries(new URL(request.url()).searchParams);
      await route.fulfill({json:listeningStats});return;
@@ -394,6 +397,16 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  behavior={...behavior,sensor_actions:[1,3,3,4,2,0,0]};
  await page.waitForFunction(()=>!document.querySelector('#sensor-fields').disabled && document.querySelector('#sensor-action-0').value==='1');
  await page.waitForFunction(()=>document.querySelector('#sensor-head').textContent.includes('中 2') && document.querySelector('#sensor-light').textContent.includes('見つかりません'));
+ assert.ok(await page.locator('[data-sensor-test=hand_over]').isDisabled());
+ assert.ok(await page.locator('[data-sensor-test=shake]').isEnabled());
+ sensors={...sensors,light_ready:true,proximity:37,lux:16,head_errors:2,imu_errors:0,light_errors:1};
+ await page.waitForFunction(()=>!document.querySelector('[data-sensor-test=hand_over]').disabled);
+ assert.match(await page.locator('#sensor-light').textContent(),/37.*16\.0 lux/);
+ assert.match(await page.locator('#sensor-light').textContent(),/読み取り失敗 1回/);
+ assert.match(await page.locator('#sensor-head').textContent(),/読み取り失敗 2回/);
+ assert.doesNotMatch(await page.locator('#sensor-accel').textContent(),/読み取り失敗/);
+ sensors={...sensors,light_ready:false};
+ await page.waitForFunction(()=>document.querySelector('[data-sensor-test=hand_over]').disabled);
  await page.selectOption('#sensor-action-2','5');
  if(!await page.locator('[data-sensor-test=head_tap]').isDisabled())throw Error('Sensor test allowed with unsaved actions');
  await page.click('#sensor-save');
@@ -425,16 +438,42 @@ async function checkAppearanceAndVideo(browser, mockApi) {
  if(!await page.locator('#device-storage').textContent().then(t=>t.includes('未認識')))throw Error('Unknown SD shown as empty');
  await page.waitForFunction(()=>document.querySelector('#listening-state').textContent.includes('0.7.15'));
  assert.equal(statsRange,undefined,'Unsupported firmware must not receive a new command');
+ assert.equal(budgetReads,0);
+ assert.ok(await page.locator('#budget-panel').isHidden());
+ for (const [state, label, error] of [
+   [{sd_present:false}, 'カードなし', false],
+   [{sd_present:true}, 'FAT32', true],
+   [{sd_present:true, sd_mounted:true, sd_total:4*2**30, sd_free:2**30, sd_used:3*2**30, sd_io_error:true}, '使用 3.0 GiB', true],
+   [{sd_present:true, sd_mounted:true, sd_total:4*2**30, sd_free:2**30, sd_used:3*2**30}, '空き 1.0 GiB', false],
+ ]) {
+   card = state;
+   await page.evaluate(() => panels.shown.info());
+   await page.waitForFunction(([text, failed]) => document.querySelector('#device-storage').textContent.includes(text) &&
+     document.querySelector('#info-state').classList.contains('error') === failed, [label, error]);
+ }
+ budget={monthly_usd:1.25,limit_usd:10,week:1,week_used:3970.12,week_limit:4000,week_held:40,
+         month_used:3970.12,month_limit:16000,reserve:40,next_reset:Date.parse('2027-01-08T04:48:00Z')/1000,
+         reason:'今週の残りが少ないので Abacus を休むね'};
  assert.ok(await page.locator('#listening-counts').isHidden());
  listeningStats={time_ready:true,partial:true,recorded_days:3,noise:1234,short:12,empty:5,stt_error:2,no_name:8,replied:4,reply_error:1};
  await page.selectOption('#usage-period','week');
  await page.locator('#listening-counts').waitFor({state:'visible'});
  assert.equal(await page.locator('#usage-input').textContent(),'100');
+ assert.equal(await page.locator('#budget-week').textContent(),'3,970.12 / 4,000 クレジット');
+ assert.equal(await page.locator('#budget-month').textContent(),'3,970.12 / 16,000 クレジット');
+ assert.match(await page.locator('#budget-reset').textContent(),/1月8日.*13:48/);
+ assert.match(await page.locator('#budget-note').textContent(),/仮確保分 40/);
+ assert.ok(await page.locator('#budget-state.error').isVisible());
+ budget={...budget,monthly_usd:0.0000066,week:2,week_used:0,week_held:0,reason:''};
  assert.deepEqual(await page.locator('#listening-counts dd').allTextContents(),['1,234 回','12 回','5 回','2 回','8 回','4 回','1 回']);
  assert.match(await page.locator('#listening-state').textContent(),/3日分/);
  listeningStats={...listeningStats,recorded_days:0};
  await page.selectOption('#usage-period','custom');
  await page.waitForFunction(()=>document.querySelector('#listening-state').textContent.includes('記録はありません'));
+ assert.equal(await page.locator('#budget-week-label').textContent(),'Abacus 第2週');
+ assert.equal(await page.locator('#budget-week').textContent(),'0 / 4,000 クレジット');
+ assert.equal(await page.locator('#budget-usd').textContent(),'< $0.0001 / $10.00');
+ assert.equal(await page.locator('#budget-state').textContent(),'');
  assert.ok(await page.locator('#listening-counts').isHidden());
  listeningStats={...listeningStats,recorded_days:1,partial:false,noise:0,save_error:true};
  await page.fill('#usage-from','2026-12-22');

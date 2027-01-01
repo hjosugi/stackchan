@@ -246,7 +246,7 @@ String remoteRequest(const char *body, size_t size) {
       if (!input["index"].is<uint8_t>() ||
           input["index"].as<unsigned>() >= kConversationTurns)
         error = "invalid_history_index";
-    } else if (op == "hardware" || op == "behavior_settings" ||
+    } else if (op == "hardware" || op == "budget" || op == "behavior_settings" ||
                op == "device_update") {
       // These reads neither wake the face nor renew a motor command.
     } else if (op == "screen_config") {
@@ -375,6 +375,8 @@ String remoteRequest(const char *body, size_t size) {
         assistantJson(output.as<JsonObject>());
       else if (op == "hardware")
         hardwareJson(output.as<JsonObject>());
+      else if (op == "budget")
+        budgetJson(output.as<JsonObject>());
       else if (op == "usage" || op == "listening_stats") {
         if (!usageJson(output.as<JsonObject>(), input["from"] | 0u,
                        input["to"] | 0u, op == "listening_stats"))
@@ -442,6 +444,10 @@ String remoteRequest(const char *body, size_t size) {
     output["error"] = error;
   // 長い呼び名などで BLE の上限を超える場合も、設定と感度テストの結果は必ず返す。
   if (output["listening"].is<JsonObject>() && measureJson(output) > 512) output.remove("listening");
+  if (!output["week_limit"].isNull() && measureJson(output) > 512) {
+    output.remove("chat_model");
+    output.remove("stt_model");
+  }
   for (const char *field : {"answer", "text", "question"}) {
     if (measureJson(output) <= 512 || !output[field].is<String>())
       continue;

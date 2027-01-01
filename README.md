@@ -4,13 +4,14 @@
 
 AKFW is firmware for the M5Stack StackChan K151 (CoreS3). This repository holds the firmware, the PC admin page that controls it, and scripts that write it safely. The general M5Stack environment and Cardputer live in [hjosugi/m5stack](https://github.com/hjosugi/m5stack).
 
-AKFW 0.7.17 shows a face and answers in a speech bubble. You talk to it by text from a PC or phone, by tapping the screen, by touching its head, or by calling its name. Replies come from DeepSeek, OpenAI (GPT), OpenCode Go or an LLM on the LAN. Each sensor event — head tap, stroke or hold, a shake, a hand over the face, the room going dark or bright — runs an action you choose. Optional plugins add voice input, calling by name, memory, camera face matching and idle autonomy.
+AKFW 0.8.0 shows a face and answers in a speech bubble. You talk to it by text from a PC or phone, by tapping the screen, by touching its head, or by calling its name. Replies come from DeepSeek, OpenAI (GPT), OpenCode Go, Abacus RouteLLM or an LLM on the LAN. Each sensor event — head tap, stroke or hold, a shake, a hand over the face, the room going dark or bright — runs an action you choose. Optional plugins add voice input, calling by name, memory, camera face matching and idle autonomy.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| [`stackchan/voice/`](stackchan/voice/) | AKFW source, build and flash scripts, plugin list |
+| [`stackchan/voice/`](stackchan/voice/README.md) | AKFW Rust source, build and flash scripts, plugin list |
+| [`pc/stackchan-mcp/`](docs/stackchan-mcp.md) | Rust MCP server over Wi-Fi, read-only by default |
 | [`pc/stackchan-control/`](pc/stackchan-control/) | Admin page: chat, face and camera, neck, settings, firmware updates |
 | [`pc/stackchan-sim/`](pc/stackchan-sim/) | Simulator for chat and the face without a device |
 | [`stackchan/screen-link/`](stackchan/screen-link/) | Official firmware with PC screen sharing |
@@ -34,7 +35,7 @@ task stackchan:flash:run
 task stackchan:control             # http://127.0.0.1:8781
 ```
 
-Keys and Wi-Fi go to `stackchan/voice/.env`, which Git ignores. The root `.env` may hold `OPENGO=` and `RAPIDAPI=`.
+Keys and Wi-Fi go to `stackchan/voice/.env`, which Git ignores. The root `.env` may hold `ABACUS_API_KEY=`, `OPENGO=` and `RAPIDAPI=`. Run `task stackchan:mcp:build` to build the MCP server.
 
 ## Documentation
 

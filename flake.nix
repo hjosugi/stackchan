@@ -24,12 +24,15 @@
               acl
               actionlint
               arduino-cli.pureGoPkg
+              cargo
+              clippy
               coreutils
               curl
               esptool
               findutils
               git
               gitleaks
+              gnutar
               gnugrep
               go-task
               jq
@@ -41,11 +44,15 @@
               ]))
               ripgrep
               rtk
+              rust-bindgen
+              rustc
+              rustfmt
               shellcheck
               shfmt
               unzip
               usbutils
               uv
+              xz
 
               # 公式ファーム（ESP-IDF）の再現ビルド用。
               bison

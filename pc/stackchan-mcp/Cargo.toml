@@ -1,0 +1,21 @@
+[package]
+name = "stackchan-mcp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+reqwest = { version = "0.13", default-features = false }
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io", "base64"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "io-std", "time", "net", "sync"] }
+
+[dev-dependencies]
+akfw = { path = "../../stackchan/voice/firmware" }
+
+[profile.release]
+strip = true
+lto = "thin"
+opt-level = "s"

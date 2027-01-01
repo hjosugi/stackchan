@@ -32,7 +32,6 @@ void sensorSpeak(int event) {
   if (scv_features::has(scv_features::History)) memLog(prompt, answer);
   answer.replace("[[listener]]", "あなた");
   moodByPersonality();
-  if (!backendLocal && estimatedCostUsd() > SCV_MONTHLY_BUDGET_USD) answer += " ［予算超過］";
   showAnswer(prompt, answer, lastAnswerCached);
 }
 

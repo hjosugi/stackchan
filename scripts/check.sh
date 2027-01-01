@@ -7,11 +7,14 @@ source "$SCRIPT_DIR/lib/common.sh"
 
 require_command actionlint
 require_command bash
+require_command cargo
 require_command jq
 require_command mkdocs
 require_command node
 require_command python3
 require_command rg
+require_command rustc
+require_command rustfmt
 require_command shellcheck
 require_command shfmt
 require_command task
@@ -43,6 +46,9 @@ done
 shellcheck -x "${shell_files[@]}"
 shfmt -d -i 2 -ci -sr "${shell_files[@]}"
 actionlint "$M5_REPO_ROOT"/.github/workflows/*.yml
+rustfmt --edition 2021 --check "$M5_REPO_ROOT/stackchan/voice/rust/src/lib.rs"
+
+task --dir "$M5_REPO_ROOT" stackchan:rust:test
 
 mapfile -d '' json_files < <(git -C "$M5_REPO_ROOT" ls-files -z --cached --others --exclude-standard '*.json')
 for json_file in "${json_files[@]}"; do
@@ -65,11 +71,11 @@ import yaml
 repo_root = Path(sys.argv[1])
 skipped = {".git", ".local", ".venv", "node_modules"}
 for path in sorted(repo_root.rglob("*.yml")):
-    if not skipped.intersection(path.parts):
+    if not skipped.intersection(path.relative_to(repo_root).parts):
         with path.open(encoding="utf-8") as stream:
             yaml.safe_load(stream)
 for path in sorted(repo_root.rglob("*.toml")):
-    if not skipped.intersection(path.parts):
+    if not skipped.intersection(path.relative_to(repo_root).parts):
         with path.open("rb") as stream:
             tomllib.load(stream)
 PY
@@ -97,6 +103,8 @@ awk -F '|' '
 "$M5_REPO_ROOT/tests/test-taskfile.sh"
 "$M5_REPO_ROOT/tests/test-safety-gates.sh"
 "$M5_REPO_ROOT/tests/test-setup-wizard.sh"
+python3 "$M5_REPO_ROOT/tests/test-stackchan-mic.py" -v
+python3 "$M5_REPO_ROOT/tests/test-stackchan-status.py" -v
 # StackChanシミュレータ（標準ライブラリのみ・ヘッドレス）。
 python3 -m unittest discover -s "$M5_REPO_ROOT/pc/stackchan-sim/tests" -v
 uv run --project "$M5_REPO_ROOT/pc/stackchan-control" --frozen \

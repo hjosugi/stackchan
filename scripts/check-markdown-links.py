@@ -45,8 +45,10 @@ def links_outside_fences(markdown_file: Path):
 
 def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
-    markdown_files = sorted(repo_root.rglob("*.md"))
-    markdown_files = [path for path in markdown_files if ".git" not in path.parts and ".local" not in path.parts]
+    markdown_files = sorted(
+        path for path in repo_root.rglob("*.md")
+        if not {".git", ".local"}.intersection(path.relative_to(repo_root).parts)
+    )
     errors: list[str] = []
 
     for markdown_file in markdown_files:

@@ -22,6 +22,8 @@ bool askLlm(const String& question, bool hasSpeaker, String& answer) {
     rememberConversation(question, answer);
     return true;
   }
+  scv_budget::Request charge;
+  if (!reserveBudget(charge, ep, request.size, 0)) return false;
   String resp;
   int status = httpPost(ep, "application/json", reinterpret_cast<const uint8_t*>(request.body.get()),
                         request.size, resp);
@@ -31,6 +33,8 @@ bool askLlm(const String& question, bool hasSpeaker, String& answer) {
       showStatus("LLMに つながらない。せつぞくさきを かくにんしてね", TFT_RED);
     else if (isOpenCodeGo(ep) && status > 0)
       showOpenCodeError(status, resp, "会話");
+    else if (isAbacus(ep))
+      showAbacusError(status, "会話");
     else
       showStatus((String("LLMエラー: ") + status + (backendLocal ? " (local)" : " (cloud)")).c_str(),
                  TFT_RED);
@@ -43,20 +47,16 @@ bool askLlm(const String& question, bool hasSpeaker, String& answer) {
   }
   // as<String>() は null のとき「null」という文字を返す。文字でなければ空にする。
   answer = doc["choices"][0]["message"]["content"] | "";
-  if (answer.isEmpty()) {
-    // 考える分で上限に達したモデルなど。返事が空のまま悲しい顔だけにしない。
-    showStatus("返事が空でした。もう一度話しかけてね。", TFT_RED);
-    return false;
-  }
   lastInputTokens = doc["usage"]["prompt_tokens"] | 0;
   lastOutputTokens = doc["usage"]["completion_tokens"] | 0;
   lastCachedTokens =
       doc["usage"]["prompt_cache_hit_tokens"] | (doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u);
   if (lastCachedTokens > lastInputTokens) lastCachedTokens = lastInputTokens;
-  if (!backendLocal) {
-    // OpenCode Go reports the USD it charged: 0 within the plan, more with Extra Usage.
-    addUsage(lastInputTokens, lastOutputTokens, 0, lastCachedTokens,
-             isOpenCodeGo(ep) ? (doc["usage"]["cost"] | 0.0) : -1.0);
+  // 空の返事でも推論に消費した分は精算する。
+  addUsage(charge, ep, lastInputTokens, lastOutputTokens, 0, lastCachedTokens, doc["usage"]);
+  if (answer.isEmpty()) {
+    showStatus("返事が空でした。もう一度話しかけてね。", TFT_RED);
+    return false;
   }
   if (request.learning) {
     answer = learnFromReply(answer, question);
@@ -88,6 +88,10 @@ bool processText(String question, String speaker, bool remote, bool identifyFace
   lastInputTokens = lastCachedTokens = lastOutputTokens = 0;
   stripWakeName(question);
   if (question.isEmpty()) { say("うん、なあに？"); return true; }
+  if (question == "予算" || question == "今週の予算" || question == "budget") {
+    showBudget();
+    return true;
+  }
   if (queueAgent(question, remote, deferred)) return true;
   if (timerConversation(question)) return true;
   if (cloudFaceCommand(question)) return true;
@@ -121,11 +125,7 @@ bool processText(String question, String speaker, bool remote, bool identifyFace
   answer.replace("[[listener]]", speaker.isEmpty() ? String("あなた") : speaker + "さん");
   moodByPersonality();
   nod(1);
-  if (!backendLocal && estimatedCostUsd() > SCV_MONTHLY_BUDGET_USD) {
-    say(answer + " ［予算超過］");
-  } else {
-    showAnswer(question, answer, lastAnswerCached);
-  }
+  showAnswer(question, answer, lastAnswerCached);
   return true;
 }
 

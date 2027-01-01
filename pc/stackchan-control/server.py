@@ -366,6 +366,9 @@ def create_app(controller, public_hosts=()):
     async def hardware(request):
         return web.json_response(await controller.command({'op': 'hardware'}))
 
+    async def budget(request):
+        return web.json_response(await controller.command({'op': 'budget'}))
+
     async def usage(request):
         try:
             period = {key: int(request.query.get(key, '0').replace('-', '')) for key in ('from', 'to')}
@@ -516,6 +519,7 @@ def create_app(controller, public_hosts=()):
     app.router.add_get('/api/display', display_settings)
     app.router.add_post('/api/display', display_settings)
     app.router.add_get('/api/hardware', hardware)
+    app.router.add_get('/api/budget', budget)
     app.router.add_get('/api/usage', usage)
     app.router.add_get('/api/listening-stats', usage)
     app.router.add_get('/api/history', history)

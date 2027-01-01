@@ -234,6 +234,8 @@ int main() {
   assert(std::abs(DeepSeekRates.cost(1000000, 500000, 1000000) - 1.37) < 1e-9);
   assert(std::abs(TerraRates.cost(1000000, 500000, 1000000) - 5.525) < 1e-9);
   assert(std::abs(Gpt4oMiniRates.cost(1000000, 2000000, 1000000) - 0.675) < 1e-9);
+  assert(std::abs(AbacusDeepSeekFlashRates.cost(1000000, 500000, 1000000) - 1.353) < 1e-9);
+  assert(std::abs(AbacusFlashLiteRates.cost(1000000, 0, 1000000) - 2.8) < 1e-9);
   assert(!toDay(20260229));
   assert(!toDay(20261301));
   assert(!toDay(20191231));

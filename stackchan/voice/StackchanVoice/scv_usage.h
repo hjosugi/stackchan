@@ -1,6 +1,7 @@
 #pragma once
 #include <mutex>
 #include "scv_usage_policy.h"
+#include "scv_rust.h"
 #include "scv_listening_policy.h"
 
 namespace {
@@ -41,6 +42,7 @@ void usageClockTick() {
     prefs.putUInt("usage_start", day);
   }
   listeningLedger.tick(day, millis(), [](uint32_t index, const scv_listening::Day& entry) {
+    if (index >= scv_usage::RetainedDays) return false;
     char key[12];
     snprintf(key, sizeof(key), "listen%02lu", static_cast<unsigned long>(index));
     return prefs.putBytes(key, &entry, sizeof(entry)) == sizeof(entry);
@@ -73,6 +75,7 @@ bool usageJson(JsonObject out, uint32_t from, uint32_t to, bool listening) {
   }
   const auto total = usageLedger.between(first, last);
   out["listening_supported"] = true;
+  out["budget_supported"] = true;
   out["recorded_from"] = scv_usage::fromDay(usageStarted);
   out["partial"] = today && first < max(usageStarted, today - scv_usage::RetainedDays + 1);
   out["input_tokens"] = total.input;
@@ -95,20 +98,6 @@ uint32_t monthKey() {
   return 0;
 }
 
-void rolloverIfNeeded() {
-  uint32_t cur = monthKey();
-  uint32_t saved = prefs.getUInt("month", 0);
-  if (cur != 0 && cur != saved) {
-    prefs.putUInt("month", cur);
-    prefs.putULong("in_tok", 0);
-    prefs.putULong("out_tok", 0);
-    prefs.putULong("cached_tok", 0);
-    prefs.putDouble("llm_usd", 0);
-    prefs.putUInt("stt_ms", 0);
-    prefs.putDouble("stt_usd", 0);
-  }
-}
-
 double monthlyLlmCostUsd() {
   if (prefs.isKey("llm_usd")) return prefs.getDouble("llm_usd");
   // Migrate the current month's DeepSeek usage on the first chat after an upgrade.
@@ -121,44 +110,163 @@ double monthlySttCostUsd() {
   return prefs.getUInt("stt_ms", 0) / 60000.0 * kPriceSttPerMin;
 }
 
-float estimatedCostUsd() {
-  return monthlyLlmCostUsd() + monthlySttCostUsd();
+constexpr scv_budget::Limits budgetLimits{SCV_ABACUS_MONTHLY_CREDITS, SCV_MONTHLY_BUDGET_USD};
+constexpr const char* budgetKey = "budget_v1";
+scv_budget::State budget;
+bool budgetError = false, rustCoreReady = false;
+
+void loadBudget() {
+  rustCoreReady = rustCoreCheck();
+  if (prefs.isKey(budgetKey)) {
+    scv_budget::State saved;
+    budgetError = prefs.getBytesLength(budgetKey) != sizeof(saved) ||
+                  prefs.getBytes(budgetKey, &saved, sizeof(saved)) != sizeof(saved) ||
+                  !scv_budget::valid(saved);
+    if (!budgetError) budget = saved;
+  } else {
+    // バージョン更新で従来の月額をリセットしない。旧キーと日別の記録は残す。
+    budget.month = prefs.getUInt("month", 0);
+    budget.usd = monthlyLlmCostUsd() + monthlySttCostUsd();
+    budgetError = !scv_budget::valid(budget);
+    if (budgetError) budget = {};
+  }
 }
 
-void addUsage(uint32_t in_tok, uint32_t out_tok, uint32_t stt_ms, uint32_t cached_tok = 0,
-              double reportedCostUsd = -1) {
-  usageClockTick();
+// usageMutex の中で呼ぶ。書けなかったら再起動後に再読込するまでクラウド送信を止める。
+bool saveBudget(const scv_budget::State& next) {
+  if (!scv_budget::valid(next) || prefs.putBytes(budgetKey, &next, sizeof(next)) != sizeof(next)) {
+    budgetError = true;
+    return false;
+  }
+  budget = next;
+  return true;
+}
+
+scv_budget::Period budgetPeriod() {
+  return scv_budget::period(time(nullptr), SCV_ABACUS_RENEWAL_DAY, SCV_ABACUS_RENEWAL_MINUTE);
+}
+
+const char* budgetMessage(scv_budget::Stop stop) {
+  using scv_budget::Stop;
+  switch (stop) {
+    case Stop::Core: return "音声と予算の起動テストに失敗しました";
+    case Stop::Clock: return "時計を合わせるまでクラウドを休むね";
+    case Stop::Storage: return "予算を保存できないのでクラウドを休むね";
+    case Stop::Dollars: return "今月の予算が足りないのでクラウドを休むね";
+    case Stop::Week: return "今週の残りが少ないので Abacus を休むね";
+    case Stop::Month: return "今月の残りが少ないので Abacus を休むね";
+    default: return "";
+  }
+}
+
+scv_budget::Stop budgetSnapshot(scv_budget::State& view, const scv_budget::Period& period, bool abacus) {
+  std::lock_guard<std::mutex> guard(usageMutex);
+  view = budget;
+  if (!rustCoreReady) return scv_budget::Stop::Core;
+  auto stop = budgetError ? scv_budget::Stop::Storage : scv_budget::advance(view, period);
+  return stop == scv_budget::Stop::None ? scv_budget::check(view, budgetLimits, abacus, 0) : stop;
+}
+
+void budgetJson(JsonObject out) {
+  scv_budget::State view;
+  const auto period = budgetPeriod();
+  const bool abacus = isAbacus(kCloudLlm) || isAbacus(kCloudStt);
+  const auto stop = budgetSnapshot(view, period, abacus);
+  out["rust_ok"] = rustCoreReady;
+  out["reason"] = budgetMessage(stop);
+  out["monthly_usd"] = view.usd;
+  out["limit_usd"] = budgetLimits.monthlyUsd;
+  if (abacus) {
+    if (isAbacus(kCloudLlm)) out["chat_model"] = kCloudLlm.model;
+    if (isAbacus(kCloudStt)) out["stt_model"] = kCloudStt.model;
+    out["reserve"] = scv_budget::scv_budget_hold() / 100.0;
+    out["week"] = view.week;
+    out["week_used"] = view.weekly / 100.0;
+    out["week_limit"] = budgetLimits.weekly() / 100.0;
+    out["month_used"] = view.monthly / 100.0;
+    out["month_limit"] = budgetLimits.monthly() / 100.0;
+    out["week_held"] = view.held / 100.0;
+    out["next_reset"] = period.nextReset;
+  }
+}
+
+void showBudget() {
+  scv_budget::State view;
+  const bool abacus = isAbacus(kCloudLlm) || isAbacus(kCloudStt);
+  const auto stop = budgetSnapshot(view, budgetPeriod(), abacus);
+  if (stop == scv_budget::Stop::Core || stop == scv_budget::Stop::Clock || stop == scv_budget::Stop::Storage) {
+    say(budgetMessage(stop));
+    return;
+  }
+  char text[240];
+  if (abacus) {
+    snprintf(text, sizeof(text), "この本体は今週 %.2f / %.2f、今期 %.2f / %.2f クレジット。%s",
+             view.weekly / 100.0, budgetLimits.weekly() / 100.0,
+             view.monthly / 100.0, budgetLimits.monthly() / 100.0, budgetMessage(stop));
+  } else {
+    snprintf(text, sizeof(text), "この本体は今月 約 %.4f / %.2f ドル。%s",
+             view.usd, budgetLimits.monthlyUsd, budgetMessage(stop));
+  }
+  say(text);
+}
+
+scv_usage::TokenRates chatRates(const Endpoint& ep) {
+  if (isAbacus(ep)) return scv_usage::AbacusDeepSeekFlashRates;
+  if (isOpenAiChat(ep))
+    return strcmp(ep.model, "gpt-6.1-terra") == 0 ? scv_usage::TerraRates : scv_usage::Gpt4oMiniRates;
+  return scv_usage::DeepSeekRates;
+}
+
+double audioCost(const Endpoint& ep, uint32_t ms) {
+  double rate = kPriceSttPerMin;
+  if (isDeepgramStt(ep)) rate = 0.0043;
+  else if (isOpenAiChat(ep) && strcmp(ep.model, "gpt-transcribe") == 0) rate = 0.0045;
+  return ms / 60000.0 * rate;
+}
+
+// 会話と録音の全経路で HTTP POST より先に呼ぶ。LAN の Whisper は cloud モードでも対象外。
+bool reserveBudget(scv_budget::Request& request, const Endpoint& ep, size_t chatBytes, uint32_t sttMs) {
+  if (!ep.tls) return true;
+  request.abacus = isAbacus(ep);
+  if (isOpenCodeGo(ep)) request.usdHold = 0.01;  // 精算には Go が返す実請求額を使う
+  else if (sttMs && !request.abacus) request.usdHold = audioCost(ep, sttMs);
+  else if (sttMs) request.usdHold = scv_usage::AbacusFlashLiteRates.cost(1024 + sttMs / 10, 0, 512);
+  else request.usdHold = chatRates(ep).cost(chatBytes + 512, 0, 512);
+
+  using scv_budget::Stop;
+  Stop stop;
   {
     std::lock_guard<std::mutex> guard(usageMutex);
-    if (usageToday) {
-      auto& day = usageLedger.record(usageToday,
-                                     {in_tok, min(cached_tok, in_tok), out_tok, stt_ms, stt_ms ? 0u : 1u});
-      char key[12];
-      snprintf(key, sizeof(key), "usage%02lu",
-               static_cast<unsigned long>(usageToday % scv_usage::RetainedDays));
-      usageSaveFailed = prefs.putBytes(key, &day, sizeof(day)) != sizeof(day);
-    }
+    request.before = budget;
+    if (!rustCoreReady) stop = Stop::Core;
+    else stop = budgetError ? Stop::Storage : scv_budget::advance(request.before, budgetPeriod());
+    if (stop == Stop::None) stop = scv_budget::check(request.before, budgetLimits, request.abacus, request.usdHold);
+    if (stop == Stop::None && !saveBudget(request.billed(-1, -1))) stop = Stop::Storage;
   }
-  rolloverIfNeeded();
-  if (stt_ms) {
-    double rate = kPriceSttPerMin;
-    if (isDeepgramStt(kCloudStt)) rate = 0.0043;
-    else if (isOpenAiChat(kCloudStt) && strcmp(kCloudStt.model, "gpt-transcribe") == 0) rate = 0.0045;
-    const double cost = reportedCostUsd >= 0 ? reportedCostUsd : stt_ms / 60000.0 * rate;
-    prefs.putDouble("stt_usd", monthlySttCostUsd() + cost);
-  } else if (reportedCostUsd >= 0) {
-    prefs.putDouble("llm_usd", monthlyLlmCostUsd() + reportedCostUsd);
-  } else if (in_tok || out_tok) {
-    auto rates = scv_usage::DeepSeekRates;
-    if (isOpenAiChat(kCloudLlm)) {
-      rates = strcmp(kCloudLlm.model, "gpt-6.1-terra") == 0 ? scv_usage::TerraRates : scv_usage::Gpt4oMiniRates;
-    }
-    prefs.putDouble("llm_usd", monthlyLlmCostUsd() + rates.cost(in_tok, cached_tok, out_tok));
+  if (stop != Stop::None) say(budgetMessage(stop));
+  return stop == Stop::None;
+}
+
+void addUsage(const scv_budget::Request& request, const Endpoint& ep, uint32_t in_tok, uint32_t out_tok,
+              uint32_t stt_ms, uint32_t cached_tok = 0, JsonObjectConst usage = {}) {
+  if (!ep.tls) return;
+  double cost = -1;
+  if (isOpenCodeGo(ep)) cost = usage["cost"] | -1.0;
+  else if (stt_ms && !request.abacus) cost = audioCost(ep, stt_ms);
+  else if (usage["prompt_tokens"].is<uint32_t>() && usage["completion_tokens"].is<uint32_t>()) {
+    const auto rates = stt_ms ? scv_usage::AbacusFlashLiteRates : chatRates(ep);
+    cost = rates.cost(in_tok, cached_tok, out_tok);
   }
-  prefs.putULong("in_tok", prefs.getULong("in_tok", 0) + in_tok);
-  prefs.putULong("out_tok", prefs.getULong("out_tok", 0) + out_tok);
-  prefs.putULong("cached_tok", prefs.getULong("cached_tok", 0) + cached_tok);
-  prefs.putUInt("stt_ms", prefs.getUInt("stt_ms", 0) + stt_ms);
+  const double credits = usage["credits_used"] | -1.0;
+  usageClockTick();
+  std::lock_guard<std::mutex> guard(usageMutex);
+  saveBudget(request.billed(cost, credits));
+  if (usageToday) {
+    auto& day = usageLedger.record(usageToday, {in_tok, min(cached_tok, in_tok), out_tok, stt_ms, stt_ms ? 0u : 1u});
+    char key[12];
+    snprintf(key, sizeof(key), "usage%02lu", static_cast<unsigned long>(usageToday % scv_usage::RetainedDays));
+    usageSaveFailed = prefs.putBytes(key, &day, sizeof(day)) != sizeof(day);
+  }
 }
 
 void showUsage(const String& question) {

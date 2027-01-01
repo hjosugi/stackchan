@@ -1,7 +1,7 @@
 #pragma once
 #define SCV_REMOTE_TOKEN ""
 #define SCV_BUILD_ID "ci"
-#define SCV_FIRMWARE_VERSION "0.7.17"
+#define SCV_FIRMWARE_VERSION "0.8.0"
 
 // CI用の安全な例。実機用の値はbuild.shが無視対象の
 // stackchan_voice_secrets.h へ生成します。ここには実キーを書かないこと。
@@ -38,8 +38,11 @@
 // PCが到達可能なら完全ローカルへ自動切替（1=有効）。
 #define SCV_PREFER_LOCAL 1
 
-// 使いすぎ防止。1か月の目安コスト（USD）。cloud利用分のみ課金。
+// クラウド会話・音声認識の月額上限（概算USD）と Abacus の契約枠・更新日時。
 #define SCV_MONTHLY_BUDGET_USD 5.0f
+#define SCV_ABACUS_MONTHLY_CREDITS 20000
+#define SCV_ABACUS_RENEWAL_DAY 1
+#define SCV_ABACUS_RENEWAL_MINUTE 0
 
 // PCなしの顔照合（RapidAPI AI All-in-One）。CIでは使わない。
 #define SCV_FACE_ID 0

@@ -18,7 +18,7 @@ tasks:
       - ./scripts/scan-secrets.sh
 
   setup:stackchan:
-    desc: Wi-Fi、会話先（DeepSeek / OpenAI GPT / OpenCode Go）、本体マイクの音声認識先とキー、予算、顔照合を設定する
+    desc: Wi-Fi、会話先（DeepSeek / OpenAI GPT / OpenCode Go / Abacus）、本体マイクの音声認識先とキー、予算、顔照合を設定する
     aliases: [setup:wizard]
     cmds:
       - ./scripts/setup-wizard.sh
@@ -138,6 +138,30 @@ tasks:
     desc: "対話実行: 確認してから書き込む（バックアップ不可時。復旧はM5Burner前提）"
     cmds:
       - ./stackchan/voice/flash.sh --interactive --allow-flash --replace-factory-firmware --official-recovery-ready
+
+  stackchan:rust:test:
+    desc: Rust 版の本体ロジックと MCP を実機なしで検査する
+    cmds:
+      - cargo fmt --manifest-path stackchan/voice/firmware/Cargo.toml --check
+      - cargo fmt --manifest-path pc/stackchan-mcp/Cargo.toml --check
+      - cargo test --locked --manifest-path stackchan/voice/firmware/Cargo.toml --target-dir .local/build/akfw-host
+      - cargo test --locked --manifest-path pc/stackchan-mcp/Cargo.toml --target-dir .local/build/mcp
+
+  stackchan:mcp:build:
+    desc: Rust 製の MCP サーバーをビルドする
+    cmds:
+      - ./pc/stackchan-mcp/build.sh
+
+  stackchan:mcp:verify:
+    desc: ペアリング済みの実機と導入記録を MCP の読み取り操作だけで確認する
+    cmds:
+      - AKFW_VERIFY_HOME="$PWD/.local" cargo test --locked --manifest-path pc/stackchan-mcp/Cargo.toml --target-dir .local/build/mcp --test stdio -- paired_read_only --exact --ignored --nocapture
+
+  stackchan:mcp:
+    desc: ビルド済みの MCP サーバーを標準入出力で起動する
+    silent: true
+    cmds:
+      - ./.local/build/mcp/release/stackchan-mcp {{.CLI_ARGS}}
 
   stackchan:status:
     desc: ローカル管理アプリから実機の版・ビルドID・音声設定を照合する

@@ -51,9 +51,13 @@ def source_id(selected=None):
     selected = selected_plugins() if selected is None else validate_plugins(selected)
     digest = hashlib.sha256()
     digest.update(json.dumps(selected, separators=(',', ':')).encode())
-    paths = [ROOT / 'versions.env', VOICE / 'VERSION', VOICE / 'build.sh',
+    paths = [ROOT / 'versions.env', ROOT / 'scripts/lib/rust-paths.sh', VOICE / 'VERSION', VOICE / 'build.sh',
              VOICE / 'patch-avatar.py', VOICE / 'package-info.py', VOICE / 'plugins.json',
              VOICE / 'wake-model.py', VOICE / 'StackchanVoice/partitions.csv']
+    paths += [VOICE / 'rust' / name for name in ('build.sh', 'Cargo.toml', 'Cargo.lock')]
+    paths += sorted((VOICE / 'rust/src').rglob('*.rs'))
+    paths += [VOICE / 'firmware' / name for name in ('build.py', 'Cargo.toml', 'Cargo.lock', 'sdk.h')]
+    paths += sorted((VOICE / 'firmware/src').rglob('*.rs'))
     paths += sorted((VOICE / 'StackchanVoice').rglob('*.h'))
     paths += sorted((VOICE / 'StackchanVoice').glob('*.ino'))
     for path in paths:
@@ -86,9 +90,22 @@ def file_digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
-def verify_build(build):
+def auxiliary_digests(build):
+    version = next(line.split('=', 1)[1] for line in (ROOT / 'versions.env').read_text().splitlines()
+                   if line.startswith('M5_CORE_VERSION='))
+    ota = (ROOT / '.local/arduino/data/packages/m5stack/hardware/esp32' / version /
+           'tools/partitions/boot_app0.bin')
+    paths = [build / f'StackchanVoice.ino.{name}.bin' for name in ('bootloader', 'partitions')] + [ota]
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+
+
+def verify_build(build, *, require_rust=False):
     data = json.loads((build / 'package.json').read_text())
-    if file_digest(build / 'StackchanVoice.ino.bin') != data.get('sha256'):
+    if (require_rust or data.get('runtime') == 'rust') and (
+            data.get('runtime') != 'rust' or data.get('auxiliary_sha256') != auxiliary_digests(build)
+            or data.get('source_id') != source_id(data.get('plugins'))):
+        raise ValueError('Rust ビルドのソース・ブートローダー・パーティションの照合に失敗しました。')
+    if not data.get('sha256') or file_digest(build / 'StackchanVoice.ino.bin') != data.get('sha256'):
         raise ValueError('ビルドしたファームウェアのSHA-256が一致しません。')
     if file_digest(build / 'stackchan-models.bin') != data.get('models_sha256'):
         raise ValueError('呼びかけモデルのSHA-256が一致しません。')
@@ -108,17 +125,18 @@ def main():
     elif action == 'verify-backup':
         verify_backup(sys.argv[2], int(sys.argv[3]))
     elif action == 'verify-build':
-        verify_build(build)
+        verify_build(build, require_rust=True)
     elif action == 'built':
         binary = build / 'StackchanVoice.ino.bin'
         write_receipt(build / 'package.json', {'package': 'stackchan-voice', 'target': 'M5StackChan K151',
+                      'runtime': 'rust', 'auxiliary_sha256': auxiliary_digests(build),
                       'version': (VOICE / 'VERSION').read_text().strip(), 'source_id': sys.argv[2],
                       'plugins': plugins_from_mask(int(sys.argv[3])) if len(sys.argv) > 3 else selected_plugins(),
                       'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
                       'models_sha256': file_digest(build / 'stackchan-models.bin'),
                       'built_at': datetime.now(timezone.utc).isoformat()})
     elif action == 'installed':
-        data = verify_build(build)
+        data = verify_build(build, require_rust=True)
         data['installed_at'] = datetime.now(timezone.utc).isoformat()
         write_receipt(ROOT / '.local/packages/stackchan-voice.json', data)
     else:

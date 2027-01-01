@@ -4,13 +4,14 @@
 
 AKFW は M5Stack StackChan K151（CoreS3）用のファームウェアです。このリポジトリには、ファームウェア、本体を操作する PC の管理画面、安全に書き込むためのスクリプトがあります。M5Stack 全般の開発環境と Cardputer は [hjosugi/m5stack](https://github.com/hjosugi/m5stack) にあります。
 
-AKFW 0.7.17 は顔を表示し、吹き出しで答えます。PC やスマートフォンからの文字、画面のタップ、頭のタッチ、名前での呼びかけで話せます。返事は DeepSeek、OpenAI (GPT)、OpenCode Go、または LAN 上の LLM から受け取ります。頭のタッチ・なでる・長くさわる、ゆらす、顔の前に手をかざす、部屋が暗くなる・明るくなる、のそれぞれに動作を選べます。音声入力、名前での呼びかけ、記憶、カメラの顔照合、自律動作はプラグインで追加します。
+AKFW 0.8.0 は顔を表示し、吹き出しで答えます。PC やスマートフォンからの文字、画面のタップ、頭のタッチ、名前での呼びかけで話せます。返事は DeepSeek、OpenAI (GPT)、OpenCode Go、Abacus RouteLLM、または LAN 上の LLM から受け取ります。頭のタッチ・なでる・長くさわる、ゆらす、顔の前に手をかざす、部屋が暗くなる・明るくなる、のそれぞれに動作を選べます。音声入力、名前での呼びかけ、記憶、カメラの顔照合、自律動作はプラグインで追加します。
 
 ## 構成
 
 | 場所 | 内容 |
 | --- | --- |
-| [`stackchan/voice/`](stackchan/voice/) | AKFW のソース、ビルド・書き込みスクリプト、プラグイン一覧 |
+| [`stackchan/voice/`](stackchan/voice/README.ja.md) | Rust 製の AKFW、ビルド・書き込みスクリプト、プラグイン一覧 |
+| [`pc/stackchan-mcp/`](docs/ja/stackchan-mcp.md) | Rust 版 MCP。標準は読み取り専用で、本体に Wi-Fi で接続 |
 | [`pc/stackchan-control/`](pc/stackchan-control/) | 管理画面。会話、顔とカメラ、首、設定、ファームの更新 |
 | [`pc/stackchan-sim/`](pc/stackchan-sim/) | 実機なしで会話と顔を試すシミュレーター |
 | [`stackchan/screen-link/`](stackchan/screen-link/) | 公式ファームに PC 画面の表示を足したもの |
@@ -34,7 +35,7 @@ task stackchan:flash:run
 task stackchan:control             # http://127.0.0.1:8781
 ```
 
-キーと Wi-Fi は Git 管理外の `stackchan/voice/.env` に保存します。リポジトリ直下の `.env` に `OPENGO=` と `RAPIDAPI=` を置いても読みます。
+キーと Wi-Fi は Git 管理外の `stackchan/voice/.env` に保存します。リポジトリ直下の `.env` に `ABACUS_API_KEY=`、`OPENGO=`、`RAPIDAPI=` を置いても読みます。MCP のビルドは `task stackchan:mcp:build` です。
 
 ## 説明書
 

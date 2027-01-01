@@ -45,7 +45,7 @@ def validate_command(data):
     op = data.get("op")
     if op not in ("timer", "move", "home", "stop", "heartbeat", "status", "chat", "chat_status", "chat_reset", "mic_settings", "mic_config", "mic_calibrate", "mic_cancel", "screen_settings", "screen_config",
                   'assistant_settings', 'assistant_config', 'hardware', 'usage', 'listening_stats', 'history', 'behavior_settings', 'behavior_config', 'sleep', 'wake', 'autonomy_pause', 'autonomy_resume', 'device_update', 'device_update_ack', 'memory', 'memory_delete', 'memory_organize', 'memory_summary',
-                  'memory_config', 'brain', 'sensors', 'sensor_test'):
+                  'memory_config', 'brain', 'sensors', 'sensor_test', 'budget'):
         raise ValueError("未対応の操作です。")
     result = {"op": op}
     if op == 'timer':

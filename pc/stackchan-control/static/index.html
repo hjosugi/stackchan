@@ -184,7 +184,7 @@
         <form id="sensor-form"><fieldset id="sensor-fields" disabled>
           <legend class="sr-only">センサーで起きたことと動作</legend>
           <div id="sensor-list"></div>
-          <p class="hint">「試す」は本体に保存済みの動作で動きます。</p>
+          <p class="hint">接続したセンサーは保存済みの動作を試せます。「起きて聞く」を試すと録音が始まり、声を検出すると音声認識に送ります。</p>
           <button id="sensor-save" type="submit">センサーの動作を保存する</button>
         </fieldset></form>
         <dl class="device-info" aria-label="センサーの値"><div><dt>頭のタッチ</dt><dd id="sensor-head">—</dd></div><div><dt>加速度</dt><dd id="sensor-accel">—</dd></div><div><dt>近接・明るさ</dt><dd id="sensor-light">—</dd></div><div><dt>最後に反応したこと</dt><dd id="sensor-last">—</dd></div></dl>
@@ -273,6 +273,17 @@
       <h2 id="info-title">本体の情報</h2>
       <dl class="device-info"><div><dt>ファームウェア</dt><dd id="device-version">—</dd></div><div><dt>電池残量（電圧からの目安）</dt><dd id="device-battery">—</dd></div><div><dt>SDカード</dt><dd id="device-storage">—</dd></div></dl>
       <p id="info-state" class="hint" role="status">本体に接続すると確認できます。</p>
+      <section id="budget-panel" class="remote-info" aria-labelledby="budget-title" hidden>
+        <h2 id="budget-title">本体のクラウド利用枠</h2>
+        <dl class="device-info" id="budget-counts">
+          <div><dt>今月の概算料金と上限</dt><dd id="budget-usd"></dd></div>
+          <div><dt id="budget-week-label">Abacus 今週</dt><dd id="budget-week"></dd></div>
+          <div><dt>Abacus 今期</dt><dd id="budget-month"></dd></div>
+          <div><dt>次の枠の開始（日本時間）</dt><dd id="budget-reset"></dd></div>
+        </dl>
+        <p id="budget-note" class="hint"></p>
+        <p id="budget-state" role="status"></p>
+      </section>
       <section class="remote-info" aria-labelledby="usage-title">
         <h2 id="usage-title">期間別の使用量</h2>
         <label for="usage-period">集計する期間（日本時間）</label><select id="usage-period"><option value="today">今日</option><option value="week">直近7日</option><option value="month" selected>今月</option><option value="30days">直近30日</option><option value="custom">日付を指定</option></select>

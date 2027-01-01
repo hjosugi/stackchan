@@ -1,0 +1,29 @@
+[package]
+name = "akfw"
+version = "0.8.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+embedded-graphics = "0.8"
+u8g2-fonts = "0.8"
+libm = "0.2"
+sha2 = { version = "0.10", default-features = false }
+m5stack-avatar-rs = { git = "https://github.com/ciniml/m5stack-avatar-rs", rev = "12b9110a51a120d091f1b3701c97fa094d8135e6" }
+
+[target.'cfg(target_arch = "xtensa")'.dependencies]
+embedded-hal = "1"
+m5drivers-rs = { git = "https://github.com/ciniml/m5drivers-rs", rev = "3834eb4e55261e43d4276af4301963d545ce0577" }
+
+[profile.release]
+opt-level = "s"
+debug = 1
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+overflow-checks = true

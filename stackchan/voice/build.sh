@@ -26,25 +26,13 @@ else
   plugin_mask=$(python3 "$SCRIPT_DIR/package-info.py" plugin-mask)
 fi
 
-# 吹き出しを小さく/狭くする自前パッチをライブラリへ再適用する。
-# arduino-cli lib install（setup時）で純正へ戻るため、毎ビルドで上書きする。
-balloon_src="$SCRIPT_DIR/StackchanVoice/vendor/Balloon.h"
-balloon_dst="$REPO_ROOT/.local/arduino/user/libraries/M5Stack_Avatar/src/Balloon.h"
-if [[ -f $balloon_src && -f $balloon_dst ]] && ! cmp -s "$balloon_src" "$balloon_dst"; then
-  cp "$balloon_src" "$balloon_dst"
-  log "吹き出しパッチを適用しました: Balloon.h"
-fi
-
-python3 "$SCRIPT_DIR/patch-avatar.py" "$REPO_ROOT/.local/arduino/user/libraries/M5Stack_Avatar/src/Face.cpp"
-
 source_sketch="$SCRIPT_DIR/StackchanVoice"
 build_source="$REPO_ROOT/.local/generated/voice/StackchanVoice"
 build_dir="$REPO_ROOT/.local/build/voice"
-fqbn="m5stack:esp32:m5stack_cores3"
 
 if [[ $ci == true ]]; then
   # CIは公開用の例ヘッダだけでコンパイル可否を確認する（実キー不要）。
-  sketch=$source_sketch
+  header=$source_sketch/stackchan_voice_secrets.example.h
   build_dir="$REPO_ROOT/.local/build/voice-ci"
 else
   env_file="$SCRIPT_DIR/.env"
@@ -61,6 +49,9 @@ else
   OPENCODE_API_KEY=''
   OPENCODE_MODEL=deepseek-v4.1-flash
   OPENCODE_STT_MODEL=gemini-4-argon
+  ABACUS_API_KEY=''
+  ABACUS_MONTHLY_CREDITS=20000
+  ABACUS_RENEWAL_JST=01T00:00
   STT_PROVIDER=auto
   DEEPGRAM_API_KEY=''
   STT_API_KEY=''
@@ -89,6 +80,7 @@ else
       WIFI_SSID | WIFI_PASSWORD | CLOUD_LLM_PROVIDER | OPENAI_API_KEY | OPENAI_MODEL | \
         DEEPSEEK_API | DEEPSEEK_HOST | DEEPSEEK_MODEL | \
         OPENCODE_API_KEY | OPENCODE_MODEL | OPENCODE_STT_MODEL | FACE_ID | RAPIDAPI_KEY | \
+        ABACUS_API_KEY | ABACUS_MONTHLY_CREDITS | ABACUS_RENEWAL_JST | \
         STT_PROVIDER | DEEPGRAM_API_KEY | STT_API_KEY | STT_HOST | STT_MODEL | MONTHLY_BUDGET_USD | PREFER_LOCAL | \
         LOCAL_HOST | LOCAL_LLM_PORT | LOCAL_LLM_MODEL | LOCAL_LLM_KEY | LOCAL_STT_PORT | \
         LOCAL_STT_MODEL)
@@ -98,8 +90,9 @@ else
     esac
   done < "$env_file"
 
+  ABACUS_API_KEY=${ABACUS_API_KEY:-$(env_get ABACUS_API_KEY "$M5_ENV_FILE")}
   # .env.exampleの仮値は未設定として扱い、実機へ書き込まない。
-  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API OPENAI_API_KEY OPENCODE_API_KEY DEEPGRAM_API_KEY STT_API_KEY RAPIDAPI_KEY; do
+  for key in WIFI_SSID WIFI_PASSWORD DEEPSEEK_API OPENAI_API_KEY OPENCODE_API_KEY ABACUS_API_KEY DEEPGRAM_API_KEY STT_API_KEY RAPIDAPI_KEY; do
     if [[ ${!key} == change-me || ${!key} =~ ^sk-x+$ ]]; then
       printf -v "$key" '%s' ''
     fi
@@ -118,6 +111,13 @@ else
   [[ -n $WIFI_SSID && -n $WIFI_PASSWORD ]] ||
     die "WIFI_SSID / WIFI_PASSWORD が空か仮値のままです。task setup:stackchan で設定してください。"
   case "$CLOUD_LLM_PROVIDER" in
+    abacus)
+      llm_host=routellm.abacus.ai
+      llm_path=/v1/chat/completions
+      llm_model=deepseek-ai/DeepSeek-V4.1-Flash-1214
+      llm_key=$ABACUS_API_KEY
+      llm_key_name=ABACUS_API_KEY
+      ;;
     deepseek)
       llm_host=$DEEPSEEK_HOST
       llm_path=/chat/completions
@@ -144,14 +144,24 @@ else
       [[ $llm_model == gpt-6.1-terra || $llm_model == gpt-4o-mini ]] ||
         die "OPENAI_MODEL は gpt-6.1-terra / gpt-4o-mini から選んでください。"
       ;;
-    *) die "CLOUD_LLM_PROVIDER は deepseek / openai / opencode-go から選んでください。" ;;
+    *) die "CLOUD_LLM_PROVIDER は deepseek / openai / opencode-go / abacus から選んでください。" ;;
   esac
   STT_PROVIDER=${STT_PROVIDER:-auto}
   stt_path=/v1/audio/transcriptions
   stt_provider=$(resolve_stt_provider "$STT_PROVIDER" "$CLOUD_LLM_PROVIDER" "$STT_HOST")
+  if [[ $CLOUD_LLM_PROVIDER == abacus || $stt_provider == abacus ]]; then
+    [[ $ABACUS_API_KEY =~ ^[A-Za-z0-9._~+/-]+=*$ ]] ||
+      die "Abacus の ABACUS_API_KEY を .env に設定してください。"
+  fi
   stt_tls=true
   stt_port=443
   case "$stt_provider" in
+    abacus)
+      stt_host=routellm.abacus.ai
+      stt_path=/v1/chat/completions
+      stt_model=gemini-3.5-flash-lite
+      stt_key=$ABACUS_API_KEY
+      ;;
     openai)
       stt_host=api.openai.com
       stt_key=$OPENAI_API_KEY
@@ -187,7 +197,7 @@ else
       stt_key=$STT_API_KEY
       stt_model=${STT_MODEL:-whisper-1}
       ;;
-    *) die "STT_PROVIDER は auto / opencode-go / openai / deepgram / local / compatible から選んでください。" ;;
+    *) die "STT_PROVIDER は auto / opencode-go / openai / deepgram / local / compatible / abacus から選んでください。" ;;
   esac
   [[ $FACE_ID == 0 || $FACE_ID == 1 ]] || die "FACE_ID は0か1です。"
   if [[ $FACE_ID == 1 ]]; then
@@ -215,6 +225,11 @@ else
     fi
   done
   [[ $MONTHLY_BUDGET_USD =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "MONTHLY_BUDGET_USD が不正です。"
+  [[ $ABACUS_MONTHLY_CREDITS =~ ^[0-9]{1,7}$ ]] || die "ABACUS_MONTHLY_CREDITS は7桁以内の整数です。"
+  [[ $ABACUS_RENEWAL_JST =~ ^(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):([0-5][0-9])$ ]] ||
+    die "ABACUS_RENEWAL_JST は更新日と時刻を日本時間で指定します（例 01T12:30）。"
+  renewal_day=$((10#${BASH_REMATCH[1]}))
+  renewal_minute=$((10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]}))
   # 整数なら小数点を補い、常に有効なfloatリテラルにする（5 -> 5.0, 5.5 -> 5.5）。
   if [[ $MONTHLY_BUDGET_USD == *.* ]]; then
     budget_literal=$MONTHLY_BUDGET_USD
@@ -225,9 +240,8 @@ else
   escape_c() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 
   mkdir -p "$build_source"
-  # スケッチ直下の .ino / .h（分割したモジュールヘッダを含む）を全部コピーする。
-  # vendor/ はライブラリへ別途あてるパッチなのでコピーしない（重複定義を避ける）。
-  cp "$source_sketch"/*.ino "$source_sketch"/*.h "$source_sketch"/partitions.csv "$build_source/"
+  # arduino-cli upload uses only the sketch name and the verified binary files.
+  cp "$source_sketch/StackchanVoice.ino" "$build_source/"
   umask 077
   # 本体とPCの通信専用鍵。再ビルドで変更せず、ブラウザーへも渡さない。
   remote_token_file="$REPO_ROOT/.local/stackchan-remote-token"
@@ -268,23 +282,17 @@ else
     printf '#define SCV_LOCAL_STT_MODEL "%s"\n' "$(escape_c "$LOCAL_STT_MODEL")"
     printf '#define SCV_PREFER_LOCAL %s\n' "$PREFER_LOCAL"
     printf '#define SCV_MONTHLY_BUDGET_USD %s\n' "$budget_literal"
+    printf '#define SCV_ABACUS_MONTHLY_CREDITS %d\n' "$((10#$ABACUS_MONTHLY_CREDITS))"
+    printf '#define SCV_ABACUS_RENEWAL_DAY %d\n' "$renewal_day"
+    printf '#define SCV_ABACUS_RENEWAL_MINUTE %d\n' "$renewal_minute"
     printf '#define SCV_FACE_ID %s\n' "$FACE_ID"
     printf '#define SCV_RAPIDAPI_KEY "%s"\n' "$(escape_c "$RAPIDAPI_KEY")"
   } > "$build_source/stackchan_voice_secrets.h"
-  sketch=$build_source
+  header=$build_source/stackchan_voice_secrets.h
 fi
 
-log "StackChan音声版をビルドします（実機への書込みなし）。"
-# K151 has PSRAM. Keep the BLE host's buffers off the small internal heap shared
-# by Wi-Fi, camera DMA and task stacks. Apply to both NimBLE C and C++ sources.
-ble_flags="-include \"$source_sketch/scv_build_config.h\""
-arduino_cli compile \
-  --fqbn "$fqbn" \
-  --build-path "$build_dir" \
-  --build-property "compiler.c.extra_flags=$ble_flags" \
-  --build-property "compiler.cpp.extra_flags=-DSCV_PLUGIN_MASK=$plugin_mask $ble_flags" \
-  --warnings all \
-  "$sketch"
+log "AKFW を Rust でビルドします（実機への書き込みなし）。"
+bash "$SCRIPT_DIR/rust/build.sh" --firmware "$header" "$plugin_mask" "$build_dir" "$ci"
 log "ビルド完了: $build_dir"
 if [[ $ci != true ]]; then
   # 呼びかけ（ライブ音声会話）を含むときだけ、本体で「ハイ、スタックチャン」を聞き取るモデルを用意する。

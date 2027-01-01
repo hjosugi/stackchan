@@ -268,10 +268,10 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         client = TestClient(TestServer(control.create_app(self.controller)))
         await client.start_server()
         try:
-            for path in ['/api/hardware', '/api/usage?from=20261201&to=20261202',
+            for path in ['/api/hardware', '/api/budget', '/api/usage?from=20261201&to=20261202',
                          '/api/listening-stats?from=2026-12-01&to=2026-12-02', '/api/behavior', '/api/history', '/api/memory']:
                 self.assertEqual((await client.get(path)).status, 200)
-            self.assertEqual(self.events, [('wifi', op) for op in ['hardware', 'usage', 'listening_stats', 'behavior_settings', 'history',
+            self.assertEqual(self.events, [('wifi', op) for op in ['hardware', 'budget', 'usage', 'listening_stats', 'behavior_settings', 'history',
                                                                    'memory_summary', 'brain']])
             self.assertEqual((await client.get('/api/usage?from=2026-02-29')).status, 400)
             self.assertEqual((await client.get('/api/listening-stats?from=2026-02-29')).status, 400)

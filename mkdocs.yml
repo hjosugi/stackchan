@@ -19,6 +19,7 @@ nav:
   - Home: index.md
   - AKFW firmware: stackchan-voice-firmware.md
   - Admin page: stackchan-control.md
+  - Rust MCP server: stackchan-mcp.md
   - Safe device workflow: safe-workflow.md
   - Recovery: recovery.md
   - Verification: stackchan-verification.md
@@ -29,6 +30,7 @@ nav:
       - 説明書: ja/index.md
       - AKFW ファームウェア: ja/stackchan-voice-firmware.md
       - 管理画面: ja/stackchan-control.md
+      - Rust 版 MCP: ja/stackchan-mcp.md
       - 安全な実機手順: ja/safe-workflow.md
       - 復旧: ja/recovery.md
       - 検証: ja/stackchan-verification.md

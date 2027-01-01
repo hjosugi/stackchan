@@ -122,6 +122,7 @@ void setup() {
   loadScreenSettings();
   loadBehavior();
   loadUsageLedger();
+  loadBudget();
   loadSettings();
   loadConversation();
   sdReady = SD.begin();

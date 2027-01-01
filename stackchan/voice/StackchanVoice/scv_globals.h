@@ -32,6 +32,10 @@ bool isOpenCodeGo(const Endpoint& ep) {
          strncmp(ep.path, "/inference/go/", strlen("/inference/go/")) == 0;
 }
 
+bool isAbacus(const Endpoint& ep) {
+  return ep.tls && strcmp(ep.host, "routellm.abacus.ai") == 0 && strcmp(ep.path, "/v1/chat/completions") == 0;
+}
+
 bool isDeepgramStt(const Endpoint& ep) {
   return ep.tls && strcmp(ep.host, "api.deepgram.com") == 0 && strncmp(ep.path, "/v1/listen?", 11) == 0;
 }

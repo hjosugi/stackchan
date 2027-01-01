@@ -237,7 +237,7 @@
   const voiceOptions = {wake_only: 'wake-only', voice_lights: 'voice-lights'};
   const editedVoiceOptions = new Set();
   let behaviorLoaded = false, behaviorEditing = false, behaviorSaving = false, behaviorPolling = false, behaviorValue = null;
-  // センサーで起きたことと、そのときの動作（0.7.6 の本体から）。並びと番号は本体の scv_sensor_policy.h と同じ。
+  // イベントと動作の順序は AKFW の sense.rs と同じ。
   const sensorEvents = [
     ['head_tap', '頭をタッチ'], ['head_stroke', '頭をなでる'], ['head_hold', '頭を長くさわる（1.5秒）'], ['shake', '本体をゆらす'],
     ['hand_over', '顔の前に手をかざす'], ['room_dark', '部屋が暗くなる（10秒）'], ['room_bright', '部屋が明るくなる（3秒）'],
@@ -245,6 +245,8 @@
   const sensorActionLabels = ['なにもしない', '起きて聞く', '起きる', 'よろこぶ', 'おどろく', '眠る', 'ことばで返す'];
   const sensorAction = {none: 0, listen: 1, wake: 2, happy: 3, surprise: 4, sleep: 5, speak: 6};
   let sensorEditing = false, sensorTesting = false, sensorPolling = false;
+  let sensorReadings;
+  const sensorReady = index => sensorReadings?.[index < 3 ? 'head_ready' : index === 3 ? 'imu_ready' : 'light_ready'] === true;
   const sensorSupported = () => Array.isArray(behaviorValue?.sensor_actions);
   function buildSensorRows() {
     for (const [index, [key, label]] of sensorEvents.entries()) {
@@ -263,7 +265,9 @@
     for (const [index] of sensorEvents.entries()) for (const option of $(`sensor-action-${index}`).options)
       option.disabled = (Number(option.value) === sensorAction.listen && !hasPlugin(plugin.microphone)) ||
         (Number(option.value) === sensorAction.speak && !hasPlugin(plugin.chat));
-    for (const button of document.querySelectorAll('[data-sensor-test]')) button.disabled = sensorTesting || sensorEditing || deviceMenuOpen;
+    for (const [index, button] of document.querySelectorAll('[data-sensor-test]').entries()) {
+      button.disabled = !sensorReady(index) || sensorTesting || sensorEditing || deviceMenuOpen;
+    }
   }
   function updateBehaviorControls() {
     updateTrial();
@@ -372,9 +376,16 @@
   // センサーの値と、最後に反応したこと。
   function sensorAge(ms) { return ms < 60000 ? `${Math.round(ms / 1000)}秒前` : `${Math.round(ms / 60000)}分前`; }
   function showSensorReadings(data) {
+    sensorReadings = data;
+    updateSensorControls();
     $('sensor-head').textContent = data.head_ready ? `前 ${data.head[0]}・中 ${data.head[1]}・後ろ ${data.head[2]}` : 'センサーが見つかりません';
     $('sensor-accel').textContent = data.imu_ready ? `${Number(data.accel_g).toFixed(2)} G` : 'センサーが見つかりません';
     $('sensor-light').textContent = data.light_ready ? `近接 ${data.proximity}・明るさ ${Number(data.lux).toFixed(1)} lux` : 'センサーが見つかりません';
+    for (const [id, errors] of [['head', data.head_errors], ['accel', data.imu_errors], ['light', data.light_errors]]) {
+      if (Number.isSafeInteger(errors) && errors > 0) {
+        $('sensor-' + id).textContent += `（起動後の読み取り失敗 ${errors.toLocaleString('ja-JP')}回）`;
+      }
+    }
     const event = sensorEvents.find(([key]) => key === data.last_event);
     const delay = Number.isFinite(data.last_delay_ms) ? `、検出から動作開始まで${data.last_delay_ms}ミリ秒` : '';
     $('sensor-last').textContent = event ? `${event[1]} → ${sensorActionLabels[data.last_action] ?? '—'}（${sensorAge(data.last_event_age_ms)}${delay}）` : 'まだありません';
@@ -383,7 +394,13 @@
     if (!connected || switching || sensorPolling || !sensorSupported()) return;
     sensorPolling = true; const version = generation;
     try { const data = await api('/api/command', {op: 'sensors'}); if (version === generation) showSensorReadings(data); }
-    catch (error) { setState('sensor-state', error.message, true); }
+    catch (error) {
+      if (version === generation) {
+        sensorReadings = undefined;
+        updateSensorControls();
+        setState('sensor-state', error.message, true);
+      }
+    }
     finally { sensorPolling = false; }
   }
   $('sensor-form').addEventListener('input', () => { sensorEditing = true; setState('sensor-state', '変更は未保存です。'); updateSensorControls(); });
@@ -401,12 +418,15 @@
   // 「試す」。本体に保存済みの動作で、その起きたことを1回動かす。
   $('sensor-list').addEventListener('click', async event => {
     const key = event.target.dataset?.sensorTest;
-    if (!key || !connected || sensorTesting) return;
+    if (!key || !connected || switching || sensorTesting || event.target.disabled) return;
+    const version = generation;
     sensorTesting = true; updateSensorControls();
     try {
-      showSensorReadings(await api('/api/command', {op: 'sensor_test', event: key}));
-      setState('sensor-state', '本体で試しました。'); setTimeout(refreshSensors, 800);
-    } catch (error) { setState('sensor-state', error.message, true); }
+      const data = await api('/api/command', {op: 'sensor_test', event: key});
+      if (version !== generation) return;
+      showSensorReadings(data);
+      setState('sensor-state', '本体にテストを送りました。'); setTimeout(refreshSensors, 800);
+    } catch (error) { if (version === generation) setState('sensor-state', error.message, true); }
     finally { sensorTesting = false; updateSensorControls(); }
   });
 
@@ -512,6 +532,8 @@
   // 接続先を切り替えるときは、未保存の変更も捨てる。
   panels.switching.push(() => {
     editedVoiceOptions.clear();
+    sensorReadings = undefined;
+    for (const id of ['sensor-head', 'sensor-accel', 'sensor-light', 'sensor-last']) $(id).textContent = '—';
     behaviorValue = null;
     behaviorLoaded = behaviorEditing = sensorEditing = false;
     updateBehaviorControls();

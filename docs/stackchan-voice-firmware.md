@@ -2,7 +2,7 @@
 
 [日本語](ja/stackchan-voice-firmware.md)
 
-AKFW 0.7.17 runs on the M5Stack StackChan K151 (CoreS3). It shows a face, answers in a speech bubble, and takes commands from the [admin page](stackchan-control.md) over Wi-Fi or Bluetooth. Replies come from a cloud or LAN LLM. The device speaker is not used.
+AKFW 0.8.0 is Rust firmware for the M5Stack StackChan K151 (CoreS3). It shows a face and answers in a speech bubble. The [admin page](stackchan-control.md) works over Wi-Fi or Bluetooth. The [Rust MCP server](stackchan-mcp.md) uses Wi-Fi. See [K151 wiring and official references](hardware-inventory.md).
 
 ## Plugins
 
@@ -15,7 +15,7 @@ Choose plugins on the admin page under ランチャー → 本体に入れる機
 | 首の操作 (neck) | on | Servos, joystick, home, stop on connection loss |
 | AI会話 (AI chat) | on | Sends text to the LLM |
 | 記憶 (memory) | on | Up to 8192 memories that strengthen when recalled and fade when unused |
-| 回答キャッシュ (answer cache) | on | Reuses an identical request's answer from SD (64 slots, 1 hour) |
+| 回答キャッシュ (answer cache) | on | With history enabled, reuses an identical request from RAM (8 entries, 1 minute) or SD (64 slots, 1 hour) |
 | 会話履歴 (history) | on | Keeps the last 4 turns |
 | プロンプトキャッシュ最適化 | on | Puts the fixed instructions first so API-side caching can hit |
 | タップして音声入力 (voice input) | off | Device microphone and speech recognition |
@@ -27,6 +27,8 @@ Memory, answer cache, history, prompt cache and voice input need AI chat.
 ## Set up, build and flash
 
 Connect only one StackChan by USB and keep the space around the head clear.
+
+The first build downloads the pinned ESP32-S3 Rust compiler and library sources, verifies SHA-256 and extracts them to `.local/esp-rust/`. Your system Rust settings stay unchanged.
 
 ```sh
 nix develop
@@ -41,7 +43,7 @@ task stackchan:flash:run
 task stackchan:status              # compare version and build ID with the install record
 ```
 
-Settings go to `stackchan/voice/.env` (not tracked). The root `.env` may hold `OPENGO=` and `RAPIDAPI=`. `build.sh` generates `stackchan_voice_secrets.h` from them. `task stackchan:build:ci` compiles with the public example header only. Flashing stops unless the target device, the verified backup and both permission flags match. See [Safe device workflow](safe-workflow.md).
+Save settings in the Git-ignored `stackchan/voice/.env`. The root `.env` can also hold `ABACUS_API_KEY=`, `OPENGO=` and `RAPIDAPI=`. The build generates a header and Rust settings under `.local/`. Keep personalized images, generated files and backups private. `task stackchan:build:ci` uses the public example. The [guarded workflow](safe-workflow.md) checks board identity, backup and explicit flash flags.
 
 ## Talk to it
 
@@ -50,14 +52,14 @@ Settings go to `stackchan/voice/.env` (not tracked). The root `.env` may hold `O
 | Text on the admin page | AI chat is installed |
 | Tap the screen | 本体の音声入力 (voice input) is 画面のタップで聞く or 画面のタップと呼びかけで聞く |
 | Touch the head | The head-touch action is 起きて聞く (default) and voice input is not OFF |
-| Say the name, e.g. 「スタックチャン、今日は何曜日？」 | Live voice is installed and voice input includes 呼びかけ |
-| Say 「ハイ、スタックチャン」, then speak | Same as above |
+| Say the name, e.g. 「スタックチャン、今日は何曜日？」 | Live voice is installed, voice includes 呼びかけ, normal transcription mode |
+| Say 「ハイ、スタックチャン」, then speak | Live voice is installed and voice includes 呼びかけ |
 
 「ハイ、スタックチャン」 is detected on the device by esp-sr WakeNet9 (`wn9_histackchan_tts3`). The build fetches the model, checks its SHA-256, and the flash writes it to the `model` partition. By default, to answer the name alone, the device sends every utterance to speech recognition and replies only when the text starts with the name. Brief noises under about 0.2 s are discarded.
 
 Normal hands-free listening keeps the start of the call and checks for about 0.2 seconds of speech within half a second. This keeps widely spaced knocks from adding up to an utterance. When a nearly constant sound such as a fan lasts about 1.3 seconds, the device updates its estimate of the room level and returns to listening even if the sound briefly dips.
 
-A brief noise alone will not show the listening bubble, turn on the recording lights or brighten the sleeping display. These cues wait for sustained speech with changes in volume. Speech with little variation may still go to transcription without the recording cue. See the [microphone settings](stackchan-control.md#microphone) for the level and latest result.
+The [mic settings](stackchan-control.md#microphone) show normal mode levels and the most recent decision. When voice lights are enabled, the LEDs indicate recording. Sending a recording for recognition requires a separate voice check.
 
 In the default mode, if the model is missing or internal RAM is low, the microphone keeps listening for speech and the device checks the transcript for its name. Local detection resumes when enough RAM is available. With the admin app running, use `task stackchan:status` to see the current listening mode and the number of local detections since boot. This count excludes calls recognized from transcripts.
 
@@ -87,15 +89,16 @@ The device answers these locally, without the LLM:
 | Say or type | Result |
 | --- | --- |
 | 「…って覚えて」 | Saves a pinned memory |
-| 「今日の使用量」「usage」 | Token and speech-recognition usage, estimated cost |
+| 「今日の使用量」「usage」 | Token usage for the selected period |
+| 「予算」「今週の予算」 | Current device budget. A typed request stays on the device |
 | 電池・SD・本体情報・プラグインを尋ねる | Measured battery, SD space, version, installed plugins |
 | 「今何時」「今日は何日」 | Device clock |
 | 「パソコン、…」 | Sends the request to Codex on the PC ([admin page](stackchan-control.md)) |
-| 「顔を覚えて、なまえ」 | PC-less face registration (below) |
+| Speak 「顔を覚えて、なまえ」 | Prepares an enrollment name. Confirm on the device before sending an image |
 
 ## Sensor actions
 
-Each sensor event runs one action. Set them on the device (長押し → 会話 → 呼ばれた後の会話・自律動作へ → 自律動作の設定へ → センサーの動作へ) or on the admin page (設定 → センサーの動作).
+Choose an action for each event in the admin page under 設定 → センサーの動作 or on the device under 会話 → 呼ばれた後の会話・センサーへ → 自律動作・センサーへ → センサーの動作へ.
 
 | Event (admin label) | Sensor | Detected when | Default |
 | --- | --- | --- | --- |
@@ -115,27 +118,28 @@ Each sensor event runs one action. Set them on the device (長押し → 会話 
 | よろこぶ | Happy face and a nod |
 | おどろく | Surprised face, 「わっ！」 |
 | 眠る | Goes to sleep |
-| ことばで返す | The LLM replies to the event in one line. Needs AI chat |
+| ことばで返す | Displays a short local phrase for the event with no LLM request |
 
 - The same event acts at most once every 1.5 s; ことばで返す at most once every 15 s. The same action from a different event waits as long too, so a hand that passes the face on its way to the head gets one answer.
 - Events are ignored while the device menu is open.
-- A head tap set to 起きる can run at the front of the queue while waiting for HTTP, including speech recognition. Touch, shake and hand events that waited more than 5 s behind other work are dropped. Light events and 試す are kept.
-- Lux is measured through the front window, so room light reads only a few lux.
-- Nothing triggers during the first second after boot, and the brightness at startup never triggers an event.
-- A sensor that is not found shows センサーなし on the device and センサーが見つかりません on the admin page.
+- Taps, shakes, hand gestures and test events expire after five seconds. Pending recording requests are dropped during other work. Only the latest change in lighting is kept.
+- A failed read discards that sensor’s pending gestures and events. For a sensor already in use, AKFW checks its configuration and reads it again on the next sample (20 ms for touch on the head or acceleration, 100 ms for proximity and light). If that fails, it retries initialization every five seconds for that sensor alone. The admin page distinguishes failed reads since boot from current availability.
+- Events are suppressed for the first second after detection or recovery. Release the head or screen before touching again after reconnection.
+- The front window attenuates light. The first reading establishes a baseline and cannot trigger a brightness event by itself.
+- Unavailable sensors show 未接続 on the device. The admin page disables their 試す buttons and preserves their action settings.
 - The screen tap is set by 本体の音声入力, not here.
 
 ## Device menu
 
-Hold the screen for 700 ms. Tap a row to change its value; the next value after the last returns to the first. とじる saves and returns to the face.
+Hold the screen for 700 ms to open the menu. Tap a row to advance and save its setting. Tap とじる to return to the face.
 
 | Tab | Rows |
 | --- | --- |
 | 会話 | LLM (cloud / local), voice input, history, follow-up → autonomy → sensor actions |
 | マイク | Gain, sensitivity, recording times, input (built-in or PORT.B PDM), reset gain, sensitivity and times |
 | 表示 | Font size, bubble width, scroll speed → sleep settings, sleep now |
-| 情報 | Battery, SD, usage by period, plugin selection and install over the PC |
-| 記憶 | Memory on/off, browse and delete memories, organize now, what to do above 75% |
+| 情報 | Battery, SD, timer, usage, budget and plugin installation via PC |
+| 記憶 | Browse, delete a selected memory, organize and manage registered faces |
 
 ## LLM and speech recognition
 
@@ -146,18 +150,26 @@ Hold the screen for 700 ms. Tap a row to change its value; the next value after 
 | DeepSeek | 1 |
 | OpenAI (GPT) | 2 |
 | OpenCode Go | 3 |
+| Abacus RouteLLM (DeepSeek V4.1 Flash) | 4 |
 | local | OpenAI-compatible server on the LAN (`LOCAL_HOST`, `LOCAL_LLM_PORT`) |
 
 | Speech recognition | Setup choice | Settings |
 | --- | --- | --- |
-| Automatic | 0 | OpenCode Go when chatting through Go, otherwise `STT_HOST` |
+| Automatic | 0 | Same service as chat for OpenCode Go and Abacus, otherwise `STT_HOST` |
 | OpenCode Go | 1 | `OPENCODE_API_KEY` or root `OPENGO`, `OPENCODE_STT_MODEL` |
 | OpenAI | 2 | `OPENAI_API_KEY` (shared with GPT chat) |
 | Deepgram (Nova-3, Japanese) | 3 | `DEEPGRAM_API_KEY` |
 | Whisper on the LAN | 4 | `LOCAL_HOST`, `LOCAL_STT_PORT`, `LOCAL_STT_MODEL` |
 | Compatible API | 5 | `STT_HOST`, `STT_MODEL`, `STT_API_KEY` |
+| Abacus RouteLLM (Gemini 3.5 Flash Lite) | 6 | `ABACUS_API_KEY` |
 
 The LAN server must accept a multipart WAV at `/v1/audio/transcriptions`. In local mode both chat and speech recognition use the LAN.
+
+For Abacus, set `CLOUD_LLM_PROVIDER=abacus` and `STT_PROVIDER=abacus` in `stackchan/voice/.env`. Store `ABACUS_API_KEY` there or in the root `.env`. Keep any existing Go settings and flash the firmware after changing providers.
+
+The firmware selects [DeepSeek V4.1 Flash](https://routellm-apis.abacus.ai/opensource) (`deepseek-ai/DeepSeek-V4.1-Flash-1214`) for chat and `gemini-3.5-flash-lite` for [transcription](https://abacus.ai/help/developer-platform/route-llm/chat-completions/audio). This works without a custom router. A failed request does not automatically switch to OpenCode Go.
+
+Ordinary chat uses up to two recent exchanges and two relevant memory excerpts. It skips excerpts already present in those turns and limits output to 192 tokens each for chat and transcription. `chat_once` sends only the question.
 
 OpenCode Go uses one key for chat and transcription. Models are set in `stackchan/voice/.env`:
 
@@ -166,27 +178,32 @@ OpenCode Go uses one key for chat and transcription. Models are set in `stackcha
 | Chat | `OPENCODE_MODEL` | `deepseek-v4.1-flash` | `glm-5.3-flash`, `hy4-flash` |
 | Transcription | `OPENCODE_STT_MODEL` | `gemini-4-argon` | `mimo-v2.6-flash` (enable it in the Go console first) |
 
-Cloud HTTPS checks certificates against the CA bundle, so the clock must sync over NTP after boot. The usage ledger adds only the cost Go actually charged. Answers get ［予算超過］ once the estimated monthly cost passes the budget set in setup.
+Cloud HTTPS checks certificates against the CA bundle, so the clock must sync over NTP after boot.
+
+### Limit cloud requests from this device
+
+`MONTHLY_BUDGET_USD` in `stackchan/voice/.env` sets an estimated calendar-month limit in Japan time. Before sending a chat or transcription, the device checks the estimated cost. It stops sending if the remaining budget is insufficient, the clock is unsynchronized or the budget cannot be saved. A value of zero disables cloud chat and transcription. Cached answers and LAN services remain available.
+
+For Abacus, set `ABACUS_MONTHLY_CREDITS` to the plan allowance and `ABACUS_RENEWAL_JST` to the renewal day and time. For example, `01T12:00` means noon on the first of each month in Japan. A plan with 20,000 credits gives this device 80%, or 16,000 credits, split into four windows of 4,000. The first three last seven days each. The fourth runs until renewal. Unused credits do not carry forward.
+
+- The device reserves 40 credits before sending and settles against `usage.credits_used` in the response. If fewer than 40 remain, it stops sending. Interrupted requests and missing amounts retain their reservation across reboots.
+- See 情報 or run `task stackchan:status`. Asking by voice still consumes transcription credits.
+- The guard covers Abacus chat, transcription and explicit speech requests from this board. Other devices and web activity are outside its ledger. The final cost is available only after the reply. A request costing more than its reservation could cross the local limit. Dollar totals are estimates.
+- The [Abacus billing FAQ](https://abacus.ai/help/chatllm-ai-super-assistant/faqs/billing) excludes the RouteLLM API from unlimited use of individual ChatLLM models. The firmware cannot disable purchases or overage billing on the account. Check your plan terms and usage log.
 
 ## PC-less face matching
 
-Uses the RapidAPI [AI All-in-One](https://ai-engine.net/apis/all-in-one) service and needs the camera plugin. Put the key in the root `.env` as `RAPIDAPI=` or enter it in setup, answer `y` to 顔照合を使う?, and flash.
+The camera plugin, `FACE_ID=1` and [AI All-in-One on RapidAPI](https://ai-engine.net/apis/all-in-one) are required. Enrollment and matching send an image to a separate service with its own fees and quota.
 
-| Say | Result |
-| --- | --- |
-| 「顔を覚えて、なまえ」「なまえの顔を覚えて」 | Registers the person in front of the camera 1.5 s later (up to 8) |
-| 「わたしはだれ？」 | Matches now and answers |
-| 「なまえの顔を忘れて」 | Deletes that person on RapidAPI and the device |
-| 「顔をぜんぶ忘れて」 | Deletes the whole RapidAPI gallery |
+1. Say 「顔を覚えて、なまえ」 to stage an enrollment name.
+2. Hold the screen and open 記憶 → 顔の登録・確認へ. Choose the staged name to enroll, 顔写真を照合する to match once, or select a person and 選んだ登録の削除を確認 to remove the registration.
+3. Review the destination or selected person and tap 実行する. Remote records use opaque IDs. Names stay on the board. Up to eight registrations are supported.
 
-- When a spoken conversation starts, one camera image is matched. Only a similarity of 90 or more adds a name, and the result is reused for 10 minutes. A result from the PC admin page takes priority.
-- Each call costs 2 credits, failures included. The device stops matching when 6 credits remain for registration and deletion (free plan: 50 credits a month).
-- Only camera images are sent. Names stay on the device; RapidAPI sees a random ID.
-- There is no liveness check. Do not use it for authentication.
+Starting a conversation does not take a picture. 「わたしはだれ」 uses the last recognized person held locally. Do not use face matching for authentication.
 
 ## Neck
 
-- Yaw ±60°, pitch 0–75°, speed 5–45 °/s.
+- Yaw ±60°, pitch 0–75° (minimum target 3°), speed 5–45°/s.
 - The neck does not move at boot. It moves only after a command.
 - It stops 900 ms after the last command from the admin page.
 - The firmware reads the factory servo calibration and never rewrites it.
@@ -198,9 +215,10 @@ The PC admin page is the client. Wi-Fi uses `POST /api/remote` on port 80 (mDNS 
 | Group | Operations |
 | --- | --- |
 | Neck | `status`, `move`, `home`, `stop`, `heartbeat` |
-| Chat | `chat`, `chat_status`, `chat_reset`, `history` |
+| Chat | `chat`, `chat_once`, `chat_status`, `chat_reset`, `history`, `listen`, `speak` |
+| Display and diagnostics | `notify`, `set_face`, `set_led`, `sound`, `diagnostics`, `stacks` |
 | Settings | `behavior_settings`, `behavior_config` (optional `sensor_actions`, 7 values), `mic_settings`, `mic_config` (optional `source` of `internal` or `pdm_b`), `screen_settings`, `screen_config`, `assistant_settings`, `assistant_config` |
-| State | `sleep`, `wake`, `autonomy_pause`, `autonomy_resume`, `hardware`, `usage`, `listening_stats` |
+| State | `sleep`, `wake`, `autonomy_pause`, `autonomy_resume`, `hardware`, `usage`, `budget`, `listening_stats` |
 | Timer | `timer` accepts `action` values `status`, `start`, `pause`, `resume`, `cancel` or `snooze`. Changes require the current `revision`. Starting also takes `seconds` and `label` (72 bytes max). See [device timer](stackchan-control.md#device-timer-and-reminders). |
 | Selected microphone test | `mic_calibrate` (set `level_only` to true for levels or false for a phrase), read `calibration` in `mic_settings`, cancel before sending with `mic_cancel` and `trial_id` |
 | Sensors | `sensors` (readings and last event), `sensor_test` (runs the saved action for one event) |
@@ -214,17 +232,16 @@ The PC admin page is the client. Wi-Fi uses `POST /api/remote` on port 80 (mDNS 
 | Settings, history, usage ledger | NVS |
 | Memories | `memory` partition (9 MB, LittleFS) |
 | Wake-word model | `model` partition |
-| Conversation log, answer cache | SD card (FAT32), when mounted |
+| Conversation log and answer cache | Mounted FAT32 card under `/akfw/` with history enabled. Two rotating logs of up to 40 rows each. The firmware never formats the card |
 
 Settings saved by earlier AKFW versions are carried over on first boot.
 
 ## Known limitations
 
-- The device speaker is not used. The admin page can read replies aloud in the browser.
+- Chat replies appear on screen. Use browser speech or explicitly request [MCP `speak`](stackchan-mcp.md) for synthesis. The device speaker also plays tones and the timer alert.
 - Calling by name sends each detected utterance for recognition by default. 合図の後だけ keeps standby audio on the device.
-- While the device fetches a reply over HTTPS, it does not listen for calls. Listening resumes about 2 s later.
+- Listening pauses during HTTPS calls. After recording and playback, WakeNet needs 63 fresh frames (about two seconds) before it can trigger.
 - There is no two-way voice streaming.
-- Organizing a nearly full memory blocks remote control while it runs.
-- A sleep request from the admin page is ignored while the device menu is open.
-- SD cards must be FAT32. exFAT is not supported.
-- Sensor thresholds are fixed in the firmware (`scv_sensor_policy.h`).
+- Memory requests may wait while an archive is being organized. Sleep requests are rejected during recording or chat.
+- Use FAT32. The device distinguishes an empty slot from a card that cannot be mounted and never formats a card. Keep the card inserted while writing. If access stops, power down before inspecting it. When the device detects removal during a conversation, it will not save that reply to a replacement card.
+- Sensor thresholds live in `firmware/src/sense.rs`.

@@ -19,13 +19,52 @@
       $('device-version').textContent = `AKFW ${data.version}`;
       const charges = {charging: '充電中', discharging: '電池を使用中', idle: '充電・放電は少量', unknown: '確認できません'};
       $('device-battery').textContent = data.battery_percent >= 0 ? `約${data.battery_percent}%・${charges[data.charge_state] || '状態不明'}（${(data.battery_mv / 1000).toFixed(2)} V）` : '確認できません';
-      $('device-storage').textContent = data.sd_mounted ? `空き ${bytesLabel(data.sd_free)} / 合計 ${bytesLabel(data.sd_total)}（使用 ${bytesLabel(data.sd_used)}）` : '未認識・カードを確認してください';
-      setState('info-state', data.age_ms > 15000 ? '情報の更新が遅れています。' : '本体から取得しました。電池の%は目安です。', false);
+      let storage = '未認識・カードを確認してください';
+      if (data.sd_mounted) {
+        storage = `空き ${bytesLabel(data.sd_free)} / 合計 ${bytesLabel(data.sd_total)}（使用 ${bytesLabel(data.sd_used)}）`;
+      } else if (data.sd_present === false) {
+        storage = 'カードなし';
+      } else if (data.sd_present === true) {
+        storage = 'カードを読み込めません。差し込みと形式（FAT32）を確認してください。';
+      }
+      $('device-storage').textContent = storage;
+      if (data.sd_io_error) setState('info-state', 'SDカードの読み書きを停止しました。カードを確認してください。', true);
+      else if (data.sd_present === true && !data.sd_mounted) setState('info-state', 'SDカードへの保存を停止しています。', true);
+      else setState('info-state', data.age_ms > 15000 ? '情報の更新が遅れています。' : '本体から取得しました。電池の%は目安です。', false);
     } catch (error) { setState('info-state', error.message, true); }
     finally { infoPolling = false; }
   }
 
   let usagePolling = false, usageSequence = 0;
+  async function refreshBudget(sequence) {
+    try {
+      const data = await api('/api/budget');
+      if (sequence !== usageSequence) return;
+      const abacus = data.week_limit !== undefined;
+      $('budget-counts').hidden = false;
+      const dollars = data.monthly_usd > 0 && data.monthly_usd < 0.0001 ? '< $0.0001' : `$${data.monthly_usd.toFixed(4)}`;
+      $('budget-usd').textContent = `${dollars} / $${data.limit_usd.toFixed(2)}`;
+      for (const key of ['week','month','reset']) $('budget-' + key).parentElement.hidden = !abacus;
+      $('budget-note').textContent = '';
+      if (abacus) {
+        const count = n => n.toLocaleString('ja-JP', {maximumFractionDigits: 2});
+        $('budget-week-label').textContent = data.week ? `Abacus 第${data.week}週` : 'Abacus 今週';
+        for (const period of ['week','month']) {
+          $('budget-' + period).textContent = `${count(data[period + '_used'])} / ${count(data[period + '_limit'])} クレジット`;
+        }
+        $('budget-reset').textContent = data.next_reset ? new Date(data.next_reset * 1000).toLocaleString('ja-JP',
+          {timeZone:'Asia/Tokyo', month:'long', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
+        $('budget-note').textContent = `この本体からのAbacus API利用分です。残りが${data.reserve}クレジット未満になると送信を止めます。ほかの端末やWebでの使用量は含みません。` +
+          (data.week_held ? `今週の仮確保分 ${count(data.week_held)} クレジットを含みます。` : '');
+      }
+      setState('budget-state', data.reason, !!data.reason);
+    } catch (error) {
+      if (sequence !== usageSequence) return;
+      $('budget-counts').hidden = true;
+      $('budget-note').textContent = '';
+      setState('budget-state', error.message, true);
+    }
+  }
   const outcomes = ['noise', 'short', 'empty', 'stt_error', 'no_name', 'replied', 'reply_error'];
   function listeningState(message, error = false) {
     $('listening-counts').hidden = true;
@@ -79,12 +118,16 @@
       $('usage-stt').textContent = data.time_ready ? `${(data.stt_ms / 1000).toFixed(1)} 秒` : '—';
       setState('usage-state', !data.time_ready ? '本体の時刻を同期しています。'
         : `${range.from} 〜 ${range.to}${data.partial ? '。指定期間の一部だけ記録されています。' : ''}${data.save_error ? ' 本体への記録に失敗しています。' : ''}`, !!data.save_error);
+      $('budget-panel').hidden = !data.budget_supported;
+      if (data.budget_supported) await refreshBudget(sequence);
+      if (sequence !== usageSequence) return;
       if (!data.listening_supported) listeningState('判定の記録には AKFW 0.7.15 以降が必要です。');
       else if (!data.time_ready) listeningState('本体の時刻を同期しています。');
       else await refreshListening(range, sequence);
     } catch (error) {
       if (sequence !== usageSequence) return;
       setState('usage-state', error.message, true);
+      $('budget-panel').hidden = true;
       listeningState('期間を確認できませんでした。', true);
     }
     finally { usagePolling = false; if (sequence !== usageSequence) refreshUsage(); }

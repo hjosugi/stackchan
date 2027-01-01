@@ -23,6 +23,9 @@ struct TokenRates {
 constexpr TokenRates DeepSeekRates{0.27, 0.27, 1.10};
 constexpr TokenRates TerraRates{1.0, 0.05, 5.0};
 constexpr TokenRates Gpt4oMiniRates{0.15, 0.075, 0.60};
+// RouteLLM /v1/models, 2027-01-01. Estimates only, not the subscription credit balance.
+constexpr TokenRates AbacusDeepSeekFlashRates{0.30, 0.006, 1.20};
+constexpr TokenRates AbacusFlashLiteRates{0.30, 0.03, 2.50};
 
 constexpr uint32_t RetainedDays = 32;
 inline bool leap(unsigned y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); }

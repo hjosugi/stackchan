@@ -4,14 +4,10 @@ namespace {
 
 // ---- 音声処理 ---------------------------------------------------------------
 
-// 1チャンクのRMS（無音判定用）。
+static_assert(kSampleRate == 16000 && kMaxSamples == 320000);
+
 double chunkRms(const int16_t* p, size_t n) {
-  uint64_t sum = 0;
-  for (size_t i = 0; i < n; i++) {
-    int32_t v = p[i];
-    sum += static_cast<uint64_t>(v * v);
-  }
-  return sqrt(static_cast<double>(sum) / n);
+  return n ? sqrt(static_cast<double>(scv_audio_energy(p, n)) / n) : 0;
 }
 
 // これより短い録音は物音として扱い、送らない。
@@ -98,43 +94,6 @@ size_t recordUtterance(String& speaker, uint32_t minWaitStartMs = 0) {
   return spoken;
 }
 
-// PCMをWAV(16bit mono)へ包む。bufは呼び出し側がps_mallocで確保。
-size_t wrapWav(const int16_t* pcm, size_t samples, uint8_t* buf) {
-  const uint32_t dataBytes = samples * 2;
-  const uint32_t sr = kSampleRate;
-  uint32_t p = 0;
-  auto put32 = [&](uint32_t v) {
-    buf[p++] = v;
-    buf[p++] = v >> 8;
-    buf[p++] = v >> 16;
-    buf[p++] = v >> 24;
-  };
-  auto put16 = [&](uint16_t v) {
-    buf[p++] = v;
-    buf[p++] = v >> 8;
-  };
-  memcpy(buf + p, "RIFF", 4);
-  p += 4;
-  put32(36 + dataBytes);
-  memcpy(buf + p, "WAVE", 4);
-  p += 4;
-  memcpy(buf + p, "fmt ", 4);
-  p += 4;
-  put32(16);
-  put16(1);
-  put16(1);
-  put32(sr);
-  put32(sr * 2);
-  put16(2);
-  put16(16);
-  memcpy(buf + p, "data", 4);
-  p += 4;
-  put32(dataBytes);
-  memcpy(buf + p, pcm, dataBytes);
-  p += dataBytes;
-  return p;
-}
-
 // OpenCode Go の失敗理由を吹き出しの短い文にする。
 void showOpenCodeError(int status, const String& body, const char* stage) {
   const String message = apiErrorMessage(body);
@@ -152,9 +111,14 @@ void showOpenCodeError(int status, const String& body, const char* stage) {
   }
 }
 
-// 録音を音声入力対応のチャットモデルへ送り、文字起こしだけを返させる。
-// OpenCode Go は Whisper の文字起こしAPIを持たないため、WAVをbase64で渡す。
-bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen, uint32_t sttMs, String& text, bool* received = nullptr) {
+void showAbacusError(int status, const char* stage) {
+  if (status == 401 || status == 403) showStatus("Abacus: キーと利用設定を確認してね", TFT_RED);
+  else if (status == 402 || status == 429) showStatus("Abacus: 利用枠を確認してね", TFT_RED);
+  else showStatus((String("Abacus ") + stage + "エラー: " + status).c_str(), TFT_RED);
+}
+
+// Go と Abacus は chat/completions の input_audio に WAV を base64 で渡す。
+bool transcribeChatAudio(const Endpoint& ep, const uint8_t* pcm, size_t samples, uint32_t sttMs, String& text, bool* received = nullptr) {
   ScvJsonDocument req;
   req["model"] = ep.model;
   req["stream"] = false;
@@ -177,37 +141,36 @@ bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen,
   serializeJson(req, json);
   const int at = json.indexOf("\"@SCV_AUDIO@\"");
   if (at < 0) return false;
-  size_t encodedLen = 0;
-  mbedtls_base64_encode(nullptr, 0, &encodedLen, wav, wavLen);  // NULを含む必要量
-  const size_t tailAt = at + strlen("\"@SCV_AUDIO@\"");
-  const size_t bodyLen = at + 2 + (encodedLen - 1) + (json.length() - tailAt);
-  uint8_t* body = static_cast<uint8_t*>(ps_malloc(bodyLen + 1));
-  if (!body) return false;
-  size_t p = 0, written = 0;
-  memcpy(body, json.c_str(), at);
-  p = at;
-  body[p++] = '"';
-  if (mbedtls_base64_encode(body + p, encodedLen, &written, wav, wavLen) != 0) {
-    free(body);
+  const size_t encodedLen = scv_audio_len(samples, true);
+  if (!encodedLen) return false;
+  const size_t start = size_t(at) + 1;  // プレースホルダーの両端の引用符をそのまま使う
+  const size_t tailAt = start + strlen("@SCV_AUDIO@");
+  const size_t bodyLen = start + encodedLen + (json.length() - tailAt);
+  std::unique_ptr<uint8_t, decltype(&free)> body(static_cast<uint8_t*>(ps_malloc(bodyLen)), free);
+  if (!body) {
+    say("録音を送るメモリが足りません。");
     return false;
   }
-  p += written;
-  body[p++] = '"';
-  memcpy(body + p, json.c_str() + tailAt, json.length() - tailAt);
-  p += json.length() - tailAt;
+  memcpy(body.get(), json.c_str(), start);
+  if (scv_audio_write(pcm, samples, body.get() + start, encodedLen, true) != encodedLen) return false;
+  memcpy(body.get() + start + encodedLen, json.c_str() + tailAt, json.length() - tailAt);
   json = String();
 
+  scv_budget::Request charge;
+  if (!reserveBudget(charge, ep, 0, sttMs)) return false;
   String resp;
-  int status = httpPost(ep, "application/json", body, p, resp);
-  if (status == 502 || status == 503 || status == 504) {
+  int status = httpPost(ep, "application/json", body.get(), bodyLen, resp);
+  if (isOpenCodeGo(ep) && (status == 502 || status == 503 || status == 504)) {
     // 中継先の一時的な失敗（実機で「Upstream response was invalid」の 502 が出た。同じ音をPCから送ると 200）
     Serial.printf("SCV_GO 音声認識 retry status=%d\n", status);
     resp = String();
-    status = httpPost(ep, "application/json", body, p, resp);
+    if (!reserveBudget(charge, ep, 0, sttMs)) return false;
+    status = httpPost(ep, "application/json", body.get(), bodyLen, resp);
   }
-  free(body);
+  body.reset();
   if (status != 200) {
-    if (status <= 0) showStatus("OpenCode Go に つながらない。Wi-Fiを かくにんしてね", TFT_RED);
+    if (isAbacus(ep)) showAbacusError(status, "音声認識");
+    else if (status <= 0) showStatus("OpenCode Go に つながらない。Wi-Fiを かくにんしてね", TFT_RED);
     else showOpenCodeError(status, resp, "音声認識");
     return false;
   }
@@ -221,9 +184,8 @@ bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen,
   // 記録用: 空のときも、音声を受け取ったか（入力トークン）と止まった理由を残す
   Serial.printf("SCV_STT chars=%u finish=%s tokens_in=%u\n", unsigned(text.length()),
                 (const char*)(doc["choices"][0]["finish_reason"] | "?"), unsigned(doc["usage"]["prompt_tokens"] | 0u));
-  // Go bills audio as input tokens; record what the request actually charged.
-  addUsage(doc["usage"]["prompt_tokens"] | 0u, doc["usage"]["completion_tokens"] | 0u, sttMs,
-           doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u, doc["usage"]["cost"] | 0.0);
+  addUsage(charge, ep, doc["usage"]["prompt_tokens"] | 0u, doc["usage"]["completion_tokens"] | 0u,
+           sttMs, doc["usage"]["prompt_tokens_details"]["cached_tokens"] | 0u, doc["usage"]);
   if (received) *received = true;
   return text.length() > 0;
 }
@@ -231,13 +193,13 @@ bool transcribeOpenCodeGo(const Endpoint& ep, const uint8_t* wav, size_t wavLen,
 // STT: 本体の録音を選択中の音声認識先に送る。
 bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text, bool* received = nullptr) {
   const Endpoint& ep = backendLocal ? kLocalStt : kCloudStt;
-  const size_t wavLen = 44 + samples * 2;
-  if (isOpenCodeGo(ep)) {
-    std::unique_ptr<uint8_t, decltype(&free)> wav(static_cast<uint8_t*>(ps_malloc(wavLen)), free);
-    if (!wav) return false;
-    wrapWav(pcm, samples, wav.get());
-    return transcribeOpenCodeGo(ep, wav.get(), wavLen, sttMs, text, received);
+  if (!pcm || !samples || samples > kMaxSamples) return false;
+  const auto* bytes = reinterpret_cast<const uint8_t*>(pcm);
+  if (isOpenCodeGo(ep) || isAbacus(ep)) {
+    return transcribeChatAudio(ep, bytes, samples, sttMs, text, received);
   }
+  const size_t wavLen = scv_audio_len(samples, false);
+  if (!wavLen) return false;
   const bool deepgram = isDeepgramStt(ep);
   const bool openai = ep.tls && strcmp(ep.host, "api.openai.com") == 0;
   String head, tail, contentType = "audio/wav";
@@ -257,8 +219,10 @@ bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text
     return false;
   }
   if (head.length()) memcpy(body.get(), head.c_str(), head.length());
-  wrapWav(pcm, samples, body.get() + head.length());
+  if (scv_audio_write(bytes, samples, body.get() + head.length(), wavLen, false) != wavLen) return false;
   if (tail.length()) memcpy(body.get() + head.length() + wavLen, tail.c_str(), tail.length());
+  scv_budget::Request charge;
+  if (!reserveBudget(charge, ep, 0, sttMs)) return false;
   String resp;
   const int status = httpPost(ep, contentType.c_str(), body.get(), bodyLen, resp);
   body.reset();
@@ -269,7 +233,7 @@ bool transcribe(const int16_t* pcm, size_t samples, uint32_t sttMs, String& text
       showStatus((String("音声認識エラー (") + ep.host + "): " + status).c_str(), TFT_RED);
     return false;
   }
-  if (ep.tls) addUsage(0, 0, sttMs);
+  addUsage(charge, ep, 0, 0, sttMs);
   resp.trim();
   if (openai || deepgram || resp.startsWith("{")) {
     ScvJsonDocument doc;

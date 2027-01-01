@@ -1,7 +1,8 @@
 """Show the running firmware and voice settings through the local control app."""
 import json
 from pathlib import Path
-from urllib.error import URLError
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,7 +10,18 @@ client = build_opener(ProxyHandler({}))
 
 
 def read(path):
-    with client.open('http://127.0.0.1:8781/api/' + path, timeout=8) as response:
+    url = 'http://127.0.0.1:8781/api/' + path
+    try:
+        response = client.open(url, timeout=8)
+    except HTTPError as error:
+        # A restart invalidates the controller's connection. Only replay
+        # this local read once, never an action, denial or invalid reply.
+        error.close()
+        if error.code not in (502, 503, 504):
+            raise
+        time.sleep(0.5)
+        response = client.open(url, timeout=8)
+    with response:
         return json.load(response)
 
 
@@ -25,6 +37,10 @@ def main():
     settings = read('behavior')
     modes = {0: 'オフ', 1: 'タップ', 2: '呼びかけ', 3: 'タップと呼びかけ'}
     print(f"音声入力 {modes[settings['voice_mode']]} / 保存状態 {settings['save_state']}")
+    if board['plugins_mask'] & 1:
+        mic = read('microphone')
+        source = {'pdm_b': 'PORT.B PDM', 'internal': '内蔵'}.get(mic.get('source'), '不明')
+        print(f"マイク {source} / 感度 {mic['sensitivity']} / 録音音量 {mic['gain']}")
     hearing = {
         'trigger': '「ハイ、スタックチャン」の合図待ち（待機中の話し声は送信しません）',
         'no_trigger': '合図を検出できません。待機中の話し声は送信しません。',
@@ -39,6 +55,22 @@ def main():
             print(f"起動後の本体検出 {board['wake_hits']} 回 / 処理 {board.get('loop_stage', '不明')}")
     if board.get('voice_agent'):
         print('呼び名', read('assistant')['name'])
+    if read('usage').get('budget_supported'):
+        budget = read('budget')
+        if 'rust_ok' in budget:
+            if not budget['rust_ok']:
+                raise SystemExit('本体の Rust 起動テストに失敗しました。')
+            print('Rust 起動テスト OK（音声・予算）')
+        if 'week_limit' in budget:
+            if 'chat_model' in budget:
+                print('Abacus 会話', budget['chat_model'])
+            if 'stt_model' in budget:
+                print('Abacus 文字起こし', budget['stt_model'])
+            print(f"Abacus 第{budget['week']}週 {budget['week_used']:,} / {budget['week_limit']:,}、"
+                  f"今期 {budget['month_used']:,} / {budget['month_limit']:,} クレジット")
+        cost = budget['monthly_usd']
+        estimate = '< $0.0001' if 0 < cost < 0.0001 else f'${cost:.4f}'
+        print(f"月額概算 {estimate} / ${budget['limit_usd']:.2f}", budget['reason'])
 
 
 if __name__ == '__main__':

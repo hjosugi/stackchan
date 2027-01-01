@@ -26,6 +26,10 @@ expected_tasks=(
   device:backup:run
   arduino:setup
   stackchan:build
+  stackchan:rust:test
+  stackchan:mcp:build
+  stackchan:mcp:verify
+  stackchan:mcp
   stackchan:build:ci
   stackchan:flash
   stackchan:flash:run

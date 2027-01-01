@@ -179,6 +179,72 @@ $(resolve_stt_provider '' opencode-go example.org) == opencode-go &&
 $(resolve_stt_provider auto deepseek example.org) == compatible &&
 $(resolve_stt_provider '' deepseek '') == openai ]] || fail "既存設定の自動選択"
 
+# Abacus を選んでも以前のプロバイダーの登録値を保持する。
+printf 'ABACUS_API_KEY=root-abacus-test\n' >> "$M5_ENV_FILE"
+set_key OPENCODE_STT_MODEL gemini-4-argon
+ask_chat_provider <<< '4' > /dev/null
+ask_stt_provider <<< '6' > /dev/null
+ask_abacus_budget <<< $'14000\n08T09:05' > /dev/null
+ask_abacus_budget <<< $'\n' > /dev/null
+[[ $(get_key ABACUS_MONTHLY_CREDITS) == 14000 && $(get_key ABACUS_RENEWAL_JST) == 08T09:05 ]] ||
+  fail "Abacus の契約情報の登録と維持"
+[[ $(get_key CLOUD_LLM_PROVIDER) == abacus && $(get_key STT_PROVIDER) == abacus &&
+-z $(get_key ABACUS_API_KEY) && $(get_key OPENCODE_MODEL) == glm-5.3-flash &&
+$(get_key OPENCODE_STT_MODEL) == gemini-4-argon && $(get_key STT_API_KEY) == other-service &&
+$(env_get OPENGO "$M5_ENV_FILE") == root-go-key ]] || fail "Abacus の設定と従来の登録値"
+[[ $(resolve_stt_provider auto abacus example.org) == abacus &&
+$(resolve_stt_provider abacus opencode-go '') == abacus &&
+$(resolve_stt_provider local abacus '') == local ]] || fail "Abacus の自動選択と明示指定"
+
+# 実機用の設定生成まで進め、コンパイラの代わりに終了コード 77 で止める。
+(
+  cd "$TEST_ROOT"
+  mkdir -p scripts/lib bin
+  cp "$REPO_ROOT/versions.env" .
+  cp "$REPO_ROOT"/scripts/lib/{common,rust-paths}.sh scripts/lib/
+  cp "$REPO_ROOT"/stackchan/voice/{VERSION,plugins.json,build.sh,lock.sh,package-info.py,wake-model.py} stackchan/voice/
+  cp -R "$REPO_ROOT/stackchan/voice/StackchanVoice" stackchan/voice/
+  cp -R "$REPO_ROOT/stackchan/voice/rust" stackchan/voice/
+  mkdir -p stackchan/voice/firmware
+  cp -R "$REPO_ROOT"/stackchan/voice/firmware/{src,Cargo.toml,Cargo.lock,build.py,sdk.h} stackchan/voice/firmware/
+  printf 'exit 77\n' > stackchan/voice/rust/build.sh
+  : > stackchan/voice/patch-avatar.py
+  printf '#!/usr/bin/env bash\nexit 77\n' > bin/arduino-cli
+  chmod +x bin/arduino-cli
+  export PATH="$TEST_ROOT/bin:$PATH" M5_ENV_FILE
+  code=0
+  bash stackchan/voice/build.sh --plugins=17 > /dev/null || code=$?
+  [[ $code == 77 ]] || fail "Abacus の設定でコンパイルに到達しない"
+  header=.local/generated/voice/StackchanVoice/stackchan_voice_secrets.h
+  for role in LLM STT; do
+    grep -Fqx "#define SCV_CLOUD_${role}_HOST \"routellm.abacus.ai\"" "$header"
+    grep -Fqx "#define SCV_CLOUD_${role}_PATH \"/v1/chat/completions\"" "$header"
+    grep -Fqx "#define SCV_CLOUD_${role}_KEY \"root-abacus-test\"" "$header"
+  done
+  grep -Fqx '#define SCV_CLOUD_LLM_MODEL "deepseek-ai/DeepSeek-V4.1-Flash-1214"' "$header"
+  grep -Fqx '#define SCV_CLOUD_STT_MODEL "gemini-3.5-flash-lite"' "$header"
+  grep -Fqx '#define SCV_ABACUS_MONTHLY_CREDITS 14000' "$header"
+  grep -Fqx '#define SCV_ABACUS_RENEWAL_DAY 8' "$header"
+  grep -Fqx '#define SCV_ABACUS_RENEWAL_MINUTE 545' "$header"
+  ! grep -Eq 'root-go-key|gemini-4-argon' "$header" || fail "Go の設定が混入した"
+  for bad in 00T00:00 32T00:00 01T24:00 10T23:60; do
+    set_key ABACUS_RENEWAL_JST "$bad"
+    code=0
+    bash stackchan/voice/build.sh --plugins=17 > /dev/null 2>&1 || code=$?
+    [[ $code == 1 ]] || fail "無効な更新時刻を許可した"
+  done
+  set_key ABACUS_RENEWAL_JST 01T00:00
+  set_key ABACUS_MONTHLY_CREDITS 10000000
+  code=0
+  bash stackchan/voice/build.sh --plugins=17 > /dev/null 2>&1 || code=$?
+  [[ $code == 1 ]] || fail "過大な月間枠を許可した"
+  set_key ABACUS_MONTHLY_CREDITS 20000
+  printf 'OPENGO=root-go-key\n' > .env
+  code=0
+  M5_ENV_FILE="$TEST_ROOT/.env" bash stackchan/voice/build.sh --plugins=17 > /dev/null 2>&1 || code=$?
+  [[ $code == 1 ]] || fail "Abacus キーなしで Go に戻ってはいけない"
+)
+
 # 顔照合は選んだときだけ有効にする。キーはルート .env か本体用 .env。
 ask_face_id <<< 'y' > /dev/null
 [[ $(get_key FACE_ID) == 1 && -z $(get_key RAPIDAPI_KEY) ]] || fail "ルート .env の RapidAPI キーで顔照合を有効にできない"
@@ -187,6 +253,10 @@ ask_face_id <<< '' > /dev/null
 ask_face_id <<< 'n' > /dev/null
 [[ $(get_key FACE_ID) == 0 ]] || fail "顔照合を無効にできない"
 : > "$M5_ENV_FILE"
+set_key CLOUD_LLM_PROVIDER opencode-go
+ask_stt_provider <<< $'abacus\nfixture-abacus' > /dev/null
+[[ $(get_key ABACUS_API_KEY) == fixture-abacus && $(get_key CLOUD_LLM_PROVIDER) == opencode-go ]] ||
+  fail "音声認識のみ Abacus に切り替える"
 ask_face_id <<< $'y\nrapid-test-key\n' > /dev/null
 [[ $(get_key FACE_ID) == 1 && $(get_key RAPIDAPI_KEY) == rapid-test-key ]] || fail "RapidAPI キーを保存できない"
 
